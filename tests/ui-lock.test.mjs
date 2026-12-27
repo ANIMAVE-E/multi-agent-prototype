@@ -79,6 +79,8 @@ check('test in employees in-card result', html.includes('emp-test-row') && html.
 check('monitor dashboard real data', html.includes('data-view="monitor"') && html.includes('>Monitor</a>') && html.includes('monitorHTML') && html.includes('Tokens burned') && html.includes('Work split') && html.includes('usageOf') && readFileSync('UI.env','utf8').includes('MONITOR_TAB=Test tab renamed Monitor'));
 check('agent switcher icon bold 18px', html.includes('#shelfAgent .ico{width:18px;height:18px;stroke-width:3.1}'));
 check('tick circles unified bold 18px', html.includes('Tick circles unified') && html.includes('.tick-circle{width:18px;height:18px') && html.includes('border:1.8px solid #22C55E') && html.includes('.card-bot .tick-circle .ico{width:11px;height:11px;stroke-width:3.2}') && readFileSync('UI.env','utf8').includes('TICK_CIRCLES=model and chatbot ticks identical 18px'));
+check('monitor polish aligned flow', html.includes('Monitor polish: icon aligned') && html.includes('grid-template-columns:1fr 14px 1fr 14px 1.15fr 14px 1fr') && html.includes('<b>Employees</b>') && html.includes('.mon-head{display:flex;align-items:flex-start') && readFileSync('UI.env','utf8').includes('MONITOR_POLISH=icon aligned'));
+check('view persist refresh same section', html.includes("localStorage.setItem('multi-agent-view'") && html.includes("localStorage.getItem('multi-agent-view')") && html.includes('history.replaceState') && readFileSync('UI.env','utf8').includes('VIEW_PERSIST=refresh stays same section'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
