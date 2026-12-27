@@ -36,6 +36,12 @@ if (existsSync('UI.env')) {
   check('UI.env composer lock', env.includes('COMPOSER_DESIGN=exact original, do not change'));
 } else check('UI.env present', false);
 
+check('provider icons beside name', html.includes('PROVIDER_ICONS') && html.includes('providerIcon(a)') && html.includes('prov-ico'));
+check('provider icons all providers', ['Meta','Google Gemini','OpenAI','Anthropic Claude','OpenRouter','Groq','DeepSeek','Mistral','xAI Grok','Together AI','Fireworks','Cerebras','Perplexity','SambaNova','Hugging Face','Ollama (local)','LM Studio (local)'].every(n=>html.includes('"'+n+'"')));
+check('provider icons monochrome no hotlink', html.includes('.prov-ico svg{width:100%;height:100%;fill:currentColor') && !/simpleicons|unpkg|jsdelivr/.test(html.replace(/Simple Icons \(cdn\.simpleicons\.org\)[^*]*/,'')));
+check('composer shelf full width', html.includes('html[data-design="1"] .as-shelf{margin:-3px 12px 0 8px}'));
+check('floating pill polished', html.includes('NAV C Floating Pill — polished') && html.includes('.bottom-nav a.is-on{background:#FFFFFF;color:#000000'));
+check('UI.env provider icons lock', !existsSync('UI.env') || readFileSync('UI.env','utf8').includes('PROVIDER_ICONS=proper downloaded icon beside agent name'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
