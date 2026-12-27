@@ -63,7 +63,7 @@ check('bottom nav truly floating', html.includes('Bottom nav truly floating') &&
 check('bottom nav frosted glass', html.includes('backdrop-filter:blur(22px) saturate(160%)') && readFileSync('UI.env','utf8').includes('BOTTOM_NAV_GLASS=frosted glass'));
 check('employee card ready dot no Ready text', html.includes('ready-dot') && html.includes('agentReady') && !html.includes('card-state') && readFileSync('UI.env','utf8').includes('EMPLOYEE_CARD=no Ready text'));
 check('provider icon only model below tick circles', html.includes('card-model-name') && html.includes('tick-circle') && html.includes('card-bot'));
-check('composer static anchored', html.includes('Composer STATIC') && html.includes('bottom:calc(90px') && readFileSync('UI.env','utf8').includes('COMPOSER_STATIC=fixed anchored'));
+check('composer static anchored', html.includes('Composer STATIC') && html.includes('bottom:calc(82px') && readFileSync('UI.env','utf8').includes('COMPOSER_STATIC=fixed anchored'));
 check('context ring around send', html.includes('Context ring around send') && html.includes("setProperty('--ctx'") && !html.includes('id="ctxPct"'));
 check('effort in model menu no chip', !html.includes('id="effortBtn"') && html.includes('data-effort') && readFileSync('UI.env','utf8').includes('EFFORT_IN_MODEL_MENU'));
 check('model btn provider icon only', html.includes('providerIcon(provAgent)') && !html.includes('as-mbtn__t'));

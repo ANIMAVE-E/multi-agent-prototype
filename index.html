@@ -1647,7 +1647,7 @@ html[data-design="1"] .sheet.slide-in{animation:settingsSlideIn .28s ease-out}
 /* Bottom nav truly floating: fixed pill, transparent surroundings, no black bar */
 @media(max-width:1023px){
   html[data-design="1"] .bottom-nav{position:fixed;left:14px;right:14px;
-    bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    bottom:calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
     margin:0;z-index:999;background:rgba(17,17,22,.72);backdrop-filter:blur(22px) saturate(160%);
     -webkit-backdrop-filter:blur(22px) saturate(160%);border:1px solid #3A3A44;border-radius:999px;
     box-shadow:0 18px 44px rgba(0,0,0,.75),0 4px 14px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.07)}
@@ -1674,7 +1674,7 @@ html[data-design="1"] .card-bot .ico{width:14px;height:14px;flex:none}
 html[data-design="1"] .card-last{margin-top:6px}
 /* Composer STATIC: fixed anchored bottom above floating nav, design exact, no glow */
 html[data-design="1"] .composer-wrap{position:fixed;left:50%;transform:translateX(-50%);
-  width:min(448px,calc(100vw - 32px));bottom:calc(90px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  width:min(448px,calc(100vw - 32px));bottom:calc(82px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   z-index:60;margin:0}
 @media(min-width:1024px){
   html[data-design="1"] .composer-wrap{left:calc(50% + 142px);bottom:18px}
@@ -3183,9 +3183,9 @@ function renderShelf(){
     return '<button type="button" data-switch-agent="'+a.id+'" class="'+(a.id===targetId?'is-on':'')+'">'
       +providerIcon(a)+'<span>'+esc(a.name)+'</span><small>'+esc(a.leader?'Leader':(a.role||'Employee'))+(a.model?' · '+esc(a.model):'')+'</small>'
       +(a.id===targetId?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('');
-  var provAgent=leader.provider?leader:(ready[0]||leader);
+  var provAgent=cur.provider?cur:(ready[0]||cur); /* selected agent provider icon */
   $('modelBtn').innerHTML=(providerIcon(provAgent)||cicon('spark'))+cicon('down');
-  $('modelBtn').title=ready.length?'Model: '+(leader.model||ready[0].model)+' · Effort '+effort:'Please enter your API in settings';
+  $('modelBtn').title=(cur.model?'Model: '+cur.model+' · Effort '+effort:'Please enter your API in settings');
   $('modelBtn').setAttribute('aria-label',$('modelBtn').title);
   var effortHTML='<div class="kc-menu-heading">Thinking effort · <span id="effortVal">'+esc(effort)+'</span></div>'
     +'<input type="range" class="effort-slider" id="effortSlider" min="0" max="'+(EFFORTS.length-1)+'" step="1" value="'+EFFORTS.indexOf(effort)+'" aria-label="Thinking effort">'
@@ -3207,7 +3207,7 @@ $('modelMenu').addEventListener('input',function(e){
   effort=EFFORTS[Number(e.target.value)]||'Low';agents[0].effort=effort;
   var v=$('effortVal');if(v)v.textContent=effort;
   Array.prototype.forEach.call(e.target.parentNode.querySelectorAll('.effort-ticks span'),function(t,i){t.classList.toggle('is-on',EFFORTS[i]===effort);});
-  $('modelBtn').title='Model: '+(agents[0].model||'')+' · Effort '+effort;saveState();
+  $('modelBtn').title='Model: '+(targetAgent().model||'')+' · Effort '+effort;saveState();
 });
 document.addEventListener('pointerdown',function(e){
   if(plusMenu.hidden&&$('modelMenu').hidden&&$('agentMenu').hidden)return;
