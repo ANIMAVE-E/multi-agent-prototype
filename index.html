@@ -87,6 +87,7 @@ main{flex:1;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;w
 .main-card .role{color:var(--ink-muted);font-size:12.5px}
 .leader-tag{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-text);border:1px solid #a58aeb55;border-radius:999px;padding:3px 8px;margin-left:8px;vertical-align:2px}
 .leader-tag .ico{width:12px;height:12px}
+.worker-tag{color:var(--ink-2);border-color:var(--border);background:var(--paper-sunk)}
 .main-card .status-rows{flex:1;min-width:260px;margin-top:2px}
 .main-card .actions{display:flex;gap:8px;flex-wrap:wrap}
 /* chat */
@@ -221,6 +222,7 @@ main{flex:1;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;w
 .topnav a .ico{width:16px;height:16px}
 .topnav .badge{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--accent-tint);
   color:var(--accent-text);font-size:11px;font-weight:700;display:inline-grid;place-items:center}
+.topnav .badge[hidden]{display:none}
 @media(max-width:720px){
   html,body{overflow-x:hidden}
   /* top bar: one row of actions, then a 4-tab bar — always visible */
@@ -479,6 +481,82 @@ button.as-shelf__chip:hover,button.as-mbtn:hover{background:var(--kc-hover);colo
 .trow.ok .t{color:var(--ok)} .trow.fail .t{color:#f0a3a3}
 .trow.running .t{color:var(--accent-text);animation:blink 1s infinite}
 @media(prefers-reduced-motion:reduce){.trow.running .t{animation:none}}
+/* grouped models: working/failed counts, best picks, then groups by
+   what each model does (best overall, coding, fast, light, vision…) */
+.mcounts{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:8px}
+.mcount{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border-soft);
+  border-radius:999px;padding:5px 11px;background:var(--paper-sunk);font-size:12.5px;color:var(--ink-muted)}
+.mcount b{font-size:14px;color:var(--ink)}
+.mcount .dot{width:8px;height:8px;border-radius:50%;flex:none;background:#5a5a66}
+.mcount.ok .dot{background:var(--ok)} .mcount.ok b{color:var(--ok)}
+.mcount.fail .dot{background:#f08a8a} .mcount.fail b{color:#f0a3a3}
+.mcount.wait .dot{background:var(--warn)} .mcount.wait b{color:var(--warn)}
+.mprogress{height:6px;border-radius:3px;background:var(--border-soft);overflow:hidden;margin:2px 0 8px}
+.mprogress i{display:block;height:100%;background:var(--accent-fill);border-radius:3px;transition:width .3s}
+@media(prefers-reduced-motion:reduce){.mprogress i{transition:none}}
+.picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:10px 0 4px}
+.pick{text-align:left;border:1px solid #a58aeb55;border-radius:14px;padding:11px 12px;
+  background:var(--accent-tint);color:var(--ink);font:inherit;min-width:0}
+.pick:hover{border-color:var(--accent)}
+.pick.is-selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.pick .pl{display:block;font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--accent-text)}
+.pick .pm{display:block;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;font-weight:700;
+  overflow-wrap:anywhere;line-height:1.45;margin-top:3px}
+.pick .pn{display:block;font-size:11.5px;color:var(--ink-muted);margin-top:2px;line-height:1.45}
+.picks-note{font-size:11.5px;color:var(--ink-3);margin:6px 0 2px;line-height:1.45}
+.group-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+.view-seg{flex:none}
+.view-seg button{min-height:38px;padding:0 12px;font-size:12.5px}
+.model-search{flex:1 1 180px;min-width:0;min-height:40px;padding:8px 12px;border:1px solid var(--border-soft);
+  border-radius:12px;background:var(--paper-sunk);color:var(--ink);font:inherit;font-size:13.5px;outline:none}
+.model-search:focus{border-color:var(--accent)}
+.cat-chips{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 2px}
+.cat-chip{min-height:36px;padding:0 12px;border:1px solid var(--border-soft);border-radius:999px;
+  background:var(--paper-sunk);color:var(--ink-2);font-weight:600;font-size:12.5px}
+.cat-chip b{color:var(--accent-text)}
+.cat-chip:hover{border-color:#a58aeb88;color:var(--ink)}
+.cat-chip.is-on{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
+.cat-chip.is-on b{color:var(--on-accent)}
+.mgroup{margin-top:14px}
+.mgroup-h{display:flex;align-items:center;gap:10px;min-width:0}
+.mgroup-h .gic{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;
+  background:var(--accent-tint);color:var(--accent-text);border:1px solid #a58aeb33}
+.mgroup-h .gic .ico{width:17px;height:17px}
+.mgroup-h .gt{flex:1;min-width:0}
+.mgroup-h .gt b{display:block;font-size:14px;line-height:1.3}
+.mgroup-h .gt span{display:block;font-size:11.5px;color:var(--ink-3);line-height:1.4}
+.mgroup-h .gc{flex:none;font-size:11.5px;font-weight:700;color:var(--ink-2);border:1px solid var(--border-soft);
+  border-radius:999px;padding:3px 9px;background:var(--paper-sunk);white-space:nowrap}
+.mgroup.ok-group .gic{background:#7fd6a41c;color:var(--ok);border-color:#7fd6a444}
+.mgroup.fail-group .gic{background:#f08a8a1c;color:#f0a3a3;border-color:#f08a8a44}
+.msub-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:13px 0 0}
+.msub-h b{font-size:12.5px;color:var(--accent-text)}
+.msub-h span{font-size:11.5px;color:var(--ink-3)}
+.msub-h .gc{margin-left:auto;font-size:11px;font-weight:700;color:var(--ink-muted)}
+details.mgroup>summary{list-style:none;cursor:pointer;min-height:44px;border-radius:12px}
+details.mgroup>summary::-webkit-details-marker{display:none}
+details.mgroup>summary .chev{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;
+  border:1px solid var(--border-soft);background:var(--paper-sunk);color:var(--ink-2);transition:transform .2s}
+details.mgroup>summary .chev .ico{width:15px;height:15px}
+details.mgroup[open]>summary .chev{transform:rotate(180deg)}
+@media(prefers-reduced-motion:reduce){details.mgroup>summary .chev{transition:none}}
+.trow .meta{display:block;margin-top:4px;font-size:11.5px;color:var(--ink-3);line-height:1.5}
+.cat-tag{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--accent-text);border:1px solid #a58aeb44;border-radius:999px;padding:1px 7px;margin-right:6px;vertical-align:1px}
+.trow.untested .t{color:var(--ink-3);font-size:12px;font-weight:600}
+.models-empty{color:var(--ink-3);font-size:13px;padding:14px 2px 4px;line-height:1.5}
+@media(max-width:720px){
+  .times-list{max-height:none;overflow:visible}
+  .trow{padding:12px;min-height:52px}
+  .picks{grid-template-columns:1fr}
+  .pick{min-height:52px}
+  .group-tools{flex-direction:column;align-items:stretch}
+  .view-seg{display:grid;grid-template-columns:1fr 1fr}
+  .view-seg button{min-height:46px}
+  .model-search{flex:none;width:100%;min-height:48px;font-size:16px}
+  .cat-chip{min-height:42px}
+  .mgroup-h .gc{white-space:normal;text-align:center}
+}
 .link-test-btn{width:100%;min-height:42px;justify-content:center;margin-top:8px}
 .link-test-status{font-size:11.5px;margin-top:5px;color:var(--ink-3);line-height:1.45;overflow-wrap:anywhere}
 .link-test-status.ok{color:var(--ok)} .link-test-status.err{color:#f0a3a3}
@@ -602,7 +680,8 @@ button.as-shelf__chip:hover,button.as-mbtn:hover{background:var(--kc-hover);colo
 @keyframes panelIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media(max-width:720px){
   .topnav{gap:2px;padding:4px;border-radius:16px}
-  .topnav a{min-height:46px;border-radius:12px;padding:6px 2px}
+  .topnav a{min-height:46px;border-radius:12px;padding:6px 2px;font-size:12.5px;gap:4px;white-space:nowrap}
+  .topnav a .ico{width:15px;height:15px}
   .tab-thumb{border-radius:12px}
   main.view-in .panel{animation:panelIn .3s var(--ease) both}
   main.view-in .panel:nth-of-type(2){animation-delay:.05s}
@@ -637,7 +716,7 @@ button.as-shelf__chip:hover,button.as-mbtn:hover{background:var(--kc-hover);colo
   <div class="name">Multi Agent<small>Prototype</small></div>
   <nav class="topnav" id="topNav" aria-label="Sections">
     <span class="tab-thumb" id="tabThumb" aria-hidden="true"></span>
-    <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Agents <span class="badge" id="agentsBadge">1</span></a><a href="#test" data-view="test"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Test</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
+    <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="agentsBadge" hidden>0</span></a><a href="#test" data-view="test"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Test</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
   </nav>
   <div class="sp"></div>
   <button class="addkey" id="addKeyBtn" type="button"></button>
@@ -650,7 +729,7 @@ button.as-shelf__chip:hover,button.as-mbtn:hover{background:var(--kc-hover);colo
 
   <section class="panel" id="mainAgent" aria-label="Main Agent chat">
     <div class="panel-h"><h2>Main Agent chat</h2><span class="sub" id="chatSub">Talk to the Main Agent</span></div>
-    <p class="lead">This is your chat window with the Main Agent. Type in the composer at the bottom — it replies here, and it can hand work to your other agents and bring the result back.</p>
+    <p class="lead">This is your chat window with the Main Agent. Type in the composer at the bottom — it replies here, and it can hand work to your employees (worker agents) and bring the result back.</p>
     <button type="button" id="controlsToggle" aria-expanded="false" aria-controls="chatControls"><span class="lead-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></span><span class="sum" id="controlsSummary">Chat settings</span><span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button>
     <section class="controls" id="chatControls" aria-label="Chat controls">
       <label class="ctl ctl-agent"><span>Agent</span>
@@ -743,6 +822,14 @@ ext:'<path d="M14 4h6v6M20 4 11 13"/><path d="M19 14v5a1.5 1.5 0 0 1-1.5 1.5h-12
 trash:'<path d="M4 7h16M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2M6.5 7l.8 12A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.5l.8-12"/>',
 refresh:'<path d="M20 12a8 8 0 1 1-2.3-5.6L20 8.5"/><path d="M20 3.5v5h-5"/>',
 tick:'<path d="m4.5 12.5 5 5 10-11"/>',
+code:'<path d="m8 8-4.5 4L8 16M16 8l4.5 4L16 16"/>',
+zap:'<path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5Z"/>',
+feather:'<path d="M20 4c-6 0-12 6-13.5 13.5L4 20l2.5-2.5C14 16 20 10 20 4Z"/><path d="M6.5 17.5 16 8"/>',
+eye:'<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><circle cx="12" cy="12" r="3"/>',
+image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m5 19 5-5 3 3 3-3 3 3"/>',
+layers:'<path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/>',
+search:'<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.8-4.8"/>',
+users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
 clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
 x:'<path d="M5 5l14 14M19 5L5 19"/>'};
 function icon(n,cls){return '<svg class="'+(cls||'ico')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+P[n]+'</svg>';}
@@ -751,7 +838,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 var $=function(id){return document.getElementById(id);};
 
 /* State: starts with ONE agent (the leader). Add more only when you want. */
-function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,lastTest:null};}
+function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,lastTest:null,modelTests:null};}
 var agents=[defaultAgent()];
 var nextId=2, effort='Low', chatHistory=[], chatBusy=false;
 var targetId=1, histories={1:chatHistory}, loadedDraft='';
@@ -772,7 +859,25 @@ function cleanAgent(a,i){
       result:str(a.lastTest.result).slice(0,80),error:str(a.lastTest.error).slice(0,340),
       status:Number(a.lastTest.status)||0}:null,
     botTest:(a.botTest&&typeof a.botTest==='object')?{ok:!!a.botTest.ok,at:Number(a.botTest.at)||0,
-      error:str(a.botTest.error).slice(0,300)}:null};
+      error:str(a.botTest.error).slice(0,300)}:null,
+    modelTests:cleanModelTests(a.modelTests)};
+}
+/* Saved model-test results survive a refresh too — restored in Settings
+   until the user retests. Only finished ok/fail results are kept. */
+function cleanModelTests(t){
+  if(!t||typeof t!=='object'||!Array.isArray(t.models)||!t.results||typeof t.results!=='object')return null;
+  var str=function(v){return typeof v==='string'?v:'';};
+  var models=t.models.filter(function(m){return typeof m==='string'&&m;}).slice(0,300);
+  if(!models.length)return null;
+  var results={};
+  models.forEach(function(m){
+    var r=t.results[m];
+    if(r&&(r.status==='ok'||r.status==='fail'))
+      results[m]={status:r.status,ms:Number(r.ms)||0,error:str(r.error).slice(0,340)};
+  });
+  if(!Object.keys(results).length)return null;
+  return {at:Number(t.at)||0,provider:str(t.provider),baseUrl:str(t.baseUrl),
+    keyHash:str(t.keyHash),models:models,results:results,stopped:!!t.stopped};
 }
 function loadState(){
   var raw=null;
@@ -887,7 +992,7 @@ function setView(view,keepScroll){
 window.addEventListener('resize',positionTabThumb);
 window.addEventListener('load',positionTabThumb);
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(positionTabThumb);
-function updateTabBadges(){var b=$('agentsBadge');if(b)b.textContent=agents.length;positionTabThumb();}
+function updateTabBadges(){var b=$('agentsBadge');if(b){var n=Math.max(0,agents.length-1);b.textContent=n||'';b.hidden=!n;}positionTabThumb();}
 Array.prototype.forEach.call(document.querySelectorAll('.topnav a'),function(a){
   a.addEventListener('click',function(e){
     if(isPhone()){e.preventDefault();setView(a.dataset.view);}
@@ -1016,7 +1121,7 @@ function delegationTest(){
   if(!isConnected(leader)||!worker){
     setStep('delegation','Main Agent gives work to an agent and gets the result back','skip',
       !isConnected(leader)?'Skipped — Main Agent API is not set up yet.'
-        :'Skipped — add one more agent with a working API, then run again.');
+        :'Skipped — add one employee with a working API, then run again.');
     return Promise.resolve();
   }
   setStep('delegation','Main Agent gives work to '+worker.name+' and gets the result back','running',
@@ -1163,8 +1268,8 @@ function handleAction(act,id){
   else if(act==='agent-verify'&&a)verifyChatbot(a,true);
   else if(act==='run-test')runEndToEndTest();
   else if(act==='add-agent'){
-    var n={id:nextId++,name:'Agent '+agents.length,role:'',persona:'',provider:'',
-      baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:false,lastTest:null};
+    var n={id:nextId++,name:'Employee '+agents.length,role:'Employee',persona:'',provider:'',
+      baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:false,lastTest:null,modelTests:null};
     agents.push(n);renderAgents();renderShelf();openSheet(n,'all',true);
   }
   else if(act==='goto-test'){setView('test');
@@ -1183,19 +1288,19 @@ function statusRowsHTML(a){
 function topHTML(){
   var leader=agents[0],s=agentStatus(leader);
   var steps=[
-    ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the live list, and tap Test all models beside Load models in Settings to see in one click which model works and replies fastest.'],
+    ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap Test all models in Settings to split them into working and failed with best picks — results stay saved until you retest.'],
     ['2','Talk to it','Open the Chat tab and use the composer at the bottom. The Main Agent replies in the chat window there — that is your one place to talk.'],
-    ['3','Add agents','In the Agents tab, add more agents with their own API, role and chatbot link. The Main Agent decides when to give them work.'],
-    ['4','Run the test','Open the Test tab and run the end-to-end test: every agent is pinged live, chatbot links are checked, and delegation is proved.']
+    ['3','Add employees','In the Employees tab, add employee agents with their own API, role and chatbot link. The Main Agent (Leader) decides when to give them work.'],
+    ['4','Run the test','Open the Test tab and run the end-to-end test: the Main Agent and every employee are pinged live, chatbot links are checked, and delegation is proved.']
   ];
   return '<section class="panel" id="howto"><div class="eyebrow">Start here</div>'
     +'<div class="panel-h"><h2>How this works</h2><span class="sub">Four steps, in order</span></div>'
-    +'<p class="lead">One Main Agent you talk to, plus agents it can give work to. Four tabs at the top: Chat is where you talk to the Main Agent, Agents is your team, Test proves everything works, and Guide is this page. Keys, agents and chat are saved in this browser, so a refresh keeps them.</p>'
+    +'<p class="lead">One Main Agent (Leader) you talk to, plus employees — worker agents it can give work to. Four tabs at the top: Chat is where you talk to the Main Agent, Employees is your team, Test proves everything works, and Guide is this page. Keys, employees and chat are saved in this browser, so a refresh keeps them.</p>'
     +'<div class="steps">'+steps.map(function(st){
       return '<div class="step"><span class="n">'+st[0]+'</span><b>'+st[1]+'</b><p>'+st[2]+'</p></div>';
     }).join('')+'</div>'
     +'<div class="flow" aria-label="How work flows"><span class="node">You</span><span class="arr">→</span>'
-    +'<span class="node main">Main Agent</span><span class="arr">→</span><span class="node">Your agents</span>'
+    +'<span class="node main">Main Agent</span><span class="arr">→</span><span class="node">Your employees</span>'
     +'<span class="arr">→</span><span class="node">Result back to you</span></div></section>'
     +'<section class="panel" id="mainStatus" style="margin-top:16px"><div class="eyebrow">First</div>'
     +'<button type="button" class="gear-btn main-gear" data-act="settings-main" title="'+esc(leader.name)+' settings" aria-label="'+esc(leader.name)+' settings">'+icon('gear')+'</button>'
@@ -1214,12 +1319,15 @@ function bottomHTML(){
     var hasLink=!a.leader&&String(a.chatLink||'').trim();
     return '<article class="agent'+(a.leader?' is-leader':'')+'"><div class="row">'
       +'<span class="avatar">'+esc((a.name||'A').trim().charAt(0).toUpperCase())+'</span>'
-      +'<div><h3>'+esc(a.name)+(a.leader?'<span class="leader-tag">'+icon('crown')+'Leader</span>':'')+'</h3>'
-      +'<div class="role">'+esc(a.role||'Agent')+'</div></div>'
+      +'<div><h3>'+esc(a.name)+(a.leader?'<span class="leader-tag">'+icon('crown')+'Leader</span>':'<span class="leader-tag worker-tag">'+icon('users')+'Employee</span>')+'</h3>'
+      +'<div class="role">'+esc(a.role||(a.leader?'Leader':'Employee'))+'</div></div>'
       +'<button type="button" class="gear-btn" data-act="agent-settings" data-id="'+a.id+'" title="'+esc(a.name)+' settings" aria-label="'+esc(a.name)+' settings">'+icon('gear')+'</button></div>'
       +'<div class="meta"><span class="pill">'+(isConnected(a)
           ?esc(a.provider||'API')+' · <code>'+esc(a.model)+'</code>':'API not set up')+'</span>'
-      +'<span class="pill">Effort '+esc(a.effort||'Low')+'</span></div>'
+      +'<span class="pill">Effort '+esc(a.effort||'Low')+'</span>'
+      +(function(){var mt=modelTestCounts(a);return mt.ok+mt.fail
+        ?'<span class="pill">Models tested · '+mt.ok+' working · '+mt.fail+' failed (saved)</span>':'';})()
+      +'</div>'
       +'<div class="status-rows">'+statusRowsHTML(a)+'</div>'
       +'<div class="actions'+(validChatLink(a)?' has-link':'')+'"><button type="button" class="btn2 primary" data-act="agent-test" data-id="'+a.id+'">'+icon('check')+'Test</button>'
       +(hasLink?'<button type="button" class="btn2" data-act="agent-verify" data-id="'+a.id+'" title="Check this chatbot link is connected to '+esc(a.name)+'">'+icon('check')+(botChecking[a.id]?'Testing link…':'Test chatbot link')+'</button>':'')
@@ -1238,14 +1346,14 @@ function bottomHTML(){
           +'<div class="body"><div class="label">'+esc(s.label)+'</div>'
           +(s.detail?'<div class="detail">'+esc(s.detail)+'</div>':'')+'</div></div>';
       }).join('')+'</div>'
-    :'<p class="test-empty">Not run yet. The test pings every agent on its own API, checks each chatbot link, then proves the Main Agent can delegate work and get the result back.</p>';
+    :'<p class="test-empty">Not run yet. The test pings the Main Agent and every employee on its own API, checks each chatbot link, then proves the Main Agent can delegate work and get the result back.</p>';
   return '<section class="panel" id="agents"><div class="eyebrow">Your team</div>'
-    +'<div class="panel-h"><h2>Agents</h2><span class="sub">'
-    +(agents.length===1?'1 agent — add more when you need them':agents.length+' agents')
+    +'<div class="panel-h"><h2>Employees</h2><span class="sub">'
+    +(agents.length===1?'Main Agent only — add your first employee when you need one':(agents.length-1)+' employee'+(agents.length===2?'':'s')+' under the Main Agent')
     +' · each card shows working or not, chatbot linked or not, last result</span></div>'
     +'<div class="grid">'+cards
     +'<button type="button" class="add-agent" data-act="add-agent"><span class="plus">'+icon('plus')
-    +'</span>Add agent<small>Any API — name, role, key, model, chatbot link</small></button></div></section>'
+    +'</span>Add employee<small>Worker agent — any API, name, role, key, model, chatbot link</small></button></div></section>'
     +'<section class="panel" id="test" style="margin-top:16px"><div class="eyebrow">Proof</div>'
     +'<div class="panel-h"><h2>End-to-end test</h2><span class="sub">Live checks, nothing faked</span><span class="sp"></span>'
     +'<button type="button" class="btn2 primary" data-act="run-test"'+(testState.running?' disabled':'')+'>'
@@ -1289,18 +1397,19 @@ function renderReact(){
       h('span',{dangerouslySetInnerHTML:{__html:icon('gear')}}));
   }
   function LeaderTag(){return h('span',{className:'leader-tag'},svg('crown'),'Leader');}
+  function EmployeeTag(){return h('span',{className:'leader-tag worker-tag'},svg('users'),'Employee');}
   function Instructions(){
     var steps=[
-      ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the live list, and tap Test all models beside Load models in Settings to see in one click which model works and replies fastest.'],
+      ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap Test all models in Settings to split them into working and failed with best picks — results stay saved until you retest.'],
       ['2','Talk to it','Open the Chat tab and use the composer at the bottom. The Main Agent replies in the chat window there — that is your one place to talk.'],
-      ['3','Add agents','In the Agents tab, add more agents with their own API, role and chatbot link. The Main Agent decides when to give them work.'],
-      ['4','Run the test','Open the Test tab and run the end-to-end test: every agent is pinged live, chatbot links are checked, and delegation is proved.']
+      ['3','Add employees','In the Employees tab, add employee agents with their own API, role and chatbot link. The Main Agent (Leader) decides when to give them work.'],
+      ['4','Run the test','Open the Test tab and run the end-to-end test: the Main Agent and every employee are pinged live, chatbot links are checked, and delegation is proved.']
     ];
     return h('section',{className:'panel',id:'howto'},
       h('div',{className:'eyebrow'},'Start here'),
       h('div',{className:'panel-h'},h('h2',null,'How this works'),
         h('span',{className:'sub'},'Four steps, in order')),
-      h('p',{className:'lead'},'One Main Agent you talk to, plus agents it can give work to. Four tabs at the top: Chat is where you talk to the Main Agent, Agents is your team, Test proves everything works, and Guide is this page. Keys, agents and chat are saved in this browser, so a refresh keeps them.'),
+      h('p',{className:'lead'},'One Main Agent (Leader) you talk to, plus employees — worker agents it can give work to. Four tabs at the top: Chat is where you talk to the Main Agent, Employees is your team, Test proves everything works, and Guide is this page. Keys, employees and chat are saved in this browser, so a refresh keeps them.'),
       h('div',{className:'steps'},steps.map(function(st){
         return h('div',{key:st[0],className:'step'},h('span',{className:'n'},st[0]),
           h('b',null,st[1]),h('p',null,st[2]));
@@ -1308,7 +1417,7 @@ function renderReact(){
       h('div',{className:'flow','aria-label':'How work flows'},
         h('span',{className:'node'},'You'),h('span',{className:'arr'},'→'),
         h('span',{className:'node main'},'Main Agent'),h('span',{className:'arr'},'→'),
-        h('span',{className:'node'},'Your agents'),h('span',{className:'arr'},'→'),
+        h('span',{className:'node'},'Your employees'),h('span',{className:'arr'},'→'),
         h('span',{className:'node'},'Result back to you')));
   }
   function MainAgentCard(){
@@ -1335,13 +1444,15 @@ function renderReact(){
     return h('article',{className:'agent'+(a.leader?' is-leader':'')},
       h('div',{className:'row'},
         h('span',{className:'avatar'},(a.name||'A').trim().charAt(0).toUpperCase()),
-        h('div',null,h('h3',null,a.name,a.leader?h(LeaderTag):null),
-          h('div',{className:'role'},a.role||'Agent')),
+        h('div',null,h('h3',null,a.name,a.leader?h(LeaderTag):h(EmployeeTag)),
+          h('div',{className:'role'},a.role||(a.leader?'Leader':'Employee'))),
         h(GearBtn,{act:'agent-settings',id:a.id,name:a.name})),
       h('div',{className:'meta'},
         h('span',{className:'pill'},isConnected(a)
           ?[(a.provider||'API')+' · ',h('code',{key:'m'},a.model)]:'API not set up'),
-        h('span',{className:'pill'},'Effort '+(a.effort||'Low'))),
+        h('span',{className:'pill'},'Effort '+(a.effort||'Low')),
+        (function(){var mt=modelTestCounts(a);return mt.ok+mt.fail
+          ?h('span',{className:'pill'},'Models tested · '+mt.ok+' working · '+mt.fail+' failed (saved)'):null;})()),
       h(StatusRows,{agent:a}),
       h('div',{className:'actions'+(validChatLink(a)?' has-link':'')},
         h(Btn,{act:'agent-test',id:a.id,icon:'check',primary:true},'Test'),
@@ -1356,16 +1467,16 @@ function renderReact(){
   function AgentsPanel(){
     return h('section',{className:'panel',id:'agents'},
       h('div',{className:'eyebrow'},'Your team'),
-      h('div',{className:'panel-h'},h('h2',null,'Agents'),
+      h('div',{className:'panel-h'},h('h2',null,'Employees'),
         h('span',{className:'sub'},(agents.length===1
-          ?'1 agent — add more when you need them':agents.length+' agents')
+          ?'Main Agent only — add your first employee when you need one':(agents.length-1)+' employee'+(agents.length===2?'':'s')+' under the Main Agent')
           +' · each card shows working or not, chatbot linked or not, last result')),
       h('div',{className:'grid'},
         agents.map(function(a){return h(AgentCard,{key:a.id,agent:a});}),
         h('button',{type:'button',className:'add-agent',
           onClick:function(){handleAction('add-agent',0);}},
           h('span',{className:'plus',dangerouslySetInnerHTML:{__html:icon('plus')}}),
-          'Add agent',h('small',null,'Any API — name, role, key, model, chatbot link'))));
+          'Add employee',h('small',null,'Worker agent — any API, name, role, key, model, chatbot link'))));
   }
   function TestPanel(){
     var pass=testState.steps.filter(function(s){return s.status==='pass';}).length;
@@ -1392,7 +1503,7 @@ function renderReact(){
               h('div',{className:'body'},h('div',{className:'label'},s.label),
                 s.detail?h('div',{className:'detail'},s.detail):null));
           })))
-        :h('p',{className:'test-empty'},'Not run yet. The test pings every agent on its own API, checks each chatbot link, then proves the Main Agent can delegate work and get the result back.'));
+        :h('p',{className:'test-empty'},'Not run yet. The test pings the Main Agent and every employee on its own API, checks each chatbot link, then proves the Main Agent can delegate work and get the result back.'));
   }
   if(!reactRoots)reactRoots={top:ReactDOM.createRoot(top),bottom:ReactDOM.createRoot(bottom)};
   reactRoots.top.render(h(React.Fragment,null,h(Instructions),h(MainAgentCard)));
@@ -1477,10 +1588,10 @@ function mainSystemPrompt(){
   var workers=agents.filter(function(a){return !a.leader;});
   var lines=['You are the main agent.','You are '+connectedVia(leader)+'.'];
   lines.push(workers.length
-    ? 'Agents available to you:\n'+workers.map(function(a){
+    ? 'Employees (worker agents) available to you:\n'+workers.map(function(a){
         return '- '+a.name+(a.role?' ('+a.role+')':'')+' — '+connectedVia(a);
       }).join('\n')
-    : 'No other agents are available yet.');
+    : 'No employees are available yet.');
   if(leader.persona&&leader.persona.trim())lines.push(leader.persona.trim());
   return lines.join('\n');
 }
@@ -1512,7 +1623,7 @@ function chatEndpoint(agent){
 /* The one way the Main Agent can use its agents: hand a task to one of them
    and get the result back. Whether and how it uses this is entirely its call. */
 var GIVE_TASK={name:'give_task_to_agent',
-  description:'Give a task to one of your agents and get its result back.',
+  description:'Give a task to one of your employees (worker agents) and get its result back.',
   params:{type:'object',properties:{
     agent:{type:'string',description:'Name of the agent'},
     task:{type:'string',description:'The task for that agent'}},
@@ -2127,13 +2238,148 @@ function makeProviderError(json,status,headers){
   return err;
 }
 
+/* ---------- model grouping: what each model does ----------
+   A provider can return 75+ models in one flat list. Group them by what
+   they are for — best overall, coding, fast everyday, light & cheapest,
+   vision, specialist agents, image/video, audio, embeddings — from the
+   model ID itself (pro / flash / lite / coder / imagen / tts …), which
+   is how every provider names its tiers. Capability tags say in plain
+   words what that kind of model can do. */
+var MODEL_CATS=[
+ {key:'overall',label:'Best overall',short:'flagship & reasoning',icon:'crown',score:100,
+  desc:'Flagship & deep reasoning — hardest questions, planning, quality first'},
+ {key:'coding',label:'Coding',short:'code specialists',icon:'code',score:92,
+  desc:'Built for writing, fixing and reviewing code'},
+ {key:'balanced',label:'Fast everyday',short:'fast all-rounders',icon:'zap',score:74,
+  desc:'Quick, capable all-rounders for daily chat and work'},
+ {key:'light',label:'Light & cheapest',short:'smallest & fastest',icon:'feather',score:52,
+  desc:'Smallest and fastest — simple tasks, high volume, lowest cost'},
+ {key:'vision',label:'Vision & multimodal',short:'images & documents',icon:'eye',score:80,
+  desc:'Reads images, screenshots and documents, not just text'},
+ {key:'specialist',label:'Research & agents',short:'research, computer use',icon:'search',score:86,
+  desc:'Specialist agents — deep research, computer control, robotics'},
+ {key:'media',label:'Image & video',short:'generate media',icon:'image',score:40,
+  desc:'Generates images or video — not a chat model'},
+ {key:'audio',label:'Audio & voice',short:'speech & voice',icon:'mic',score:40,
+  desc:'Voice conversation, speech-to-text or text-to-speech'},
+ {key:'data',label:'Embeddings & search',short:'search & RAG',icon:'layers',score:30,
+  desc:'Turns text into vectors for search and RAG — not a chat model'},
+ {key:'other',label:'Other models',short:'general models',icon:'spark',score:62,
+  desc:'General models — the test shows whether they work on this key, and how fast'}
+];
+function modelCat(key){
+  for(var i=0;i<MODEL_CATS.length;i++)if(MODEL_CATS[i].key===key)return MODEL_CATS[i];
+  return MODEL_CATS[MODEL_CATS.length-1];
+}
+function modelSizeB(m){
+  var x=String(m).toLowerCase().match(/(\d+(?:\.\d+)?)\s*b\b/);
+  return x?parseFloat(x[1]):0;
+}
+function modelCategory(id){
+  var m=String(id||'').toLowerCase(),size=modelSizeB(m);
+  function has(re){return re.test(m);}
+  if(has(/embedding|embed|rerank|retrieval/))return modelCat('data');
+  if(has(/imagen|veo|dall-e|gpt-image|flux|stable-diffusion|sora|nano-banana|midjourney|kling|image-generation|video-generation/)||has(/(^|[-_/])image($|[-_])/)||has(/(^|[-_/])video($|[-_])/))return modelCat('media');
+  if(has(/tts|whisper|transcri|speech|native-audio|audio|voice|lyria/)||has(/(^|[-_/])live($|[-_])/))return modelCat('audio');
+  if(has(/deep-research|computer-use|robotics|browser-agent|research-agent/))return modelCat('specialist');
+  if(has(/coder|codex|codestral|devstral|starcoder|codegemma|code-llama|deepseek-coder/)||has(/(^|[-_/])code($|[-_])/))return modelCat('coding');
+  /* flagship / deep-reasoning tier */
+  if(has(/opus|sonnet|fable|mythos|ultra|premier|flagship|wonder|minimax/)||has(/(^|[-_/])pro($|[-_])/)
+    ||has(/(^|\/)o[134]($|[-_])/)||has(/reasoner|reasoning|thinking|deepseek-r1|(^|[-_/])qwq|magistral/)
+    ||has(/gpt-5($|[-_])(?!mini|nano|chat)/)||has(/gpt-4\.1($|[-_])(?!mini|nano)/)
+    ||has(/gpt-4o($|[-_])(?!mini)/)||has(/grok-4($|[-_])(?!mini|fast)/)
+    ||has(/mistral-large|command-a|qwen-max|kimi-k2/)||size>=100)return modelCat('overall');
+  if(has(/vision|multimodal|pixtral|llava|moondream/)||has(/(^|[-_/])vl($|[-_])/))return modelCat('vision');
+  /* smallest / cheapest tier */
+  if(has(/flash-lite|(^|[-_/])lite($|[-_])|nano|micro|tiny|haiku|mistral-small|(^|[-_/])small($|[-_])|instant|edge/)
+    ||(size>0&&size<=9))return modelCat('light');
+  /* fast all-rounders */
+  if(has(/flash|mini|medium|turbo|versatile|chat|instruct|ember|spark|sonar|deepseek|command-r|qwen|llama|gemma|mistral|grok|gpt|claude|muse|glm|phi/)
+    ||size>=10)return modelCat('balanced');
+  return modelCat('other');
+}
+function modelVersion(m){
+  var x=String(m).toLowerCase().match(/(?:gemini|gpt|claude|llama|qwen|grok|mistral|gemma|phi|deepseek|glm|kimi|muse)[^0-9]*(\d+(?:\.\d+)?)/);
+  return x?parseFloat(x[1]):0;
+}
+/* Rough quality rank inside a category: newer version and bigger model
+   first, previews slightly behind the stable release of the same tier.
+   Only used to order groups and suggest best picks — the live test
+   still decides what actually works on this key. */
+function modelQuality(id){
+  var m=String(id||'').toLowerCase(),size=modelSizeB(m);
+  return modelCategory(id).score+modelVersion(m)*3
+    +(/gemini|gpt|claude/.test(m)?5:0)
+    +(size?Math.min(4,Math.log(size)/Math.log(2)*0.7):0)
+    -(/preview|experimental|(^|[-_/])exp($|[-_])/.test(m)?1:0);
+}
+function modelCaps(id){
+  var m=String(id||'').toLowerCase(),cat=modelCategory(id),caps=[];
+  if(cat.key==='overall')caps=['Deep reasoning','Coding','Complex tasks'];
+  else if(cat.key==='coding')caps=['Code generation','Debugging','Refactoring'];
+  else if(cat.key==='balanced')caps=['Fast replies','Everyday chat','Coding help'];
+  else if(cat.key==='light')caps=['Fastest replies','Low cost','Simple tasks'];
+  else if(cat.key==='vision')caps=['Reads images','Documents','Visual Q&A'];
+  else if(cat.key==='specialist')caps=[/computer/.test(m)?'Computer control':/robot/.test(m)?'Robotics':'Deep research','Multi-step tasks'];
+  else if(cat.key==='media')caps=[/veo|sora|video|kling/.test(m)?'Video generation':'Image generation'];
+  else if(cat.key==='audio')caps=[/tts|speech/.test(m)?'Text-to-speech':/whisper|transcri/.test(m)?'Speech-to-text':'Voice conversation'];
+  else if(cat.key==='data')caps=['Semantic search','RAG','Similarity'];
+  else caps=['General chat'];
+  if((cat.key==='overall'||cat.key==='balanced'||cat.key==='coding')
+    &&/gemini|claude|gpt-4o|gpt-5|grok|vision|multimodal|pixtral/.test(m))caps.push('Vision');
+  if(/gemini|claude|gpt-4\.1|llama-4/.test(m)&&(cat.key==='overall'||cat.key==='balanced'))caps.push('Long context');
+  if(/thinking|reasoner|reasoning/.test(m)&&caps.indexOf('Deep reasoning')<0)caps.push('Thinking');
+  if(/preview|experimental/.test(m))caps.push('Preview');
+  return caps.slice(0,4);
+}
+/* Models grouped by category, best first inside each group. */
+function groupModelsByCategory(models){
+  var byKey={};
+  (models||[]).forEach(function(m){
+    var k=modelCategory(m).key;
+    (byKey[k]=byKey[k]||[]).push(m);
+  });
+  return MODEL_CATS.filter(function(c){return byKey[c.key]&&byKey[c.key].length;})
+    .map(function(c){
+      return {cat:c,models:byKey[c.key].slice().sort(function(x,y){
+        return modelQuality(y)-modelQuality(x)||String(x).localeCompare(String(y));
+      })};
+    });
+}
+function modelMatchesQuery(m,q){
+  if(!q)return true;
+  q=q.toLowerCase();
+  var cat=modelCategory(m);
+  return String(m).toLowerCase().indexOf(q)>=0
+    ||cat.label.toLowerCase().indexOf(q)>=0
+    ||cat.short.toLowerCase().indexOf(q)>=0
+    ||modelCaps(m).join(' ').toLowerCase().indexOf(q)>=0;
+}
+/* Saved "Test all models" results: kept on the agent (in this browser)
+   until the user retests, so going back and reopening Settings shows
+   the same working/failed groups instead of forcing a retest. The key
+   fingerprint ties results to the exact provider + endpoint + key they
+   were tested with — a different key never inherits them. */
+function keyFingerprint(key){
+  var s=String(key||''),h=5381,i;
+  for(i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;
+  return 'k'+h.toString(36)+'-'+s.length;
+}
+function modelTestCounts(a){
+  var t=a&&a.modelTests,ok=0,fail=0;
+  if(t&&t.results)Object.keys(t.results).forEach(function(m){
+    if(t.results[m].status==='ok')ok++;else if(t.results[m].status==='fail')fail++;
+  });
+  return {ok:ok,fail:fail,at:t?t.at:0};
+}
+
 /* ---------- agent settings sheet ---------- */
 var sheetAgent=null,sheetIsNew=false;
 function openSheet(a,focus,isNew){
   sheetAgent=a;sheetIsNew=!!isNew;
   $('sheet').innerHTML=
     '<div class="head"><div><h2 id="sheetTitle">'+esc(a.name)+' settings</h2>'
-    +'<p class="sub">'+(a.leader?'You talk to the Main Agent in the chat window, like a normal chat.':'An agent the Main Agent can give work to, on its own API.')
+    +'<p class="sub">'+(a.leader?'You talk to the Main Agent in the chat window, like a normal chat.':'An employee (worker agent) the Main Agent can give work to, on its own API.')
     +(isConnected(a)?' Connected via '+esc(a.provider||'its API')+' ('+esc(a.model)+') — it knows this.':'')
     +' Just type the provider name and paste the API key — endpoint and model list configure automatically.</p></div>'
     +'<button type="button" class="ib" id="sheetClose" aria-label="Close">'+icon('x')+'</button></div>'
@@ -2153,7 +2399,7 @@ function openSheet(a,focus,isNew){
     +'<button type="button" class="fetch-btn" id="fetchModelsBtn">'+icon('refresh')+'Load models</button>'
     +'<button type="button" class="fetch-btn times-btn" id="checkTimesBtn" disabled title="Test every loaded model in one click">'+icon('clock')+'Test all models</button></div>'
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
-    +'<div class="times-hint">First tap Load models. Then one tap on Test all models sends one tiny “OK” request to every loaded model at once: which model is working, how fast it replies (fastest first), and for failed models the error with its reason. Tap a result to select that model.</div>'
+    +'<div class="times-hint">Models are grouped below by what they do — best overall, coding, fast everyday, light &amp; cheapest, vision and more. One tap on Test all models sends one tiny “OK” request to every model: results split into working and failed groups with best picks on top, and stay saved here until you retest — going back does not lose them. Tap any model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
     +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
     +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
@@ -2168,13 +2414,16 @@ function openSheet(a,focus,isNew){
     +'<div class="actions">'
     +(a.leader?'':'<button type="button" class="btn danger" id="sheetRemove">'+icon('trash')+'Remove</button>')
     +'<button type="button" class="btn" id="sheetCancel">Cancel</button>'
-    +'<button type="button" class="btn go" id="sheetSave">'+icon('tick')+'Save agent</button></div>';
+    +'<button type="button" class="btn go" id="sheetSave">'+icon('tick')+(a.leader?'Save agent':'Save employee')+'</button></div>';
   $('scrim').classList.add('open');$('sheet').classList.add('open');
   $('sheetClose').onclick=closeSheet;$('sheetCancel').onclick=closeSheet;
 
   /* --- auto-config: provider name -> endpoint; API key -> live model dropdown --- */
   var preset=matchProvider(a.provider),autoBase=a.baseUrl||'',fetchSeq=0,fetchTimer=null;
   var loadedModels=[],timesRunning=false,timesStop=false,timesDone=false,timesSeq=0,lastTimes=null;
+  var timesView='status',modelQuery='',failedOpen=false,failedTouched=false,catalogOpen=false;
+  var timesBox=$('timesResults'); /* this sheet's own results box — a test
+    still running after going back must never paint into a reopened sheet */
   function setStatus(msg,cls){var s=$('modelStatus');s.className='model-status'+(cls?' '+cls:'');s.innerHTML=msg;}
   function showManual(msg,cls){
     var sel=$('fModelSel'),inp=$('fModel');
@@ -2182,17 +2431,56 @@ function openSheet(a,focus,isNew){
     sel.hidden=true;inp.hidden=false;
     if(msg)setStatus(msg,cls);
   }
+  /* Saved test results for exactly this provider + endpoint + key, if any.
+     They are restored instead of forcing a retest; only tapping
+     Test all models again replaces them. */
+  function savedTestsForSheet(){
+    var t=a.modelTests;
+    if(!t)return null;
+    var provider=preset?preset.name:$('fProvider').value.trim();
+    var base=$('fBase').value.trim(),key=cleanKey($('fKey').value);
+    if(t.provider!==provider||t.baseUrl!==base||t.keyHash!==keyFingerprint(key))return null;
+    return t;
+  }
   function showDropdown(models,note){
     var sel=$('fModelSel'),inp=$('fModel'),current=inp.value.trim();
     var opts=models.slice();
     if(current&&opts.indexOf(current)<0)opts.unshift(current);
-    sel.innerHTML=opts.map(function(m){return '<option value="'+esc(m)+'"'+(m===current?' selected':'')+'>'+esc(m)+'</option>';}).join('');
+    /* the dropdown itself is grouped by what each model does */
+    sel.innerHTML=groupModelsByCategory(opts).map(function(g){
+      return '<optgroup label="'+esc(g.cat.label+' · '+g.cat.short+' ('+g.models.length+')')
+        +'" data-cat="'+g.cat.key+'">'
+        +g.models.map(function(m){
+          return '<option value="'+esc(m)+'"'+(m===current?' selected':'')+'>'+esc(m)+'</option>';
+        }).join('')+'</optgroup>';
+    }).join('');
     if(!current&&opts.length)sel.selectedIndex=0;
     inp.hidden=true;sel.hidden=false;
-    loadedModels=models.slice();syncTimesBtn();
-    setStatus(note||(models.length+' model'+(models.length===1?'':'s')+' loaded from '+esc(preset?preset.name:'the provider')+' — pick one, or tap Test all models beside Load models to test them all in one click.'),'ok');
+    /* test in grouped order too: best overall first, embeddings last */
+    loadedModels=[];
+    groupModelsByCategory(models).forEach(function(g){
+      g.models.forEach(function(m){loadedModels.push(m);});
+    });
+    syncTimesBtn();
+    setStatus(note||(models.length+' model'+(models.length===1?'':'s')+' loaded from '+esc(preset?preset.name:'the provider')+' — grouped by what they do below. Pick one, or tap Test all models to split them into working and failed.'),'ok');
     var st=$('modelStatus');st.innerHTML+=' <button type="button" id="manualModelBtn">Type manually instead</button>';
     $('manualModelBtn').onclick=function(){showManual('Typing the model ID manually. Load models again any time.');$('fModel').focus();};
+    /* A saved test for this key comes back as-is — no retest needed.
+       Models that are new since that test show as not tested yet. */
+    var saved=savedTestsForSheet();
+    if(saved&&loadedModels.some(function(m){return saved.results[m];})){
+      var results={};
+      loadedModels.forEach(function(m){
+        results[m]=saved.results[m]
+          ?{status:saved.results[m].status,ms:saved.results[m].ms,error:saved.results[m].error}
+          :{status:'untested',ms:0,error:''};
+      });
+      timesDone=true;syncTimesBtn();
+      renderTimes(results,loadedModels.slice(),++timesSeq,!!saved.stopped,{savedAt:saved.at});
+    }else{
+      catalogOpen=loadedModels.length<=8;
+      renderCatalog();
+    }
   }
   /* --- response times for every loaded model ---
      One tiny "OK" ping per loaded model on the provider/key/base URL as
@@ -2202,6 +2490,7 @@ function openSheet(a,focus,isNew){
      that model. Four pings at a time: all of them, without hammering
      the provider into a rate limit. */
   function syncTimesBtn(){
+    if(!timesBox.isConnected)return;
     var b=$('checkTimesBtn');if(!b)return;
     if(timesRunning){
       b.disabled=timesStop;
@@ -2215,13 +2504,17 @@ function openSheet(a,focus,isNew){
       :'Test all models');
   }
   function setTimesBusy(busy){
+    if(!timesBox.isConnected)return;
     var s=$('sheetSave');if(s)s.disabled=busy;
     var f=$('fetchModelsBtn');if(f)f.disabled=busy;
   }
   function clearTimes(){
+    /* Clears only what is on screen. Saved results on the agent stay
+       saved until a retest replaces them. */
     timesSeq++;timesStop=true;timesRunning=false;timesDone=false;
-    loadedModels=[];lastTimes=null;
-    var r=$('timesResults');if(r){r.hidden=true;r.innerHTML='';}
+    loadedModels=[];lastTimes=null;modelQuery='';timesView='status';
+    failedOpen=false;failedTouched=false;catalogOpen=false;
+    if(timesBox){timesBox.hidden=true;timesBox.innerHTML='';}
     setTimesBusy(false);syncTimesBtn();
   }
   function selectedModel(){
@@ -2236,58 +2529,285 @@ function openSheet(a,focus,isNew){
       for(var i=0;i<sel.options.length;i++)if(sel.options[i].value===m)found=true;
       if(!found){
         var o=document.createElement('option');o.value=m;o.textContent=m;
-        sel.insertBefore(o,sel.firstChild);
+        var cat=modelCategory(m),group=null;
+        Array.prototype.forEach.call(sel.querySelectorAll('optgroup'),function(g){
+          if(g.dataset.cat===cat.key)group=g;
+        });
+        if(!group){
+          group=document.createElement('optgroup');
+          group.label=cat.label+' · '+cat.short;group.dataset.cat=cat.key;
+          sel.appendChild(group);
+        }
+        group.appendChild(o);
       }
       sel.value=m;
     }
   }
-  function renderTimes(results,models,seq,stopped){
+  /* --- grouped model list: counts, best picks, groups ---
+     Before a test: every loaded model grouped by what it does.
+     After a test: Working and Failed groups (counts on top, best
+     picks first), or the same models grouped by use — one toggle. */
+  function modelRowHTML(m,r,sel,fastest){
+    var cat=modelCategory(m);
+    return '<button type="button" class="trow '+r.status+(m===sel?' is-selected':'')
+      +'" data-model="'+esc(m)+'" aria-label="Select model '+esc(m)+'">'
+      +'<span class="body"><span class="m">'+esc(m)
+      +(fastest&&m===fastest?'<span class="tag">Fastest</span>':'')
+      +(m===sel?'<span class="tag sel">Selected</span>':'')+'</span>'
+      +'<span class="meta"><span class="cat-tag">'+esc(cat.label)+'</span>'
+      +esc(modelCaps(m).join(' · '))+'</span>'
+      +(r.status==='fail'?'<span class="e">'+esc(r.error)+'</span>':'')
+      +'</span><span class="t">'
+      +(r.status==='ok'?fmtMs(r.ms)
+        :r.status==='fail'?'Failed'
+        :r.status==='running'?'Checking…'
+        :r.status==='waiting'?'Waiting':'Not tested')
+      +'</span></button>';
+  }
+  function groupHeaderHTML(cat,countText){
+    return '<div class="mgroup-h"><span class="gic">'+icon(cat.icon)+'</span>'
+      +'<span class="gt"><b>'+esc(cat.label)+'</b><span>'+esc(cat.desc)+'</span></span>'
+      +'<span class="gc">'+esc(countText)+'</span></div>';
+  }
+  function subHeaderHTML(cat,countText){
+    return '<div class="msub-h"><b>'+esc(cat.label)+'</b><span>'+esc(cat.desc)+'</span>'
+      +'<span class="gc">'+esc(countText)+'</span></div>';
+  }
+  function countsHTML(ok,fail,pending,untested,total){
+    return '<div class="mcounts">'
+      +'<span class="mcount ok"><span class="dot"></span><b>'+ok+'</b> working</span>'
+      +'<span class="mcount fail"><span class="dot"></span><b>'+fail+'</b> failed</span>'
+      +(pending?'<span class="mcount wait"><span class="dot"></span><b>'+pending+'</b> checking / waiting</span>':'')
+      +(untested?'<span class="mcount"><span class="dot"></span><b>'+untested+'</b> not tested</span>':'')
+      +'<span class="mcount"><b>'+total+'</b> models total</span></div>';
+  }
+  function searchHTML(){
+    return '<input type="search" class="model-search" id="modelSearch" value="'+esc(modelQuery)
+      +'" placeholder="Search models or uses — coding, vision, fast…" aria-label="Search models">';
+  }
+  function bindModelSearch(box,rerender){
+    var inp=box.querySelector('#modelSearch');
+    if(!inp)return;
+    inp.addEventListener('input',function(){
+      modelQuery=inp.value;
+      var pos=inp.selectionStart;
+      rerender();
+      var next=box.querySelector('#modelSearch');
+      if(next){next.focus();try{next.setSelectionRange(pos,pos);}catch(e){}}
+    });
+  }
+  function bindModelRows(box,rerender){
+    Array.prototype.forEach.call(box.querySelectorAll('.trow,.pick'),function(row){
+      row.onclick=function(){selectModel(row.dataset.model);rerender();};
+    });
+  }
+  /* Best picks from the models that actually replied: best overall and
+     best for coding by model tier, fastest by measured reply time.
+     Media/audio/embedding models never become a chat pick. */
+  function bestPicksHTML(results,models,sel){
+    var chatCats={overall:1,coding:1,balanced:1,light:1,vision:1,other:1};
+    var ok=models.filter(function(m){
+      return results[m].status==='ok'&&chatCats[modelCategory(m).key];
+    });
+    if(!ok.length)return '';
+    function top(list,score){
+      return list.slice().sort(function(x,y){
+        return score(y)-score(x)||results[x].ms-results[y].ms;
+      })[0];
+    }
+    var overallPool=ok.filter(function(m){return modelCategory(m).key==='overall';});
+    var picks=[
+      {label:'Best overall',model:top(overallPool.length?overallPool:ok,modelQuality)},
+      {label:'Best for coding',model:top(ok,function(m){
+        return modelQuality(m)+(modelCategory(m).key==='coding'?60:0)
+          +(modelCaps(m).indexOf('Coding')>=0||modelCaps(m).indexOf('Coding help')>=0?8:0);
+      })},
+      {label:'Fastest reply',model:ok.slice().sort(function(x,y){
+        return results[x].ms-results[y].ms;
+      })[0]}
+    ];
+    var merged=[];
+    picks.forEach(function(p){
+      var found=null;
+      merged.forEach(function(x){if(x.model===p.model)found=x;});
+      if(found)found.label+=' · '+p.label;
+      else merged.push({label:p.label,model:p.model});
+    });
+    return '<div class="picks">'+merged.map(function(p){
+        return '<button type="button" class="pick'+(p.model===sel?' is-selected':'')
+          +'" data-model="'+esc(p.model)+'" aria-label="Select model '+esc(p.model)+'">'
+          +'<span class="pl">'+esc(p.label)+'</span>'
+          +'<span class="pm">'+esc(p.model)+'</span>'
+          +'<span class="pn">'+esc(modelCategory(p.model).label)+' · replied in '
+          +fmtMs(results[p.model].ms)+' · '+esc(modelCaps(p.model).slice(0,2).join(' · '))
+          +'</span></button>';
+      }).join('')+'</div>'
+      +'<p class="picks-note">Best picks are suggested from each model’s type and this live test. Tap a pick — or any model below — to select it.</p>';
+  }
+  /* Before any test: the loaded list, grouped by what each model does,
+     so 75 models never sit in one flat line. */
+  function renderCatalog(){
+    var box=timesBox;if(!box||!box.isConnected||!loadedModels.length)return;
+    var sel=selectedModel(),groups=groupModelsByCategory(loadedModels);
+    var shown=loadedModels.filter(function(m){return modelMatchesQuery(m,modelQuery);});
+    var chips='<button type="button" class="cat-chip'+(!modelQuery?' is-on':'')
+      +'" data-cat-chip="">All <b>'+loadedModels.length+'</b></button>'
+      +groups.map(function(g){
+        return '<button type="button" class="cat-chip'
+          +(modelQuery.toLowerCase()===g.cat.label.toLowerCase()?' is-on':'')
+          +'" data-cat-chip="'+esc(g.cat.label)+'">'+esc(g.cat.label)
+          +' <b>'+g.models.length+'</b></button>';
+      }).join('');
+    var body=shown.length?groupModelsByCategory(shown).map(function(g){
+        return '<div class="mgroup">'+groupHeaderHTML(g.cat,
+            g.models.length+(g.models.length===1?' model':' models'))
+          +g.models.map(function(m){
+            return modelRowHTML(m,{status:'untested',ms:0,error:''},sel,null);
+          }).join('')+'</div>';
+      }).join('')
+      :'<p class="models-empty">No models match “'+esc(modelQuery)+'”. Clear the search to see every group.</p>';
+    box.innerHTML='<div class="times-summary" role="status"><b>'+loadedModels.length
+      +' models</b> grouped into <b>'+groups.length+' categories</b> by what they do. '
+      +'Tap <b>Test all models</b> to split them into working and failed, with best picks on top.</div>'
+      +'<div class="cat-chips">'+chips+'</div>'
+      +'<details class="mgroup" id="catalogDetails"'+(catalogOpen||modelQuery?' open':'')+'>'
+      +'<summary class="mgroup-h"><span class="gic">'+icon('layers')+'</span>'
+      +'<span class="gt"><b>'+(modelQuery?'Showing '+shown.length+' of '+loadedModels.length+' models'
+          :'Browse all '+loadedModels.length+' models by category')+'</b>'
+      +'<span>Best overall first, then coding, fast, light, vision and the rest</span></span>'
+      +'<span class="chev">'+icon('down')+'</span></summary>'
+      +'<div class="group-tools">'+searchHTML()+'</div>'
+      +'<div class="times-list">'+body+'</div></details>';
+    box.hidden=false;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-cat-chip]'),function(chip){
+      chip.onclick=function(){
+        modelQuery=chip.dataset.catChip;catalogOpen=true;renderCatalog();
+      };
+    });
+    var det=box.querySelector('#catalogDetails');
+    if(det)det.addEventListener('toggle',function(){catalogOpen=det.open;});
+    bindModelSearch(box,renderCatalog);
+    bindModelRows(box,renderCatalog);
+  }
+  function renderTimes(results,models,seq,stopped,opts){
     if(seq!==timesSeq)return;
-    var box=$('timesResults');if(!box||!box.isConnected)return;
-    lastTimes={results:results,models:models,seq:seq,stopped:stopped};
+    var box=timesBox;if(!box||!box.isConnected)return;
+    opts=opts||{};
+    lastTimes={results:results,models:models,seq:seq,stopped:stopped,savedAt:opts.savedAt||0};
+    var rerender=function(){renderTimes(results,models,seq,stopped,opts);};
     var byMs=function(x,y){return results[x].ms-results[y].ms;};
     var ok=models.filter(function(m){return results[m].status==='ok';}).sort(byMs);
     var fail=models.filter(function(m){return results[m].status==='fail';}).sort();
     var running=models.filter(function(m){return results[m].status==='running';});
     var waiting=models.filter(function(m){return results[m].status==='waiting';});
+    var untested=models.filter(function(m){return results[m].status==='untested';});
     var done=ok.length+fail.length,sel=selectedModel();
-    var fastest=ok.length?' · fastest <b>'+esc(ok[0])+'</b> in '+fmtMs(results[ok[0]].ms):'';
+    var savedNote=opts.savedAt
+      ?'Saved test'+(fmtTime(opts.savedAt)?' · '+fmtTime(opts.savedAt):'')
+        +' — these results stay saved until you tap <b>Test all models again</b>. '
+      :'';
     var summary=timesRunning
-      ?'Testing all models… <b>'+done+' / '+models.length+'</b> done'+fastest
+      ?'Testing all models… <b>'+done+' / '+models.length+'</b> done. Working and failed groups fill in below.'
       :stopped
-        ?'Stopped — <b>'+done+' / '+models.length+'</b> checked · '+ok.length+' working, '
-          +fail.length+' failed'+fastest+'. Tap a result to select that model.'
-        :'<b>'+ok.length+' working</b>, '+fail.length+' failed'+fastest
-          +'. Tap a result to select that model.';
-    var ordered=ok.concat(running,waiting,fail);
-    box.innerHTML='<div class="times-summary" role="status">'+summary+'</div>'
-      +'<div class="times-list">'+ordered.map(function(m){
-        var r=results[m];
-        return '<button type="button" class="trow '+r.status+(m===sel?' is-selected':'')
-          +'" data-model="'+esc(m)+'" aria-label="Select model '+esc(m)+'">'
-          +'<span class="body"><span class="m">'+esc(m)
-          +(ok.length&&m===ok[0]?'<span class="tag">Fastest</span>':'')
-          +(m===sel?'<span class="tag sel">Selected</span>':'')+'</span>'
-          +(r.status==='fail'?'<span class="e">'+esc(r.error)+'</span>':'')
-          +'</span><span class="t">'
-          +(r.status==='ok'?fmtMs(r.ms)
-            :r.status==='fail'?'Failed'
-            :r.status==='running'?'Checking…':'Waiting')
-          +'</span></button>';
-      }).join('')+'</div>';
+        ?savedNote+'Stopped — <b>'+done+' / '+models.length+'</b> checked.'
+        :savedNote+'<b>'+ok.length+' working</b>, '+fail.length+' failed'
+          +(untested.length?', '+untested.length+' not tested yet':'')+'.';
+    var shown=models.filter(function(m){return modelMatchesQuery(m,modelQuery);});
+    function rows(list){
+      return list.map(function(m){
+        return modelRowHTML(m,results[m],sel,ok.length?ok[0]:null);
+      }).join('');
+    }
+    function groupedRows(list){
+      return groupModelsByCategory(list).map(function(g){
+        var inGroup=g.models.slice().sort(function(x,y){
+          var rank={ok:0,running:1,waiting:2,untested:3,fail:4};
+          return rank[results[x].status]-rank[results[y].status]
+            ||(results[x].status==='ok'?results[x].ms-results[y].ms
+              :String(x).localeCompare(String(y)));
+        });
+        return subHeaderHTML(g.cat,g.models.length+(g.models.length===1?' model':' models'))
+          +rows(inGroup);
+      }).join('');
+    }
+    var body='';
+    if(!shown.length){
+      body='<p class="models-empty">No models match “'+esc(modelQuery)+'”. Clear the search to see every group.</p>';
+    }else if(timesView==='category'){
+      body=groupModelsByCategory(shown).map(function(g){
+        var gOk=g.models.filter(function(m){return results[m].status==='ok';}).length;
+        var gFail=g.models.filter(function(m){return results[m].status==='fail';}).length;
+        var gRest=g.models.length-gOk-gFail;
+        var count=gOk+' working · '+gFail+' failed'+(gRest?' · '+gRest+' pending':'');
+        var inGroup=g.models.slice().sort(function(x,y){
+          var rank={ok:0,running:1,waiting:2,untested:3,fail:4};
+          return rank[results[x].status]-rank[results[y].status]
+            ||(results[x].status==='ok'?results[x].ms-results[y].ms
+              :String(x).localeCompare(String(y)));
+        });
+        return '<div class="mgroup">'+groupHeaderHTML(g.cat,count)+rows(inGroup)+'</div>';
+      }).join('');
+    }else{
+      var shownOk=shown.filter(function(m){return results[m].status==='ok';}).sort(byMs);
+      var shownPending=shown.filter(function(m){
+        return results[m].status==='running'||results[m].status==='waiting'
+          ||results[m].status==='untested';
+      });
+      var shownFail=shown.filter(function(m){return results[m].status==='fail';});
+      if(shownOk.length)body+='<div class="mgroup ok-group"><div class="mgroup-h">'
+        +'<span class="gic">'+icon('check')+'</span><span class="gt"><b>Working — '
+        +shownOk.length+'</b><span>Fastest first, grouped by what each model is best for</span></span>'
+        +'<span class="gc">'+shownOk.length+' working</span></div>'
+        +groupedRows(shownOk)+'</div>';
+      if(shownPending.length)body+='<div class="mgroup"><div class="mgroup-h">'
+        +'<span class="gic">'+icon('clock')+'</span><span class="gt"><b>'
+        +(untested.length&&!running.length&&!waiting.length?'Not tested yet':'Checking / waiting')
+        +' — '+shownPending.length+'</b><span>'
+        +(untested.length&&!running.length&&!waiting.length
+          ?'New since the saved test — retest to check them':'Still to reply in this test')
+        +'</span></span><span class="gc">'+shownPending.length+' pending</span></div>'
+        +groupedRows(shownPending)+'</div>';
+      if(shownFail.length){
+        var open=failedOpen||!!modelQuery||(!failedTouched&&!timesRunning&&!ok.length);
+        body+='<details class="mgroup fail-group" id="failedDetails"'+(open?' open':'')+'>'
+          +'<summary class="mgroup-h"><span class="gic">'+icon('x')+'</span>'
+          +'<span class="gt"><b>Failed — '+shownFail.length+'</b>'
+          +'<span>Did not reply on this key — tap to see each error and its reason</span></span>'
+          +'<span class="gc">'+shownFail.length+' failed</span>'
+          +'<span class="chev">'+icon('down')+'</span></summary>'
+          +groupedRows(shownFail)+'</details>';
+      }
+    }
+    box.innerHTML='<div class="times-summary" role="status">'
+      +countsHTML(ok.length,fail.length,running.length+waiting.length,untested.length,models.length)
+      +(timesRunning?'<div class="mprogress"><i style="width:'
+        +Math.round(done/Math.max(1,models.length)*100)+'%"></i></div>':'')
+      +summary+'</div>'
+      +bestPicksHTML(results,models,sel)
+      +'<div class="group-tools"><div class="seg view-seg" role="group" aria-label="Group models by">'
+      +'<button type="button" data-times-view="status" class="'+(timesView==='status'?'is-on':'')
+      +'">Working / Failed</button>'
+      +'<button type="button" data-times-view="category" class="'+(timesView==='category'?'is-on':'')
+      +'">By use — coding, overall…</button></div>'
+      +searchHTML()+'</div>'
+      +'<div class="times-list">'+body+'</div>';
     box.hidden=false;
-    Array.prototype.forEach.call(box.querySelectorAll('.trow'),function(row){
-      row.onclick=function(){
-        selectModel(row.dataset.model);
-        renderTimes(results,models,seq,stopped);
-      };
+    Array.prototype.forEach.call(box.querySelectorAll('[data-times-view]'),function(btn){
+      btn.onclick=function(){timesView=btn.dataset.timesView;rerender();};
     });
+    var det=box.querySelector('#failedDetails');
+    if(det)det.addEventListener('toggle',function(){
+      failedOpen=det.open;failedTouched=true;
+    });
+    bindModelSearch(box,rerender);
+    bindModelRows(box,rerender);
     /* the dropdown itself carries the times too, once known */
     var selEl=$('fModelSel');
     if(selEl&&!selEl.hidden)Array.prototype.forEach.call(selEl.options,function(o){
       var r=results[o.value];
       o.textContent=o.value+(r&&r.status==='ok'?' · '+fmtMs(r.ms)
-        :r&&r.status==='fail'?' · failed':'');
+        :r&&r.status==='fail'?' · failed'
+        :r&&r.status==='untested'?' · not tested':'');
     });
   }
   function checkTimes(){
@@ -2308,11 +2828,33 @@ function openSheet(a,focus,isNew){
       return;
     }
     var models=loadedModels.slice(),results={},seq=++timesSeq,idx=0;
+    var providerName=preset?preset.name:$('fProvider').value.trim();
+    /* Save results as they land, and keep them saved until a retest:
+       going back, reopening Settings or refreshing restores this exact
+       working/failed split instead of forcing another test. */
+    function persistTimes(stopped){
+      var finished={};
+      models.forEach(function(m){
+        var r=results[m];
+        if(r&&(r.status==='ok'||r.status==='fail'))
+          finished[m]={status:r.status,ms:r.ms,error:String(r.error||'').slice(0,340)};
+      });
+      if(!Object.keys(finished).length)return;
+      a.modelTests={at:Date.now(),provider:providerName,baseUrl:base,
+        keyHash:keyFingerprint(key),models:models.slice(),results:finished,
+        stopped:!!stopped};
+      /* Testing also saves this API setup itself: going back without
+         tapping Save must not cut the provider/key and force a retest. */
+      a.provider=providerName;a.baseUrl=base;a.apiKey=key;
+      var selNow=selectedModel();
+      if(selNow&&models.indexOf(selNow)>=0)a.model=selNow;
+      flushState();
+    }
     models.forEach(function(m){results[m]={status:'waiting',ms:0,error:''};});
     timesRunning=true;timesStop=false;timesDone=false;
     setTimesBusy(true);syncTimesBtn();
     renderTimes(results,models,seq,false);
-    var box=$('timesResults');
+    var box=timesBox;
     if(box)setTimeout(function(){
       if(box.isConnected)box.scrollIntoView({behavior:'smooth',block:'start'});
     },60);
@@ -2338,6 +2880,7 @@ function openSheet(a,focus,isNew){
             error:String(err&&err.message?err.message:'network error')};
         })
         .then(function(){
+          persistTimes(timesStop);
           renderTimes(results,models,seq,false);
           return worker();
         });
@@ -2347,8 +2890,11 @@ function openSheet(a,focus,isNew){
     Promise.all(pool).then(function(){
       if(seq!==timesSeq)return;
       timesRunning=false;timesDone=true;
+      persistTimes(timesStop);
+      renderReact(); /* agent card shows the saved working/failed count */
       setTimesBusy(false);syncTimesBtn();
-      renderTimes(results,models,seq,timesStop);
+      renderTimes(results,models,seq,timesStop,
+        {savedAt:a.modelTests?a.modelTests.at:0});
     });
   }
   function applyProvider(fromTyping){
@@ -2449,7 +2995,9 @@ function openSheet(a,focus,isNew){
   $('fetchModelsBtn').onclick=loadModels;
   $('checkTimesBtn').onclick=checkTimes;
   $('fModelSel').addEventListener('change',function(){
-    if(lastTimes)renderTimes(lastTimes.results,lastTimes.models,lastTimes.seq,lastTimes.stopped);
+    if(lastTimes)renderTimes(lastTimes.results,lastTimes.models,lastTimes.seq,
+      lastTimes.stopped,{savedAt:lastTimes.savedAt});
+    else if(loadedModels.length)renderCatalog();
   });
   var linkBtn=$('testLinkBtn');
   if(linkBtn)linkBtn.onclick=function(){
@@ -2491,9 +3039,17 @@ function openSheet(a,focus,isNew){
     });
   };
   applyProvider(false);
-  /* Saved key + endpoint: load the live model list right away, so the
-     dropdown and the response-time button are ready in this card. */
-  if(a.apiKey&&a.baseUrl&&(cleanKey(a.apiKey).length>=8||isLocalBase(a.baseUrl)))loadModels();
+  /* A saved test for this provider + endpoint + key is restored as-is —
+     going back and reopening Settings never forces a retest. Only
+     Test all models again (or Load models for a fresh list, which keeps
+     the saved results) changes it. Otherwise load the live list. */
+  var savedOnOpen=savedTestsForSheet();
+  if(savedOnOpen&&savedOnOpen.models.length){
+    var counts=modelTestCounts(a);
+    showDropdown(savedOnOpen.models,'Saved test restored — '+counts.ok+' working, '
+      +counts.fail+' failed. No retest needed; tap Test all models again only when you want fresh results.');
+  }
+  else if(a.apiKey&&a.baseUrl&&(cleanKey(a.apiKey).length>=8||isLocalBase(a.baseUrl)))loadModels();
   else if(a.model&&preset&&preset.models&&preset.models.length)
     showDropdown(preset.models,'Saved model — tap Load models to refresh the live list from '+esc(preset.name)+'.');
   $('sheetSave').onclick=function(){
