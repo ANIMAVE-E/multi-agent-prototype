@@ -51,6 +51,9 @@ check('gear no circle bigger', html.includes('.agent .gear-btn{width:44px;height
 check('add employee in section not navbar', html.includes('add-employee-btn') && !html.includes('id="topAddBtn"'));
 check('no composer shelf three dots', !html.includes('shelfDots') && !html.includes('class="shelf-dots"'));
 check('no top navbar hamburger', !html.includes('<header class="topbar">') && html.includes('composerOrb') && html.includes('Open menu'));
+check('agent settings separate page no popup', html.includes('settings-page') && html.includes("setView('settings')") && !html.includes('id="scrim"') && !html.includes('aria-modal="true" aria-labelledby="sheetTitle"') && readFileSync('UI.env','utf8').includes('AGENT_SETTINGS=separate full page, no popup'));
+check('save bar no black bar', html.includes('.sheet-actions-fixed{position:static;background:transparent') && readFileSync('UI.env','utf8').includes('SAVE_BAR=no black bar behind Remove Cancel Save'));
+check('settings back to employees', html.includes('Back to ') && html.includes("backTo=(sheetAgent&&sheetAgent.leader)?'chat':'agents'"));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

@@ -1592,6 +1592,27 @@ html[data-design="1"] .agent .prov-ico{width:20px;height:20px}
 html[data-design="1"] .add-employee-row{margin-top:12px}
 html[data-design="1"] .add-employee-btn{width:100%;min-height:48px;border-radius:999px;border:1px solid #FFFFFF;background:#FFFFFF;color:#000000;font:600 14px/18px Inter,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
 html[data-design="1"] .add-employee-btn .ico{width:16px;height:16px}
+
+/* Agent Settings: separate full page, no popup; no black bar behind Remove/Cancel/Save */
+html[data-design="1"] .sheet{position:static;inset:auto;left:auto;right:auto;top:auto;bottom:auto;
+  transform:none;visibility:visible;width:100%;max-width:100%;height:auto;max-height:none;
+  border:0;border-radius:0;background:transparent;box-shadow:none;padding:4px 0 28px;
+  overflow:visible;display:none;order:6}
+html[data-design="1"] .sheet::before{display:none!important}
+body[data-view="settings"] .sheet{display:block}
+body[data-view="settings"] #howto,body[data-view="settings"] #mainStatus,
+body[data-view="settings"] #mainAgent,body[data-view="settings"] #agents,
+body[data-view="settings"] #test{display:none}
+html[data-design="1"] .sheet .head{align-items:center;gap:12px;margin-bottom:14px}
+html[data-design="1"] .sheet .sheet-back{margin-left:0;width:40px;height:40px;border-radius:50%;
+  background:#111116;border:1px solid #27272A;color:#F5F5F7;display:grid;place-items:center;flex:none;cursor:pointer}
+html[data-design="1"] .sheet .sheet-back .ico{width:20px;height:20px}
+html[data-design="1"] .sheet-actions-fixed{position:static;background:transparent;padding:0;margin:14px 0 6px}
+html[data-design="1"] .sheet .actions{background:transparent}
+@media(max-width:720px){
+  html[data-design="1"] .sheet{border-radius:0;padding:2px 0 28px}
+  html[data-design="1"] .sheet .actions{background:transparent}
+}
 </style>
 </head>
 <body data-view="chat">
@@ -1683,6 +1704,7 @@ html[data-design="1"] .add-employee-btn .ico{width:16px;height:16px}
   </section>
 
   <div id="reactBottom"></div>
+  <section class="sheet settings-page" id="sheet" aria-label="Agent settings"></section>
 </main>
 <nav class="bottom-nav" id="bottomNav" aria-label="Sections">
   <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a>
@@ -1693,8 +1715,6 @@ html[data-design="1"] .add-employee-btn .ico{width:16px;height:16px}
 
 </div>
 </div>
-<div class="scrim" id="scrim"></div>
-<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></section>
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
@@ -1893,7 +1913,7 @@ function renderDrawer(){
 /* ---------- phone flow: Chat / Agents / Test / Guide ----------
    One view at a time on the phone (CSS hides the rest); on desktop the
    same tabs are plain section links and everything stays visible. */
-var VIEWS={chat:1,agents:1,test:1,guide:1};
+var VIEWS={chat:1,agents:1,test:1,guide:1,settings:1};
 function isPhone(){return window.matchMedia('(max-width:1023px)').matches;}
 function positionTabThumb(){
   var nav=$('topNav'),thumb=$('tabThumb');
@@ -1910,15 +1930,16 @@ function positionTabThumb(){
 }
 function setView(view,keepScroll){
   if(!VIEWS[view])view='chat';
+  if(document.body.dataset.view==='settings'&&view!=='settings'&&typeof sheetIsNew!=='undefined'&&sheetIsNew&&sheetAgent){agents=agents.filter(function(x){return x!==sheetAgent;});sheetAgent=null;sheetIsNew=false;renderAgents();renderShelf();}
   var changed=document.body.dataset.view!==view;
   document.body.dataset.view=view;
   Array.prototype.forEach.call(document.querySelectorAll('.topnav a,.bottom-nav a'),function(a){
-    var on=a.dataset.view===view;
+    var on=a.dataset.view===view||(view==='settings'&&a.dataset.view==='agents');
     a.classList.toggle('is-on',on);
     if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   });
   positionTabThumb();
-  var titles={chat:'Leader · Active Orchestrator',agents:'FINAL Design 1 · Employees',test:'Read-Only Saved Results',guide:'Instructions-First Guide'};var ab=$('topAddBtn');if(ab)ab.hidden=view!=='agents';var ps=$('mainStatusPill');if(ps)ps.hidden=view==='agents';
+  var titles={chat:'Leader · Active Orchestrator',agents:'FINAL Design 1 · Employees',test:'Read-Only Saved Results',guide:'Instructions-First Guide',settings:'Agent Settings'};var ab=$('topAddBtn');if(ab)ab.hidden=view!=='agents';var ps=$('mainStatusPill');if(ps)ps.hidden=view==='agents';
   var vt=$('viewTitle');if(vt)vt.textContent=titles[view]||'Chat';
   if(isPhone())closeDrawer();
   if(changed&&isPhone()){
@@ -3593,9 +3614,9 @@ function nestFastLightResearch(root){
 function openSheet(a,focus,isNew){
   sheetAgent=a;sheetIsNew=!!isNew;
   $('sheet').innerHTML=
-    '<div class="head"><div><h2 id="sheetTitle">'+esc(a.name)+' — Settings</h2>'
-    +'<p class="sub">FINAL Design 1 · '+(a.leader?'Leader Sheet · No chatbot link':'Employee Sheet')+'</p></div>'
-    +'<button type="button" class="ib" id="sheetClose" aria-label="Close">'+icon('x')+'</button></div>'
+    '<div class="head"><button type="button" class="sheet-back" id="sheetClose" aria-label="Back to '+(a.leader?'Chat':'Employees')+'"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>'
+    +'<div><h2 id="sheetTitle">'+esc(a.name)+' — Settings</h2>'
+    +'<p class="sub">FINAL Design 1 · '+(a.leader?'Leader Settings · No chatbot link':'Employee Settings')+'</p></div></div>'
     +'<details class="setup-card" open><summary><span class="setup-title">Agent setup</span>'
     +'<span class="setup-sub">'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</span><span class="chev">'+icon('down')+'</span></summary>'
     +'<div class="setup-body"><div class="two"><div class="field"><label for="fName">Name</label><input id="fName" value="'+esc(a.name)+'"></div>'
@@ -3633,7 +3654,7 @@ function openSheet(a,focus,isNew){
         +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button></div>'
         +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div>')
     +'</div></details>';
-  $('scrim').classList.add('open');$('sheet').classList.add('open');
+  setView('settings');mainEl.scrollTop=0;
   $('sheetClose').onclick=closeSheet;$('sheetCancel').onclick=closeSheet;
 
   /* --- auto-config: provider name -> endpoint; API key -> live model dropdown --- */
@@ -4415,13 +4436,14 @@ function openSheet(a,focus,isNew){
     if(focus==='api')focusEl.scrollIntoView({block:'center'});},30);
 }
 function closeSheet(){
+  if(document.body.dataset.view!=='settings')return;
+  var backTo=(sheetAgent&&sheetAgent.leader)?'chat':'agents';
   if(sheetIsNew&&sheetAgent){ /* cancelled a brand-new agent: take it back out */
     agents=agents.filter(function(x){return x!==sheetAgent;});renderAgents();renderShelf();
   }
   sheetAgent=null;sheetIsNew=false;
-  $('scrim').classList.remove('open');$('sheet').classList.remove('open');
+  setView(backTo);
 }
-$('scrim').onclick=closeSheet;
 
 (function(){
   var map={'#mainAgent':'chat','#agents':'agents','#test':'test','#howto':'guide'};
