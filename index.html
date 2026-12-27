@@ -7,6 +7,7 @@
 <link rel="icon" href="data:," />
 <title>Multi Agent Prototype</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://generativelanguage.googleapis.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
 /* Tokens: same dark chrome as the board AI Assist composer (assist.css) */
@@ -835,6 +836,12 @@ function renderAgents(){
 }
 function validChatLink(a){return !a.leader&&/^https?:\/\/\S+$/i.test(String(a.chatLink||'').trim());}
 function linkHost(a){try{return new URL(a.chatLink.trim()).host;}catch(e){return a.chatLink;}}
+/* Reply times in plain seconds — 54,271 ms means nothing at a glance,
+   54.3 s does. Sub-second replies stay in ms. */
+function fmtMs(ms){
+  ms=Number(ms)||0;
+  return ms<1000?Math.round(ms)+' ms':(ms/1000).toFixed(1)+' s';
+}
 function fmtTime(ts){
   if(!ts)return '';
   try{return new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});}catch(e){return '';}
@@ -844,7 +851,7 @@ function fmtTime(ts){
 function agentStatus(a){
   var configured=isConnected(a),t=a.lastTest;
   var api=!configured?{cls:'warn',v:'Not set up — add API key + model'}
-    :t&&t.ok?{cls:'ok',v:'Working — replied in '+t.ms+' ms'}
+    :t&&t.ok?{cls:'ok',v:'Working — replied in '+fmtMs(t.ms)}
     :t?{cls:'bad',v:'Not working — '+t.error}
     :{cls:'warn',v:'Configured — not tested yet'};
   var bot=!validChatLink(a)?{cls:'idle',v:'Not linked'}
@@ -865,13 +872,17 @@ function setStep(id,label,status,detail){
   renderReact();
 }
 /* Live ping: a real model call on the agent's own API. The reply text is
-   the proof a result was received. A ping is not real work, so it runs at
-   minimal thinking — at the model's default thinking a Gemini "OK" ping
-   took 46 s. Real replies follow the agent's Effort setting. */
+   the proof a result was received. A ping is not real work, so thinking
+   is switched OFF for it ("none") — at Gemini's default thinking a
+   one-word "OK" ping took 46–54 s, and even "minimal"/"low" still spends
+   ~1k thinking tokens on Gemini 2.5. Pro models cannot switch thinking
+   off, so they ping at "low", their floor. Real replies still follow the
+   agent's Effort setting. */
 function pingAgent(a){
   var started=Date.now();
+  var pingEffort=/pro/i.test(a.model||'')?'low':'none';
   return callModel(a,agentSystemPrompt(a),
-      [{role:'user',content:'Reply with exactly: OK'}],false,{effort:'minimal'})
+      [{role:'user',content:'Reply with exactly: OK'}],false,{effort:pingEffort})
     .then(function(out){
       var ms=Date.now()-started;
       if(!out.text)throw new Error('empty reply');
@@ -890,7 +901,8 @@ function testOneAgent(a){
   if(!isConnected(a)){toast(a.name+' has no API set up yet — add its key and model first.');openSheet(a,'api');return;}
   toast('Testing '+a.name+'…');
   pingAgent(a).then(function(t){
-    toast(a.name+' is working — replied “'+t.result+'” in '+t.ms+' ms.');
+    toast(a.name+' is working — replied “'+t.result+'” in '+fmtMs(t.ms)+'.'
+      +(t.ms>15000?' That is slow for a ping — a Flash model replies far faster than a Pro model; real replies also follow the Effort setting (Low is fastest).':''));
   }).catch(function(){
     toast(a.name+' did not reply — see its card for the reason.');
   });
@@ -970,7 +982,8 @@ function runEndToEndTest(){
         setStep('api-'+a.id,a.name+' — API working ('+(a.provider||'API')+' · '+a.model+')','running','Sending a live ping…');
         return pingAgent(a).then(function(t){
           setStep('api-'+a.id,a.name+' — API working ('+(a.provider||'API')+' · '+a.model+')','pass',
-            'Replied in '+t.ms+' ms (fast ping at minimal thinking — real replies follow the agent Effort setting).');
+            'Replied in '+fmtMs(t.ms)+' (fast ping with thinking off where the model allows it — real replies follow the agent Effort setting).'
+            +(t.ms>15000?' Still slow with thinking off means the model itself is slow or queued — a Flash model at Low effort replies far faster than a Pro model.':''));
           setStep('result-'+a.id,a.name+' — result received','pass','“'+t.result+'”');
         }).catch(function(err){
           setStep('api-'+a.id,a.name+' — API working ('+(a.provider||'API')+' · '+a.model+')','fail',
@@ -1452,20 +1465,18 @@ function callModel(agent,system,messages,withTool,opts){
       });
     });
   }
-  return attempt().catch(function(err){
-    /* A model that rejects reasoning_effort (older / non-thinking Gemini,
-       or one with no "minimal") must not break chat: step down to low,
-       then drop the field and send exactly as before this change. */
+  return attempt().catch(function retry(err){
+    /* A model that rejects a reasoning_effort value must not break chat,
+       and must never fall back to NO effort — that means Gemini's default
+       (dynamic/high) thinking, the slowest setting of all. Step down to
+       "low" first (e.g. "none" on a Pro model, "medium" on Gemini 3 Pro
+       which only takes low/high); only if "low" itself is rejected
+       (older / non-thinking model) drop the field entirely. */
     var rejected=body.reasoning_effort&&err&&(err.status===400||err.status===422);
     if(!rejected)throw err;
-    if(body.reasoning_effort==='minimal'){
+    if(body.reasoning_effort!=='low'){
       body.reasoning_effort='low';
-      return attempt().catch(function(err2){
-        if(err2&&(err2.status===400||err2.status===422)){
-          delete body.reasoning_effort;return attempt();
-        }
-        throw err2;
-      });
+      return attempt().catch(retry);
     }
     delete body.reasoning_effort;
     return attempt();
