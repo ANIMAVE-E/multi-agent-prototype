@@ -1425,6 +1425,21 @@ html[data-design="1"] .more-settings{background:#111116;border:1px solid #27272A
 html[data-design="1"] .more-settings summary{color:#F5F5F7;font-size:13px;cursor:pointer}
 @media(max-width:720px){html[data-design="1"] #controlsToggle{display:flex!important;width:100%;align-items:center;gap:8px;text-align:left}
 html[data-design="1"] #controlsToggle .sum{flex:1}}
+/* Composer mic + attach ONLY: exact Stitch Design 1 buttons
+   (w-9 h-9 rounded-full, no border/bg, 18px icon,
+   text-on-surface-variant #A1A1AA, hover primary #fff).
+   Rest of composer card design unchanged. */
+html[data-design="1"] .as-ask [data-act="plus"],
+html[data-design="1"] .as-ask [data-act="mic"]{
+  width:36px;min-width:36px;height:36px;min-height:36px;
+  border:0;border-radius:9999px;background:transparent;color:#A1A1AA;padding:0}
+html[data-design="1"] .as-ask [data-act="plus"]:hover,
+html[data-design="1"] .as-ask [data-act="mic"]:hover{background:transparent;color:#FFFFFF}
+html[data-design="1"] .as-ask [data-act="plus"]>.kiro-composer-icon{display:none}
+html[data-design="1"] .composer-clip{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+html[data-design="1"] .composer-clip .kiro-composer-icon,
+html[data-design="1"] .as-ask [data-act="mic"] .kiro-composer-icon{
+  width:18px;height:18px;stroke-width:1.8}
 </style>
 </head>
 <body data-view="chat">

@@ -23,6 +23,7 @@ check('no saved-until text', !/kept until you retest|saved kept until/i.test(htm
 
 // 3. Composer exact original: Ask anything + clip + mic + send + orb
 check('composer Ask anything', html.includes('placeholder="Ask anything"'));
+check('mic/attach Stitch buttons', html.includes('Stitch Design 1 buttons') && html.includes('width:36px;min-width:36px;height:36px'));
 check('composer clip/mic/send/orb', ['composer-clip','composer-orb'].every(s => html.includes(s)) && /mic/i.test(html) && /send/i.test(html));
 
 // 4. Screens present
