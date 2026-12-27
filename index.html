@@ -481,6 +481,16 @@ button.as-shelf__chip:hover,button.as-mbtn:hover{background:var(--kc-hover);colo
 .trow.ok .t{color:var(--ok)} .trow.fail .t{color:#f0a3a3}
 .trow.running .t{color:var(--accent-text);animation:blink 1s infinite}
 @media(prefers-reduced-motion:reduce){.trow.running .t{animation:none}}
+/* timeout is its own outcome, never lumped in with HTTP errors:
+   amber (not red), with the exact limit it hit */
+.trow .t{font-variant-numeric:tabular-nums;text-align:right}
+.trow .t small{display:block;font-size:10.5px;font-weight:600;color:var(--ink-3);margin-top:1px}
+.trow.timeout{border-color:#e8c07d44}
+.trow.timeout .t{color:var(--warn)}
+.trow.timeout .e{color:var(--warn)}
+.trow .tag.timeout{color:var(--warn);border-color:#e8c07d55}
+.mcount.timeout .dot{background:var(--warn)} .mcount.timeout b{color:var(--warn)}
+.live-elapsed{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent-text)}
 /* grouped models: working/failed counts, best picks, then groups by
    what each model does (best overall, coding, fast, light, vision…) */
 .mcounts{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:8px}
@@ -873,7 +883,9 @@ function cleanModelTests(t){
   models.forEach(function(m){
     var r=t.results[m];
     if(r&&(r.status==='ok'||r.status==='fail'))
-      results[m]={status:r.status,ms:Number(r.ms)||0,error:str(r.error).slice(0,340)};
+      results[m]={status:r.status,ms:Number(r.ms)||0,error:str(r.error).slice(0,340),
+        reason:str(r.reason),timeoutMs:Number(r.timeoutMs)||0,
+        httpStatus:Number(r.httpStatus)||0};
   });
   if(!Object.keys(results).length)return null;
   return {at:Number(t.at)||0,provider:str(t.provider),baseUrl:str(t.baseUrl),
@@ -1038,6 +1050,32 @@ function fmtMs(ms){
 function fmtTime(ts){
   if(!ts)return '';
   try{return new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});}catch(e){return '';}
+}
+/* Clock form for limits and live timers: 90 s reads as 1:30. */
+function fmtClock(ms){
+  var s=Math.max(0,Math.round((Number(ms)||0)/1000));
+  return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);
+}
+/* Why a model test failed, in one label: a timeout is its own reason,
+   kept separate from HTTP 404 / 429 / 503 and everything else. Works on
+   older saved results too, by reading their error text. */
+function failReason(r){
+  if(!r||r.status!=='fail')return null;
+  var err=String(r.error||'');
+  if(r.reason==='timeout'||/timed out/i.test(err)){
+    var limit=Number(r.timeoutMs)||0;
+    if(!limit){ /* older saved results: read the limit from their text */
+      var sm=err.match(/timed out after (\d+)\s*(?:s|seconds)/i);
+      var cm=err.match(/timed out after (\d+):(\d{2})/i);
+      limit=cm?(Number(cm[1])*60+Number(cm[2]))*1000
+        :sm?Number(sm[1])*1000:90000;
+    }
+    return {key:'timeout',label:'Timed out after '+fmtClock(limit),timeoutMs:limit};
+  }
+  var code=Number(r.httpStatus)||0;
+  if(!code){var m=err.match(/HTTP\s+(\d{3})/i);if(m)code=Number(m[1]);}
+  if(code)return {key:'http-'+code,label:'HTTP '+code};
+  return {key:'other',label:'Other errors'};
 }
 /* One honest status per agent: working or not, chatbot linked or not,
    and the last result that actually came back. */
@@ -1288,7 +1326,7 @@ function statusRowsHTML(a){
 function topHTML(){
   var leader=agents[0],s=agentStatus(leader);
   var steps=[
-    ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap Test all models in Settings to split them into working and failed with best picks — results stay saved until you retest.'],
+    ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap Test all models in Settings: each model gets up to 1:30, fast answers save as they land, slow ones show a live timer, and timed-out models are marked separately from HTTP errors — results stay saved until you retest.'],
     ['2','Talk to it','Open the Chat tab and use the composer at the bottom. The Main Agent replies in the chat window there — that is your one place to talk.'],
     ['3','Add employees','In the Employees tab, add employee agents with their own API, role and chatbot link. The Main Agent (Leader) decides when to give them work.'],
     ['4','Run the test','Open the Test tab and run the end-to-end test: the Main Agent and every employee are pinged live, chatbot links are checked, and delegation is proved.']
@@ -1326,7 +1364,8 @@ function bottomHTML(){
           ?esc(a.provider||'API')+' · <code>'+esc(a.model)+'</code>':'API not set up')+'</span>'
       +'<span class="pill">Effort '+esc(a.effort||'Low')+'</span>'
       +(function(){var mt=modelTestCounts(a);return mt.ok+mt.fail
-        ?'<span class="pill">Models tested · '+mt.ok+' working · '+mt.fail+' failed (saved)</span>':'';})()
+        ?'<span class="pill">Models tested · '+mt.ok+' working · '+mt.fail+' failed'
+          +(mt.timeout?' · '+mt.timeout+' timed out':'')+' (saved)</span>':'';})()
       +'</div>'
       +'<div class="status-rows">'+statusRowsHTML(a)+'</div>'
       +'<div class="actions'+(validChatLink(a)?' has-link':'')+'"><button type="button" class="btn2 primary" data-act="agent-test" data-id="'+a.id+'">'+icon('check')+'Test</button>'
@@ -1400,7 +1439,7 @@ function renderReact(){
   function EmployeeTag(){return h('span',{className:'leader-tag worker-tag'},svg('users'),'Employee');}
   function Instructions(){
     var steps=[
-      ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap Test all models in Settings to split them into working and failed with best picks — results stay saved until you retest.'],
+      ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap Test all models in Settings: each model gets up to 1:30, fast answers save as they land, slow ones show a live timer, and timed-out models are marked separately from HTTP errors — results stay saved until you retest.'],
       ['2','Talk to it','Open the Chat tab and use the composer at the bottom. The Main Agent replies in the chat window there — that is your one place to talk.'],
       ['3','Add employees','In the Employees tab, add employee agents with their own API, role and chatbot link. The Main Agent (Leader) decides when to give them work.'],
       ['4','Run the test','Open the Test tab and run the end-to-end test: the Main Agent and every employee are pinged live, chatbot links are checked, and delegation is proved.']
@@ -1452,7 +1491,8 @@ function renderReact(){
           ?[(a.provider||'API')+' · ',h('code',{key:'m'},a.model)]:'API not set up'),
         h('span',{className:'pill'},'Effort '+(a.effort||'Low')),
         (function(){var mt=modelTestCounts(a);return mt.ok+mt.fail
-          ?h('span',{className:'pill'},'Models tested · '+mt.ok+' working · '+mt.fail+' failed (saved)'):null;})()),
+          ?h('span',{className:'pill'},'Models tested · '+mt.ok+' working · '+mt.fail+' failed'
+            +(mt.timeout?' · '+mt.timeout+' timed out':'')+' (saved)'):null;})()),
       h(StatusRows,{agent:a}),
       h('div',{className:'actions'+(validChatLink(a)?' has-link':'')},
         h(Btn,{act:'agent-test',id:a.id,icon:'check',primary:true},'Test'),
@@ -1651,7 +1691,10 @@ function fetchWithTimeout(url,init,ms){
   try{work=fetch(url,init);}catch(e){return Promise.reject(e);}
   if(!ms)return work;
   return Promise.race([work,new Promise(function(resolve,reject){
-    setTimeout(function(){reject(new Error('timed out after '+Math.round(ms/1000)+' seconds'));},ms);
+    setTimeout(function(){
+      var e=new Error('Timed out after '+fmtClock(ms));
+      e.isTimeout=true;e.timeoutMs=ms;reject(e);
+    },ms);
   })]);
 }
 /* One model call for any agent. Returns {text, toolCalls, assistant} where
@@ -1688,8 +1731,13 @@ function callModel(agent,system,messages,withTool,opts){
     }
   }
   function attempt(){
+    /* A hard deadline (model test: exactly 1:30 per model) caps the whole
+       call, including the reasoning_effort step-down below — a retry of
+       any kind never stretches a model past its limit. */
+    var limit=(opts&&opts.timeoutMs)||90000;
+    if(opts&&opts.deadlineAt)limit=Math.min(limit,Math.max(1,opts.deadlineAt-Date.now()));
     return fetchWithTimeout(ep.url,{method:'POST',headers:ep.headers,body:JSON.stringify(body)},
-      (opts&&opts.timeoutMs)||90000)
+      limit)
     .then(function(r){
       return r.text().then(function(text){
         var json=null;try{json=JSON.parse(text);}catch(e){}
@@ -2366,12 +2414,18 @@ function keyFingerprint(key){
   return 'k'+h.toString(36)+'-'+s.length;
 }
 function modelTestCounts(a){
-  var t=a&&a.modelTests,ok=0,fail=0;
+  var t=a&&a.modelTests,ok=0,fail=0,timeout=0;
   if(t&&t.results)Object.keys(t.results).forEach(function(m){
-    if(t.results[m].status==='ok')ok++;else if(t.results[m].status==='fail')fail++;
+    var r=t.results[m];
+    if(r.status==='ok')ok++;
+    else if(r.status==='fail'){fail++;if(failReason(r).key==='timeout')timeout++;}
   });
-  return {ok:ok,fail:fail,at:t?t.at:0};
+  return {ok:ok,fail:fail,timeout:timeout,at:t?t.at:0};
 }
+/* A model test keeps running (and saving each result as it lands) even
+   if the user goes back out of Settings — this stops a reopened sheet
+   from starting a second, duplicate run for the same agent. */
+var activeModelTest=null; /* {agentId,startedAt} while a run is live */
 
 /* ---------- agent settings sheet ---------- */
 var sheetAgent=null,sheetIsNew=false;
@@ -2399,7 +2453,7 @@ function openSheet(a,focus,isNew){
     +'<button type="button" class="fetch-btn" id="fetchModelsBtn">'+icon('refresh')+'Load models</button>'
     +'<button type="button" class="fetch-btn times-btn" id="checkTimesBtn" disabled title="Test every loaded model in one click">'+icon('clock')+'Test all models</button></div>'
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
-    +'<div class="times-hint">Models are grouped below by what they do — best overall, coding, fast everyday, light &amp; cheapest, vision and more. One tap on Test all models sends one tiny “OK” request to every model: results split into working and failed groups with best picks on top, and stay saved here until you retest — going back does not lose them. Tap any model to select it.</div>'
+    +'<div class="times-hint">Models are grouped below by what they do — best overall, coding, fast everyday, light &amp; cheapest, vision and more. One tap on Test all models sends one tiny “OK” request to every model, 6 at a time. Each model gets up to <b>1:30</b> to reply — no more: fast answers are saved the moment they land, slow ones keep their own live timer, and one that passes 1:30 is marked <b>Timed out after 1:30</b>, separate from HTTP 404 / 429 / 503 errors. You can go back or tap Stop any time — everything already answered stays saved here until you retest. Tap any model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
     +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
     +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
@@ -2421,6 +2475,7 @@ function openSheet(a,focus,isNew){
   /* --- auto-config: provider name -> endpoint; API key -> live model dropdown --- */
   var preset=matchProvider(a.provider),autoBase=a.baseUrl||'',fetchSeq=0,fetchTimer=null;
   var loadedModels=[],timesRunning=false,timesStop=false,timesDone=false,timesSeq=0,lastTimes=null;
+  var timesTimer=null,timesStartedAt=0; /* live elapsed clocks while a run is going */
   var timesView='status',modelQuery='',failedOpen=false,failedTouched=false,catalogOpen=false;
   var timesBox=$('timesResults'); /* this sheet's own results box — a test
     still running after going back must never paint into a reopened sheet */
@@ -2472,7 +2527,9 @@ function openSheet(a,focus,isNew){
       var results={};
       loadedModels.forEach(function(m){
         results[m]=saved.results[m]
-          ?{status:saved.results[m].status,ms:saved.results[m].ms,error:saved.results[m].error}
+          ?{status:saved.results[m].status,ms:saved.results[m].ms,error:saved.results[m].error,
+            reason:saved.results[m].reason||'',timeoutMs:saved.results[m].timeoutMs||0,
+            httpStatus:saved.results[m].httpStatus||0}
           :{status:'untested',ms:0,error:''};
       });
       timesDone=true;syncTimesBtn();
@@ -2484,17 +2541,19 @@ function openSheet(a,focus,isNew){
   }
   /* --- response times for every loaded model ---
      One tiny "OK" ping per loaded model on the provider/key/base URL as
-     typed in this sheet (nothing is saved until Save agent). Working
-     models show their real response time, fastest first; failed models
-     show the provider's error and its reason. Tap a result to select
-     that model. Four pings at a time: all of them, without hammering
-     the provider into a rate limit. */
+     typed in this sheet. Exactly 1:30 per model, six at a time: fast
+     answers save the moment they land with their response time, slow
+     ones show a live timer, and one that passes 1:30 is marked
+     "Timed out after 1:30" — separate from HTTP 404/429/503, with
+     counts by reason, and never retried. Going back or stopping keeps
+     every result already saved. Tap a result to select that model. */
   function syncTimesBtn(){
     if(!timesBox.isConnected)return;
     var b=$('checkTimesBtn');if(!b)return;
     if(timesRunning){
       b.disabled=timesStop;
-      b.innerHTML=timesStop?icon('clock')+'Stopping…':icon('x')+'Stop checking';
+      b.innerHTML=timesStop?icon('clock')+'Stopping — saved results kept'
+        :icon('x')+'Stop — keep saved results';
       return;
     }
     b.disabled=!loadedModels.length;
@@ -2512,6 +2571,7 @@ function openSheet(a,focus,isNew){
     /* Clears only what is on screen. Saved results on the agent stay
        saved until a retest replaces them. */
     timesSeq++;timesStop=true;timesRunning=false;timesDone=false;
+    if(timesTimer){clearInterval(timesTimer);timesTimer=null;}
     loadedModels=[];lastTimes=null;modelQuery='';timesView='status';
     failedOpen=false;failedTouched=false;catalogOpen=false;
     if(timesBox){timesBox.hidden=true;timesBox.innerHTML='';}
@@ -2548,20 +2608,31 @@ function openSheet(a,focus,isNew){
      After a test: Working and Failed groups (counts on top, best
      picks first), or the same models grouped by use — one toggle. */
   function modelRowHTML(m,r,sel,fastest){
-    var cat=modelCategory(m);
-    return '<button type="button" class="trow '+r.status+(m===sel?' is-selected':'')
+    var cat=modelCategory(m),reason=failReason(r);
+    var isTimeout=!!(reason&&reason.key==='timeout');
+    return '<button type="button" class="trow '+r.status+(isTimeout?' timeout':'')
+      +(m===sel?' is-selected':'')
       +'" data-model="'+esc(m)+'" aria-label="Select model '+esc(m)+'">'
       +'<span class="body"><span class="m">'+esc(m)
       +(fastest&&m===fastest?'<span class="tag">Fastest</span>':'')
+      +(isTimeout?'<span class="tag timeout">Timed out</span>':'')
       +(m===sel?'<span class="tag sel">Selected</span>':'')+'</span>'
       +'<span class="meta"><span class="cat-tag">'+esc(cat.label)+'</span>'
-      +esc(modelCaps(m).join(' · '))+'</span>'
-      +(r.status==='fail'?'<span class="e">'+esc(r.error)+'</span>':'')
+      +esc(modelCaps(m).join(' · '))
+      +(r.status==='running'?' · waiting for its reply, limit 1:30':'')
+      +'</span>'
+      +(r.status==='fail'?'<span class="e">'+esc(isTimeout
+          ?'Timed out after '+fmtClock((reason&&reason.timeoutMs)||r.timeoutMs||90000)
+            +' — no reply within the limit. Not retried.'
+          :r.error)+'</span>':'')
       +'</span><span class="t">'
       +(r.status==='ok'?fmtMs(r.ms)
-        :r.status==='fail'?'Failed'
-        :r.status==='running'?'Checking…'
-        :r.status==='waiting'?'Waiting':'Not tested')
+        :isTimeout?'Timed out<small>after '+fmtClock((reason&&reason.timeoutMs)||r.timeoutMs||90000)+'</small>'
+        :r.status==='fail'?(reason&&reason.key!=='other'?esc(reason.label):'Failed')
+        :r.status==='running'
+          ?'<span data-live-elapsed data-started-at="'+(r.startedAt||Date.now())+'">'
+            +fmtClock(Date.now()-(r.startedAt||Date.now()))+'</span><small>of 1:30 max</small>'
+        :r.status==='waiting'?'Waiting<small>limit 1:30</small>':'Not tested')
       +'</span></button>';
   }
   function groupHeaderHTML(cat,countText){
@@ -2573,13 +2644,34 @@ function openSheet(a,focus,isNew){
     return '<div class="msub-h"><b>'+esc(cat.label)+'</b><span>'+esc(cat.desc)+'</span>'
       +'<span class="gc">'+esc(countText)+'</span></div>';
   }
-  function countsHTML(ok,fail,pending,untested,total){
+  function countsHTML(ok,fail,pending,untested,total,reasons){
     return '<div class="mcounts">'
       +'<span class="mcount ok"><span class="dot"></span><b>'+ok+'</b> working</span>'
       +'<span class="mcount fail"><span class="dot"></span><b>'+fail+'</b> failed</span>'
+      +(reasons||[]).map(function(x){
+        return '<span class="mcount'+(x.key==='timeout'?' timeout':'')
+          +'"><span class="dot"></span><b>'+x.count+'</b> '+esc(x.label)+'</span>';
+      }).join('')
       +(pending?'<span class="mcount wait"><span class="dot"></span><b>'+pending+'</b> checking / waiting</span>':'')
       +(untested?'<span class="mcount"><span class="dot"></span><b>'+untested+'</b> not tested</span>':'')
       +'<span class="mcount"><b>'+total+'</b> models total</span></div>';
+  }
+  /* Failed models split by why: timed out first, then each HTTP code,
+     then the rest — never one mixed "failed" pile. */
+  function failReasonGroups(results,list){
+    var byKey={};
+    list.forEach(function(m){
+      var r=failReason(results[m])||{key:'other',label:'Other errors'};
+      (byKey[r.key]=byKey[r.key]||{key:r.key,label:r.label,models:[]}).models.push(m);
+    });
+    return Object.keys(byKey).map(function(k){return byKey[k];}).sort(function(x,y){
+      var rank=function(g){
+        if(g.key==='timeout')return 0;
+        if(g.key.indexOf('http-')===0)return 1+Number(g.key.slice(5))/1000;
+        return 9;
+      };
+      return rank(x)-rank(y);
+    });
   }
   function searchHTML(){
     return '<input type="search" class="model-search" id="modelSearch" value="'+esc(modelQuery)
@@ -2706,10 +2798,21 @@ function openSheet(a,focus,isNew){
       ?'Saved test'+(fmtTime(opts.savedAt)?' · '+fmtTime(opts.savedAt):'')
         +' — these results stay saved until you tap <b>Test all models again</b>. '
       :'';
+    var reasonCounts=failReasonGroups(results,fail).map(function(g){
+      return {key:g.key,label:g.label,count:g.models.length};
+    });
     var summary=timesRunning
-      ?'Testing all models… <b>'+done+' / '+models.length+'</b> done. Working and failed groups fill in below.'
+      ?(timesStop
+        ?'Stopping — no new models will start. <b>'+running.length+'</b> still finishing'
+          +' (each capped at 1:30); everything already answered is saved.'
+        :'Testing all models… elapsed <span class="live-elapsed" data-live-overall'
+          +' data-started-at="'+timesStartedAt+'">'
+          +fmtClock(Date.now()-timesStartedAt)+'</span> · <b>'+done+' / '+models.length
+          +'</b> done. Each answer is saved the moment it lands — fast models never wait'
+          +' for slow ones, and you can go back: checking continues and saved results stay.')
       :stopped
-        ?savedNote+'Stopped — <b>'+done+' / '+models.length+'</b> checked.'
+        ?savedNote+'Stopped — <b>'+done+' / '+models.length+'</b> checked, and those'
+          +' results are saved. The rest were not started.'
         :savedNote+'<b>'+ok.length+' working</b>, '+fail.length+' failed'
           +(untested.length?', '+untested.length+' not tested yet':'')+'.';
     var shown=models.filter(function(m){return modelMatchesQuery(m,modelQuery);});
@@ -2764,7 +2867,8 @@ function openSheet(a,focus,isNew){
         +(untested.length&&!running.length&&!waiting.length?'Not tested yet':'Checking / waiting')
         +' — '+shownPending.length+'</b><span>'
         +(untested.length&&!running.length&&!waiting.length
-          ?'New since the saved test — retest to check them':'Still to reply in this test')
+          ?'New since the saved test — retest to check them'
+          :'Live timer on each checking model — 1:30 is the limit, then it is marked timed out')
         +'</span></span><span class="gc">'+shownPending.length+' pending</span></div>'
         +groupedRows(shownPending)+'</div>';
       if(shownFail.length){
@@ -2772,14 +2876,26 @@ function openSheet(a,focus,isNew){
         body+='<details class="mgroup fail-group" id="failedDetails"'+(open?' open':'')+'>'
           +'<summary class="mgroup-h"><span class="gic">'+icon('x')+'</span>'
           +'<span class="gt"><b>Failed — '+shownFail.length+'</b>'
-          +'<span>Did not reply on this key — tap to see each error and its reason</span></span>'
+          +'<span>Split by reason below — timed out is separate from HTTP errors</span></span>'
           +'<span class="gc">'+shownFail.length+' failed</span>'
           +'<span class="chev">'+icon('down')+'</span></summary>'
-          +groupedRows(shownFail)+'</details>';
+          +failReasonGroups(results,shownFail).map(function(g){
+            var desc=g.key==='timeout'
+              ?'No reply within 1:30 — left there, not retried'
+              :g.key==='http-404'?'Provider says this model does not exist on this key'
+              :g.key==='http-429'?'Rate limit / quota for this model on this key'
+              :g.key==='http-503'?'Provider unavailable when tested'
+              :'Did not reply on this key';
+            return '<div class="msub-h"><b>'+esc(g.label)+'</b><span>'+esc(desc)+'</span>'
+              +'<span class="gc">'+g.models.length
+              +(g.models.length===1?' model':' models')+'</span></div>'
+              +rows(g.models.slice().sort());
+          }).join('')
+          +'</details>';
       }
     }
     box.innerHTML='<div class="times-summary" role="status">'
-      +countsHTML(ok.length,fail.length,running.length+waiting.length,untested.length,models.length)
+      +countsHTML(ok.length,fail.length,running.length+waiting.length,untested.length,models.length,reasonCounts)
       +(timesRunning?'<div class="mprogress"><i style="width:'
         +Math.round(done/Math.max(1,models.length)*100)+'%"></i></div>':'')
       +summary+'</div>'
@@ -2805,13 +2921,25 @@ function openSheet(a,focus,isNew){
     var selEl=$('fModelSel');
     if(selEl&&!selEl.hidden)Array.prototype.forEach.call(selEl.options,function(o){
       var r=results[o.value];
+      var rr=failReason(r);
       o.textContent=o.value+(r&&r.status==='ok'?' · '+fmtMs(r.ms)
-        :r&&r.status==='fail'?' · failed'
+        :rr&&rr.key==='timeout'?' · timed out after 1:30'
+        :r&&r.status==='fail'?' · failed'+(rr&&rr.key!=='other'?' ('+rr.label+')':'')
         :r&&r.status==='untested'?' · not tested':'');
     });
   }
   function checkTimes(){
-    if(timesRunning){timesStop=true;syncTimesBtn();return;}
+    if(timesRunning){
+      /* Stop: no new models start; the ones already checking finish
+         inside their 1:30 cap, and everything answered stays saved. */
+      timesStop=true;syncTimesBtn();
+      if(lastTimes)renderTimes(lastTimes.results,lastTimes.models,lastTimes.seq,false);
+      return;
+    }
+    if(activeModelTest&&activeModelTest.agentId===a.id){
+      setStatus('A test for '+esc(a.name)+' is already running — each answer is being saved as it lands. Give it a moment, then reopen Settings to see the saved results; no need to start it twice.','err');
+      return;
+    }
     var keyEl=$('fKey'),key=cleanKey(keyEl.value);
     if(key!==keyEl.value)keyEl.value=key;
     var base=$('fBase').value.trim();
@@ -2837,7 +2965,8 @@ function openSheet(a,focus,isNew){
       models.forEach(function(m){
         var r=results[m];
         if(r&&(r.status==='ok'||r.status==='fail'))
-          finished[m]={status:r.status,ms:r.ms,error:String(r.error||'').slice(0,340)};
+          finished[m]={status:r.status,ms:r.ms,error:String(r.error||'').slice(0,340),
+            reason:r.reason||'',timeoutMs:r.timeoutMs||0,httpStatus:r.httpStatus||0};
       });
       if(!Object.keys(finished).length)return;
       a.modelTests={at:Date.now(),provider:providerName,baseUrl:base,
@@ -2846,14 +2975,41 @@ function openSheet(a,focus,isNew){
       /* Testing also saves this API setup itself: going back without
          tapping Save must not cut the provider/key and force a retest. */
       a.provider=providerName;a.baseUrl=base;a.apiKey=key;
-      var selNow=selectedModel();
-      if(selNow&&models.indexOf(selNow)>=0)a.model=selNow;
-      flushState();
+      if(sheetAgent===a){
+        var selNow=selectedModel();
+        if(selNow&&models.indexOf(selNow)>=0)a.model=selNow;
+      }
+      flushState(); /* saved now, not at the end — leaving keeps it */
+      if(!$('sheet').classList.contains('open'))renderReact();
     }
     models.forEach(function(m){results[m]={status:'waiting',ms:0,error:''};});
     timesRunning=true;timesStop=false;timesDone=false;
+    timesStartedAt=Date.now();
+    var runToken={agentId:a.id,startedAt:timesStartedAt};
+    activeModelTest=runToken;
+    /* Save the API setup up front too, so going back before the first
+       answer lands still keeps provider/key/model. */
+    a.provider=providerName;a.baseUrl=base;a.apiKey=key;
+    var selStart=selectedModel();
+    if(selStart&&models.indexOf(selStart)>=0)a.model=selStart;
+    flushState();
     setTimesBusy(true);syncTimesBtn();
     renderTimes(results,models,seq,false);
+    /* Live clocks: tick only the timer text, never re-render the list
+       (that would lose scroll and search focus every second). */
+    if(timesTimer)clearInterval(timesTimer);
+    timesTimer=setInterval(function(){
+      if(!timesBox.isConnected)return;
+      var now=Date.now();
+      Array.prototype.forEach.call(
+        timesBox.querySelectorAll('[data-live-elapsed]'),function(el){
+          el.textContent=fmtClock(Math.min(90000,now-Number(el.dataset.startedAt||now)));
+        });
+      Array.prototype.forEach.call(
+        timesBox.querySelectorAll('[data-live-overall]'),function(el){
+          el.textContent=fmtClock(now-Number(el.dataset.startedAt||now));
+        });
+    },500);
     var box=timesBox;
     if(box)setTimeout(function(){
       if(box.isConnected)box.scrollIntoView({behavior:'smooth',block:'start'});
@@ -2861,23 +3017,35 @@ function openSheet(a,focus,isNew){
     function worker(){
       if(seq!==timesSeq||timesStop||idx>=models.length)return Promise.resolve();
       var m=models[idx++];
-      results[m].status='running';
+      var started=Date.now();
+      results[m]={status:'running',ms:0,error:'',startedAt:started};
       renderTimes(results,models,seq,false);
       var temp={id:a.id,name:a.name,role:a.role,persona:'',
-        provider:preset?preset.name:$('fProvider').value.trim(),
+        provider:providerName,
         baseUrl:base,apiKey:key,model:m,effort:'Low',chatLink:'',
         leader:a.leader,lastTest:null};
-      var started=Date.now();
+      /* Exactly 1:30 per model, not more — and no retry or fallback
+         after a timeout: it is marked timed out and left there, while
+         the other workers keep going and saving fast answers. */
       return callModel(temp,'You are '+a.name+'.',
           [{role:'user',content:'Reply with exactly: OK'}],false,
-          {effort:/pro/i.test(m)?'low':'none',timeoutMs:30000,maxTokens:64})
+          {effort:/pro/i.test(m)?'low':'none',timeoutMs:90000,
+           deadlineAt:started+90000,maxTokens:64})
         .then(function(out){
           if(!out.text)throw new Error('Empty reply — the model answered with no text.');
           results[m]={status:'ok',ms:Date.now()-started,error:''};
         })
         .catch(function(err){
+          var msg=String(err&&err.message?err.message:'network error');
+          var isTimeout=!!(err&&err.isTimeout)||/timed out/i.test(msg);
           results[m]={status:'fail',ms:Date.now()-started,
-            error:String(err&&err.message?err.message:'network error')};
+            error:isTimeout
+              ?'Timed out after 1:30 — no reply within the limit. Not retried.'
+              :msg,
+            reason:isTimeout?'timeout'
+              :(err&&err.status?'http-'+err.status:'other'),
+            timeoutMs:isTimeout?90000:0,
+            httpStatus:(err&&err.status)||0};
         })
         .then(function(){
           persistTimes(timesStop);
@@ -2885,9 +3053,13 @@ function openSheet(a,focus,isNew){
           return worker();
         });
     }
-    var pool=[],n=Math.min(4,models.length),i;
+    /* Six at a time: a slow model holds only its own slot for at most
+       1:30, the other five keep landing and saving answers. */
+    var pool=[],n=Math.min(6,models.length),i;
     for(i=0;i<n;i++)pool.push(worker());
     Promise.all(pool).then(function(){
+      if(activeModelTest===runToken)activeModelTest=null;
+      if(timesTimer){clearInterval(timesTimer);timesTimer=null;}
       if(seq!==timesSeq)return;
       timesRunning=false;timesDone=true;
       persistTimes(timesStop);
@@ -2895,6 +3067,12 @@ function openSheet(a,focus,isNew){
       setTimesBusy(false);syncTimesBtn();
       renderTimes(results,models,seq,timesStop,
         {savedAt:a.modelTests?a.modelTests.at:0});
+      if(!$('sheet').classList.contains('open')){
+        var c=modelTestCounts(a);
+        toast(a.name+' model test '+(timesStop?'stopped':'done')+' — '
+          +c.ok+' working, '+c.fail+' failed'
+          +(c.timeout?', '+c.timeout+' timed out':'')+' (saved).');
+      }
     });
   }
   function applyProvider(fromTyping){
@@ -3047,7 +3225,10 @@ function openSheet(a,focus,isNew){
   if(savedOnOpen&&savedOnOpen.models.length){
     var counts=modelTestCounts(a);
     showDropdown(savedOnOpen.models,'Saved test restored — '+counts.ok+' working, '
-      +counts.fail+' failed. No retest needed; tap Test all models again only when you want fresh results.');
+      +counts.fail+' failed'+(counts.timeout?', '+counts.timeout+' timed out':'')+'. '
+      +(activeModelTest&&activeModelTest.agentId===a.id
+        ?'A test is still running in the background — more results are being saved as they land; reopen Settings in a bit to see them.'
+        :'No retest needed; tap Test all models again only when you want fresh results.'));
   }
   else if(a.apiKey&&a.baseUrl&&(cleanKey(a.apiKey).length>=8||isLocalBase(a.baseUrl)))loadModels();
   else if(a.model&&preset&&preset.models&&preset.models.length)
