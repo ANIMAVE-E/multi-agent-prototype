@@ -9,6 +9,13 @@
 <script>
 (function(){var n=1;try{var q=new URLSearchParams(location.search).get('design');
 var saved=localStorage.getItem('multi-agent-design');
+/* Final Design 1: one-time reset of any old saved choice (e.g. Design 2)
+   so the root load opens Design 1. An explicit ?design=N still wins for
+   checking and does not consume the reset; after it, a fresh switch to
+   any design saves and sticks as before. */
+if(!q&&!localStorage.getItem('multi-agent-design-final-1-v1')){
+localStorage.setItem('multi-agent-design-final-1-v1','1');
+localStorage.setItem('multi-agent-design','1');saved='1';}
 n=parseInt(q||saved||'1',10);}catch(e){}
 if(!(n>=1&&n<=10))n=1;
 document.documentElement.dataset.design=String(n);})();
@@ -718,7 +725,8 @@ details.mgroup[open]>summary .chev{transform:rotate(180deg)}
 /* ============================================================
    10 full designs (combined Design 1 default). One variable system themes
    every card/field/button; the composer card CSS above is NOT
-   touched by any design. AMOLED black base in all ten.
+   touched by any design. Design 1 is the final white design;
+   designs 2-10 keep their AMOLED black base.
    ============================================================ */
 :root{
   --radius-card:24px; --radius-btn:14px; --radius-field:14px;
@@ -739,15 +747,20 @@ html[data-design="2"]{ /* Violet Soft Cards */
   --primary-bg-hover:linear-gradient(180deg,#d3c2ff,#a889e8);
   --radius-card:24px; --radius-btn:16px; --radius-field:14px;
 }
-html[data-design="1"]{ /* Minimal Monochrome */
-  --bg:#000; --surface:#111; --paper:#000; --paper-raised:#1c1c1c; --paper-sunk:#0a0a0a;
-  --ink:#fafafa; --ink-2:#d4d4d4; --ink-3:#8a8a8a; --ink-muted:#b5b5b5;
-  --border:#3d3d3d; --border-soft:#262626; --line:#262626;
-  --accent:#f59e0b; --accent-text:#fbbf24; --accent-tint:#f59e0b1c;
-  --accent-fill:#fafafa; --accent-fill-hover:#fff; --on-accent:#000;
-  --btn-bg:#171717; --btn-bg-hover:#222; --btn-edge:#3d3d3d;
-  --primary-bg:#fafafa; --primary-bg-hover:#fff;
-  --primary-shadow:none; --card-shadow:none;
+html[data-design="1"]{ /* Final: white monochrome + Design 4 amber */
+  color-scheme:light;
+  --bg:#fafaf9; --surface:#fff; --paper:#fff; --paper-raised:#efefed; --paper-sunk:#f5f5f4;
+  --ink:#171717; --ink-2:#3f3f3f; --ink-3:#737373; --ink-muted:#5c5c5c;
+  --border:#d9d9d6; --border-soft:#e7e7e3; --line:#e7e7e3; --hover:#00000008;
+  --accent:#d97706; --accent-text:#b45309; --accent-tint:#f59e0b1f;
+  --accent-fill:#171717; --accent-fill-hover:#262626; --on-accent:#fff;
+  --ok:#15803d; --warn:#b45309;
+  --btn-bg:#fff; --btn-bg-hover:#f5f5f3; --btn-edge:#d9d9d6;
+  --btn-shadow:0 1px 2px #0000000d;
+  --btn-shadow-hover:0 4px 12px #00000014;
+  --primary-bg:#171717; --primary-bg-hover:#262626;
+  --primary-shadow:0 1px 2px #00000026;
+  --card-shadow:0 1px 3px #0000000d,0 8px 24px #00000008;
   --radius-card:10px; --radius-btn:8px; --radius-field:8px; --pad-card:16px;
   --head-font:Inter,-apple-system,sans-serif;
 }
@@ -1160,13 +1173,43 @@ details.step>p{padding:0 14px 14px 49px}
    FINAL combined Design 1 (default): Design 1 white/monochrome
    + its exact Employees cards, Design 3 rounded highlight
    cards, Design 4 amber accent, Design 6 bottom icons filled
-   when selected. Composer card itself is unchanged; the chat
-   surroundings match its dark tones so it sits in the UI.
+   when selected. Composer card itself is unchanged (exact dark
+   card); on Design 1 it sits directly in the white chat surface
+   with no separate dark panel around it, so it reads as part of
+   the UI. Designs 2-10 keep the dark chat surroundings.
    ============================================================ */
 /* chat surroundings match the exact composer card tones */
 #mainAgent{background:linear-gradient(180deg,#202025,#1b1b20);border-color:#34343d}
 #mainAgent .chat-box{background:#17171b;border-color:#2e2e36}
 #mainAgent .controls{background:#202025;border-color:#34343d}
+/* Design 1: white chat surface around the exact composer card */
+html[data-design="1"] #mainAgent{background:var(--surface);border-color:var(--border-soft)}
+html[data-design="1"] #mainAgent .chat-box{background:var(--paper-sunk);border-color:var(--border-soft)}
+html[data-design="1"] #mainAgent .controls{background:var(--surface);border-color:var(--border-soft)}
+html[data-design="1"] .as-shelf .shelf-dots{color:#737373}
+/* Design 1: light-surface versions of the dark-theme hard-coded bits */
+html[data-design="1"] .topbar{box-shadow:0 1px 0 #0000000d}
+html[data-design="1"] .msg.is-error .text{color:#b91c1c}
+html[data-design="1"] .tstep.fail .mark{background:#dc262614;border-color:#dc262655;color:#b91c1c}
+html[data-design="1"] .tstep.pass .mark{background:#16a34a14;border-color:#16a34a55}
+html[data-design="1"] .model-status.err,html[data-design="1"] .trow .e,
+html[data-design="1"] .trow.fail .t,html[data-design="1"] .mcount.fail b,
+html[data-design="1"] .link-test-status.err,html[data-design="1"] .cap-opt .cnt .bad{color:#b91c1c}
+html[data-design="1"] .srow.bad .dot,html[data-design="1"] .mcount.fail .dot{background:#dc2626}
+html[data-design="1"] .srow.idle .dot,html[data-design="1"] .mcount .dot{background:#a3a3a3}
+html[data-design="1"] .mgroup.fail-group .gic{background:#dc262614;color:#b91c1c;border-color:#dc262644}
+html[data-design="1"] .mgroup.ok-group .gic{background:#16a34a14;border-color:#16a34a44}
+html[data-design="1"] .trow .tag{border-color:#16a34a55}
+html[data-design="1"] .trow .tag.sel{border-color:#f59e0b66}
+html[data-design="1"] .trow.timeout{border-color:#d9770655}
+html[data-design="1"] .trow .tag.timeout{border-color:#d9770666}
+html[data-design="1"] .btn.danger{background:#fff;border-color:#f0c4c4;color:#b91c1c}
+html[data-design="1"] .btn.danger:hover{background:#fef2f2;border-color:#dc262688;color:#991b1b}
+html[data-design="1"] .auto-note{border-color:#f59e0b55}
+html[data-design="1"] .ctl select:focus{box-shadow:0 0 0 3px #f59e0b33}
+html[data-design="1"] .cap-menu,html[data-design="1"] .sheet{box-shadow:0 18px 50px #00000026}
+html[data-design="1"] .drawer-scrim,html[data-design="1"] .scrim{background:#17171766}
+@media(max-width:1023px){html[data-design="1"] .drawer{box-shadow:24px 0 48px #00000026}}
 #mainAgent .composer-wrap{margin-top:14px}
 html[data-design="1"] .btn2:hover,html[data-design="1"] .ctl-btn:hover,
 html[data-design="1"] .btn:hover,html[data-design="1"] .fetch-btn:hover,
@@ -1176,7 +1219,7 @@ html[data-design="1"] .pick{border-color:#f59e0b55}
 html[data-design="1"] .mgroup-h .gic,html[data-design="1"] .cat-tag,
 html[data-design="1"] .leader-tag{border-color:#f59e0b44}
 html[data-design="1"] .agent.is-leader{border-color:#f59e0b55}
-html[data-design="1"] .btn2.primary,html[data-design="1"] .btn.go{border-color:#fafafa}
+html[data-design="1"] .btn2.primary,html[data-design="1"] .btn.go{border-color:#171717}
 html[data-design="1"] .flow .node.main{border-color:#f59e0b66}
 html[data-design="1"] .add-agent:hover{background:#f59e0b0d}
 /* Best overall / coding / fastest: Design 3-style rounded
@@ -1500,7 +1543,8 @@ function currentDesign(){
 function setDesign(n,announce){
   n=parseInt(n,10);if(!(n>=1&&n<=10))n=1;
   document.documentElement.dataset.design=String(n);
-  try{localStorage.setItem('multi-agent-design',String(n));}catch(e){}
+  try{localStorage.setItem('multi-agent-design',String(n));
+    if(announce)localStorage.setItem('multi-agent-design-final-1-v1','1');}catch(e){}
   try{
     var u=new URL(location.href);u.searchParams.set('design',String(n));
     history.replaceState(null,'',u.toString());
