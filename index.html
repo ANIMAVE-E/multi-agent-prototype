@@ -1440,6 +1440,71 @@ html[data-design="1"] .composer-clip{display:flex;align-items:center;justify-con
 html[data-design="1"] .composer-clip .kiro-composer-icon,
 html[data-design="1"] .as-ask [data-act="mic"] .kiro-composer-icon{
   width:18px;height:18px;stroke-width:1.8}
+
+/* NAV C Floating Pill bottom navigation (Design 1, filled selected) */
+@media(max-width:1023px){
+  html[data-design="1"] .bottom-nav{margin:0 16px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    background:#111116;border:1px solid #27272A;border-radius:999px;
+    padding:6px;box-shadow:0 12px 32px #000000b3}
+  html[data-design="1"] .bottom-nav a{min-height:52px;border-radius:999px;padding:6px 2px}
+  html[data-design="1"] .bottom-nav a.is-on{background:#FFFFFF;color:#000000}
+  html[data-design="1"] .bottom-nav a.is-on .ico{fill:currentColor}
+  html[data-design="1"] main{padding-bottom:16px}
+}
+/* proper full gear icon on Employees cards */
+html[data-design="1"] .agent .gear-btn .ico{width:20px;height:20px;fill:currentColor;stroke:none}
+/* Settings: one setup card, click to expand/collapse */
+html[data-design="1"] .setup-card{background:#111116;border:1px solid #27272A;border-radius:16px;margin-bottom:12px;overflow:hidden}
+html[data-design="1"] .setup-card>summary{display:flex;align-items:center;gap:8px;padding:14px 16px;cursor:pointer;list-style:none;min-height:52px}
+html[data-design="1"] .setup-card>summary::-webkit-details-marker{display:none}
+html[data-design="1"] .setup-title{font:600 15px/20px Inter,sans-serif;color:#F5F5F7}
+html[data-design="1"] .setup-sub{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:500 12px/15px "JetBrains Mono",monospace;color:#A1A1AA}
+html[data-design="1"] .setup-card .chev{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;
+  background:#18181F;border:1px solid #27272A;color:#A1A1AA;flex:none;transition:transform .2s}
+html[data-design="1"] .setup-card[open ] .chev{transform:rotate(180deg)}
+html[data-design="1"] .setup-body{padding:0 16px 4px;border-top:1px solid #27272A}
+html[data-design="1"] .setup-body .more-settings{background:#0A0A0D}
+/* Remove/Cancel/Save fixed right below Type manually instead */
+html[data-design="1"] .sheet-actions-fixed{position:sticky;top:0;z-index:3;background:#000;
+  display:flex;gap:8px;padding:10px 0;margin:8px 0 4px}
+html[data-design="1"] .sheet .actions{position:static}
+/* compact highlight cards */
+html[data-design="1"] .picks{gap:6px;margin:6px 0 0}
+html[data-design="1"] .pick{padding:8px 10px;border-radius:14px;gap:0}
+html[data-design="1"] .pick .pl{font-size:11px;line-height:14px}
+html[data-design="1"] .pick .pm{font-size:11px;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+html[data-design="1"] .pick .pick-ms{font-size:11px;line-height:14px}
+/* Working/Failed/Timeout/404/429/503/By use inside one pill */
+html[data-design="1"] .model-tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;
+  background:#0A0A0D;border:1px solid #27272A;border-radius:999px;padding:4px;margin-top:10px}
+html[data-design="1"] .model-tabs::-webkit-scrollbar{display:none}
+html[data-design="1"] .model-tabs button{flex:none;border:0;background:transparent;color:#A1A1AA;
+  border-radius:999px;padding:7px 12px;font:500 12px/14px Inter,sans-serif;letter-spacing:.3px;cursor:pointer;white-space:nowrap}
+html[data-design="1"] .model-tabs button b{font-family:"JetBrains Mono",monospace;font-weight:500}
+html[data-design="1"] .model-tabs button.is-on{background:#FFFFFF;color:#000000}
+/* Filter pill + Search matched height/alignment/style */
+html[data-design="1"] .filter-row{display:flex;align-items:stretch;gap:8px;margin-top:10px;justify-content:flex-start}
+html[data-design="1"] .filter-row .cap-filter{flex:none;display:flex}
+html[data-design="1"] .filter-btn{height:40px;min-height:40px;padding:0 14px;display:inline-flex;align-items:center;gap:6px}
+html[data-design="1"] .filter-row .model-search{flex:1;min-width:0;height:40px;min-height:40px;
+  padding:0 14px;border-radius:999px;background:#111116;border:1px solid #27272A;
+  color:#F5F5F7;font:400 13px/40px Inter,sans-serif}
+html[data-design="1"] .filter-row .model-search:focus{border-color:#FBBF24;outline:none}
+/* category sections: one table, rows tap to show section in same table */
+html[data-design="1"] .times-list{background:#111116;border:1px solid #27272A;border-radius:16px;
+  overflow:hidden;margin-top:10px;padding:0;max-height:none}
+html[data-design="1"] .times-list details.mgroup{background:transparent;border:0;border-radius:0;margin:0;padding:0 12px}
+html[data-design="1"] .times-list details.mgroup+details.mgroup{border-top:1px solid #27272A}
+html[data-design="1"] .times-list details.mgroup>summary{min-height:52px;padding:6px 0}
+html[data-design="1"] .times-list .trow{background:#0A0A0D;margin:0 0 8px}
+/* chatbot link bigger, Test button exactly right, evenly aligned */
+html[data-design="1"] .link-row{display:flex;gap:8px;align-items:stretch}
+html[data-design="1"] .link-row input{flex:1;min-width:0;min-height:52px;font-size:16px;padding:10px 14px}
+html[data-design="1"] .link-row .link-test-btn{flex:none;width:auto;min-height:52px;margin:0;
+  padding:0 16px;border-radius:16px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;
+  background:#FFFFFF;border:1px solid #FFFFFF;color:#000000;font-weight:600}
+html[data-design="1"] .link-row .link-test-btn .ico{width:16px;height:16px}
 </style>
 </head>
 <body data-view="chat">
@@ -1566,7 +1631,7 @@ clip:'<path d="m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9"/>',
 wand:'<path d="m15 4 5 5L8 21l-5-5Z"/><path d="m14 7 3 3M5 3v2M3 5h2M19 15v2M17 17h2"/>',
 key:'<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M16 7l3 3M13.5 9.5l2.5 2.5"/>',
 history:'<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3.5 2"/>',
-gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+gear:'<path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>',
 crown:'<path d="m3 8 4.5 4L12 5l4.5 7L21 8l-1.6 9H4.6Z"/>',
 chat:'<path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/>',
 check:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
@@ -2920,7 +2985,7 @@ function renderShelf(){
   var leader=agents[0];
   $('modelBtn').innerHTML='<span class="as-mbtn__t">'+esc(ready.length?(leader.model||ready[0].model):'Auto')+'</span>'+cicon('down');
   $('modelBtn').title=ready.length?'Model: '+(leader.model||ready[0].model):'Please enter your API in settings';
-  $('effortBtn').innerHTML=cicon('spark')+'<span>'+esc(effort)+'</span>'+cicon('down');
+  $('effortBtn').innerHTML=cicon('spark')+'<span>Effort · '+esc(effort)+'</span>'+cicon('down');
   $('effortBtn').setAttribute('aria-label','Reasoning effort: '+effort);
   $('effortMenu').innerHTML='<div class="kc-menu-heading">Reasoning effort</div><div class="kc-menu-caption">Faster to deeper reasoning</div>'
     +EFFORTS.map(function(v){return '<button type="button" role="option" aria-selected="'+(v===effort)+'" class="kc-effort-option'+(v===effort?' is-on':'')+'" data-effort="'+v+'"><span>'+v+'</span>'+(v===effort?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('');
@@ -3394,7 +3459,9 @@ function openSheet(a,focus,isNew){
     '<div class="head"><div><h2 id="sheetTitle">'+esc(a.name)+' — Settings</h2>'
     +'<p class="sub">FINAL Design 1 · '+(a.leader?'Leader Sheet · No chatbot link':'Employee Sheet')+'</p></div>'
     +'<button type="button" class="ib" id="sheetClose" aria-label="Close">'+icon('x')+'</button></div>'
-    +'<div class="two"><div class="field"><label for="fName">Name</label><input id="fName" value="'+esc(a.name)+'"></div>'
+    +'<details class="setup-card"'+(isConnected(a)?'':' open')+'><summary><span class="setup-title">Agent setup</span>'
+    +'<span class="setup-sub">'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</span><span class="chev">'+icon('down')+'</span></summary>'
+    +'<div class="setup-body"><div class="two"><div class="field"><label for="fName">Name</label><input id="fName" value="'+esc(a.name)+'"></div>'
     +'<div class="field"><label for="fRole">Role</label><input id="fRole" value="'+esc(a.role)+'" placeholder="e.g. Coder, Reviewer, Researcher"></div></div>'
     +'<details class="more-settings"><summary>Persona &amp; context<span class="chev">'+icon('down')+'</span></summary>'
     +'<div class="field"><label for="fPersona">Persona &amp; context</label><textarea id="fPersona" placeholder="How this agent should think and work…">'+esc(a.persona)+'</textarea></div></details>'
@@ -3404,13 +3471,17 @@ function openSheet(a,focus,isNew){
     +'</div>'
     +'<div class="field"><label for="fKey">API key</label><input id="fKey" type="password" value="'+esc(a.apiKey)+'" placeholder="Paste API key" autocomplete="off">'
     +'<div class="hint" id="keyHint">Models load below automatically.</div></div></div>'
-    +'<div class="auto-note" id="autoNote" role="status"></div>'
+    +'<div class="auto-note" id="autoNote" role="status"></div></div></details>'
     +'<div class="field"><label for="fModel">Model</label><div class="model-row">'
     +'<input id="fModel" value="'+esc(a.model)+'" placeholder="Loads automatically after the API key…" autocomplete="off">'
     +'<select id="fModelSel" hidden aria-label="Choose a model"></select>'
     +'<button type="button" class="fetch-btn icon-btn" id="fetchModelsBtn" title="Load models" aria-label="Load models">'+icon('refresh')+'</button>'
     +'<button type="button" class="fetch-btn icon-btn times-btn" id="checkTimesBtn" disabled title="Test all models" aria-label="Test all models">'+icon('play')+'</button></div>'
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
+    +'<div class="actions sheet-actions-fixed">'
+    +(a.leader?'':'<button type="button" class="btn danger" id="sheetRemove">'+icon('trash')+'Remove</button>')
+    +'<button type="button" class="btn" id="sheetCancel">Cancel</button>'
+    +'<button type="button" class="btn go" id="sheetSave">'+icon('tick')+(a.leader?'Save agent':'Save employee')+'</button></div>'
     +'<div class="times-hint">Test icon pings every model, 6 at a time · each max <b>1:30</b> then auto-stops (timed out, separate from 404/429/503) · tap a model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
     +'<details class="more-settings"><summary>Base URL (auto-filled)<span class="chev">'+icon('down')+'</span></summary>'
@@ -3419,15 +3490,12 @@ function openSheet(a,focus,isNew){
     +(a.leader
       ?'<div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
         +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
-      :'<div class="two"><div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
+      :'<div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
         +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
-        +'<div class="field"><label for="fChat">Own chatbot link</label><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot">'
-        +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button>'
-        +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div></div>')
-    +'<div class="actions">'
-    +(a.leader?'':'<button type="button" class="btn danger" id="sheetRemove">'+icon('trash')+'Remove</button>')
-    +'<button type="button" class="btn" id="sheetCancel">Cancel</button>'
-    +'<button type="button" class="btn go" id="sheetSave">'+icon('tick')+(a.leader?'Save agent':'Save employee')+'</button></div>';
+        +'<div class="field"><label for="fChat">Own chatbot link</label><div class="link-row"><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot">'
+        +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button></div>'
+        +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div>')
+    +'';
   $('scrim').classList.add('open');$('sheet').classList.add('open');
   $('sheetClose').onclick=closeSheet;$('sheetCancel').onclick=closeSheet;
 
