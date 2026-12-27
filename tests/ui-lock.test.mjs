@@ -69,6 +69,10 @@ check('effort in model menu no chip', !html.includes('id="effortBtn"') && html.i
 check('model btn provider icon only', html.includes('providerIcon(provAgent)') && !html.includes('as-mbtn__t'));
 check('tv agent switcher', html.includes('data-switch-agent') && html.includes("cicon('monitor')"));
 check('top agent card removed', !html.includes('id="controlsToggle"') && !html.includes('id="chatControls"'));
+check('settings all open', !html.includes('<details class="setup-card"') && html.includes('setup-head'));
+check('lucide funnel bigger tick', html.includes('Lucide funnel') && html.includes('.working-circle .ico{width:26px'));
+check('dropdown scroll arrows', html.includes('touch-action:pan-y') && html.includes('details[open]>summary .chev'));
+check('effort slider', html.includes('effortSlider') && html.includes('type="range"'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

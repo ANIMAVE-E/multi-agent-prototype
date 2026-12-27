@@ -1617,12 +1617,13 @@ html[data-design="1"] .filter-row .model-search{height:40px;min-height:40px;flex
 html[data-design="1"] .filter-btn.filter-circle,html[data-design="1"] .working-circle{
   width:40px;height:40px;min-height:40px;flex:none;padding:0;border-radius:50%;
   display:grid;place-items:center;background:#FFFFFF;border:1px solid #FFFFFF;color:#000000;cursor:pointer;list-style:none}
-html[data-design="1"] .filter-btn.filter-circle .ico,html[data-design="1"] .working-circle .ico{width:19px;height:19px}
+html[data-design="1"] .filter-btn.filter-circle .ico{width:22px;height:22px}
+html[data-design="1"] .working-circle .ico{width:26px;height:26px}
 html[data-design="1"] .filter-btn.filter-circle.is-on{box-shadow:0 0 0 2px #000000,0 0 0 4px #FBBF24}
 html[data-design="1"] .cap-filter[open ] .filter-btn.filter-circle{border-color:#FFFFFF;color:#000000}
 html[data-design="1"] .filter-row:has(.model-search) .cap-menu{left:auto;right:0}
 html[data-design="1"] .tabs-card.tabs-circle{position:relative;flex:none;background:transparent;border:0;border-radius:50%;margin:0;overflow:visible}
-html[data-design="1"] .tabs-card.tabs-circle>summary{min-height:40px;padding:0;color:#000000}
+html[data-design="1"] .tabs-card.tabs-circle>summary{width:40px;height:40px;min-height:40px;padding:0;color:#000000;display:grid;place-items:center;border-radius:50%}
 html[data-design="1"] .tabs-card.tabs-circle>summary::-webkit-details-marker{display:none}
 html[data-design="1"] .tabs-card.tabs-circle .model-tabs{position:absolute;right:0;top:calc(100% + 6px);z-index:40;
   width:min(300px,calc(100vw - 48px));display:grid;grid-template-columns:1fr 1fr;gap:6px;
@@ -1694,6 +1695,20 @@ main.view-in #mainAgent{animation:none} /* panel transform would move fixed comp
 .agent-menu button small{margin-left:auto}
 .agent-menu button.is-on{background:var(--accent-tint)}
 .model-menu .kc-menu-heading{margin-top:8px}
+
+/* Settings all open directly, no collapsible */
+html[data-design="1"] .setup-head{display:flex;align-items:center;gap:8px;padding:14px 16px;min-height:52px}
+/* Dropdown scroll: touch pan-y, no scroll trap; arrows animate */
+.cap-filter,.tabs-card,details.mgroup,.model-menu,.agent-menu{touch-action:pan-y}
+.cap-menu,.model-tabs,.model-menu{overscroll-behavior:auto;touch-action:pan-y}
+summary .chev,.chev .ico,[aria-expanded] .ico{transition:transform .25s ease}
+details[open]>summary .chev{transform:rotate(180deg)}
+#modelBtn[aria-expanded="true"] .ico:last-child{transform:rotate(180deg)}
+#shelfAgent[aria-expanded="true"] .ico{transform:none}
+/* Effort slider in model picker */
+.effort-slider{width:100%;accent-color:#A58AEB;height:32px;cursor:pointer;touch-action:pan-x}
+.effort-ticks{display:flex;justify-content:space-between;font:500 11px Inter,sans-serif;color:#71717A;padding:0 2px 4px}
+.effort-ticks span.is-on{color:#FFFFFF;font-weight:700}
 </style>
 </head>
 <body data-view="chat">
@@ -1805,10 +1820,10 @@ search:'<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.8-4.8"/>',
 users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/>',
 clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
 x:'<path d="M5 5l14 14M19 5L5 19"/>',
-filter:'<path d="M4 5h16l-6.2 7.2V19l-3.6-2v-4.8Z"/>',
+filter:'<path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"/>' /* Lucide funnel, downloaded */,
 link:'<path d="M10 14a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1L11 5.9"/><path d="M14 10a5 5 0 0 0-7.1 0L4.5 12.4a5 5 0 0 0 7.1 7.1L13 18.1"/>',
 /* downloaded Lucide icons (lucide-static, ISC), monochrome */
-rcheck:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+rcheck:'<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>' /* Lucide circle-check, downloaded */,
 rx:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
 rclock:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
 r404:'<path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
@@ -3172,8 +3187,9 @@ function renderShelf(){
   $('modelBtn').innerHTML=(providerIcon(provAgent)||cicon('spark'))+cicon('down');
   $('modelBtn').title=ready.length?'Model: '+(leader.model||ready[0].model)+' · Effort '+effort:'Please enter your API in settings';
   $('modelBtn').setAttribute('aria-label',$('modelBtn').title);
-  var effortHTML='<div class="kc-menu-heading">Reasoning effort</div><div class="kc-menu-caption">Faster to deeper reasoning</div>'
-    +EFFORTS.map(function(v){return '<button type="button" role="option" aria-selected="'+(v===effort)+'" class="kc-effort-option'+(v===effort?' is-on':'')+'" data-effort="'+v+'"><span>'+v+'</span>'+(v===effort?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('');
+  var effortHTML='<div class="kc-menu-heading">Thinking effort · <span id="effortVal">'+esc(effort)+'</span></div>'
+    +'<input type="range" class="effort-slider" id="effortSlider" min="0" max="'+(EFFORTS.length-1)+'" step="1" value="'+EFFORTS.indexOf(effort)+'" aria-label="Thinking effort">'
+    +'<div class="effort-ticks">'+EFFORTS.map(function(v){return '<span class="'+(v===effort?'is-on':'')+'">'+v+'</span>';}).join('')+'</div>';
   $('modelMenu').innerHTML=(ready.length
     ? ready.map(function(a){return '<button type="button" data-model-agent="'+a.id+'"><span>'+esc(a.model)+'</span><small>'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</small></button>';}).join('')
     : '<div class="none">Please enter your API in settings</div>')+effortHTML;
@@ -3182,11 +3198,16 @@ function renderShelf(){
 $('modelBtn').onclick=function(e){e.stopPropagation();var open=$('modelMenu').hidden;closeMenus();$('modelMenu').hidden=!open;$('modelBtn').setAttribute('aria-expanded',String(open));};
 /* effort lives inside the model picker menu now */
 $('modelMenu').addEventListener('click',function(e){
-  var eb=e.target.closest('[data-effort]');
-  if(eb){effort=eb.dataset.effort;agents[0].effort=effort;shelfSig='';renderShelf();renderAgents();
-    $('modelMenu').hidden=false;$('modelBtn').setAttribute('aria-expanded','true');return;}
+  if(e.target.id==='effortSlider')return;
   var b=e.target.closest('[data-model-agent]');if(!b)return;
   closeMenus();openSheet(agents.filter(function(a){return a.id==b.dataset.modelAgent;})[0],'api');
+});
+$('modelMenu').addEventListener('input',function(e){
+  if(e.target.id!=='effortSlider')return;
+  effort=EFFORTS[Number(e.target.value)]||'Low';agents[0].effort=effort;
+  var v=$('effortVal');if(v)v.textContent=effort;
+  Array.prototype.forEach.call(e.target.parentNode.querySelectorAll('.effort-ticks span'),function(t,i){t.classList.toggle('is-on',EFFORTS[i]===effort);});
+  $('modelBtn').title='Model: '+(agents[0].model||'')+' · Effort '+effort;saveState();
 });
 document.addEventListener('pointerdown',function(e){
   if(plusMenu.hidden&&$('modelMenu').hidden&&$('agentMenu').hidden)return;
@@ -3687,12 +3708,11 @@ function openSheet(a,focus,isNew){
     '<div class="head"><button type="button" class="sheet-back" id="sheetClose" aria-label="Back to '+(a.leader?'Chat':'Employees')+'"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>'
     +'<div><h2 id="sheetTitle">'+esc(a.name)+' — Settings</h2>'
     +'<p class="sub">FINAL Design 1 · '+(a.leader?'Leader Settings · No chatbot link':'Employee Settings')+'</p></div></div>'
-    +'<details class="setup-card" open><summary><span class="setup-title">Agent setup</span>'
-    +'<span class="setup-sub">'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</span><span class="chev">'+icon('down')+'</span></summary>'
+    +'<section class="setup-card"><div class="setup-head"><span class="setup-title">Agent setup</span>'
+    +'<span class="setup-sub">'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</span></div>'
     +'<div class="setup-body"><div class="two"><div class="field"><label for="fName">Name</label><input id="fName" value="'+esc(a.name)+'"></div>'
     +'<div class="field"><label for="fRole">Role</label><input id="fRole" value="'+esc(a.role)+'" placeholder="e.g. Coder, Reviewer, Researcher"></div></div>'
-    +'<details class="more-settings"><summary>Persona &amp; context<span class="chev">'+icon('down')+'</span></summary>'
-    +'<div class="field"><label for="fPersona">Persona &amp; context</label><textarea id="fPersona" placeholder="How this agent should think and work…">'+esc(a.persona)+'</textarea></div></details>'
+    +'<div class="field"><label for="fPersona">Persona &amp; context</label><textarea id="fPersona" placeholder="How this agent should think and work…">'+esc(a.persona)+'</textarea></div>'
     +'<div class="two"><div class="field"><label for="fProvider">Provider</label>'
     +'<input id="fProvider" list="providerList" value="'+esc(a.provider)+'" placeholder="Meta, Gemini, OpenAI, Claude, Groq…" autocomplete="off">'
     +'<datalist id="providerList">'+PROVIDERS.map(function(p){return '<option value="'+esc(p.name)+'"></option>';}).join('')+'</datalist>'
@@ -3712,9 +3732,8 @@ function openSheet(a,focus,isNew){
     +'<button type="button" class="btn go" id="sheetSave">'+icon('tick')+(a.leader?'Save agent':'Save employee')+'</button></div>'
     +'<div class="times-hint">Test icon pings every model, 6 at a time · each max <b>1:30</b> then auto-stops (timed out, separate from 404/429/503) · tap a model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
-    +'<details class="more-settings"><summary>Base URL (auto-filled)<span class="chev">'+icon('down')+'</span></summary>'
-    +'<div class="field"><label for="fBase">Base URL</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
-    +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div></details>'
+    +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
+    +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
     +(a.leader
       ?'<div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
         +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
@@ -3723,7 +3742,7 @@ function openSheet(a,focus,isNew){
         +'<div class="field"><label for="fChat">Own chatbot link</label><div class="link-row"><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot">'
         +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button></div>'
         +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div>')
-    +'</div></details>';
+    +'</div></section>';
   setView('settings');mainEl.scrollTop=0;
   var sheetEl=$('sheet');sheetEl.classList.remove('slide-in');void sheetEl.offsetWidth;sheetEl.classList.add('slide-in');sheetEl.addEventListener('animationend',function(){sheetEl.classList.remove('slide-in');},{once:true});
   $('sheetClose').onclick=closeSheet;$('sheetCancel').onclick=closeSheet;
