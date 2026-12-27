@@ -1,0 +1,37 @@
+// UI lock test case — run before every push: node tests/ui-lock.test.mjs [index.html]
+// Fails if: design switcher / 10 designs return, default is not Design 1,
+// composer changed, or Chat/Employees/Test/Guide screens are missing.
+// UI lock values: see UI.env (not secret).
+import { readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+
+const file = process.argv[2] || 'index.html';
+if (!existsSync(file)) { console.error(`FAIL: ${file} not found`); process.exit(1); }
+const html = readFileSync(file, 'utf8');
+let fails = 0;
+const check = (name, ok) => { console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}`); if (!ok) fails++; };
+
+// 1. No design switcher / no 10 designs
+check('no ?design= switcher', !/[?&]design=\d|design\s*switcher|switchDesign|setDesign\(/i.test(html));
+check('no other design names', !/Violet Soft|Teal Clean|Amber Technical|Glassy Sky|Editorial Flat|Large Type Emerald|Compact Dense|Floating Indigo|Crisp Coral/i.test(html));
+
+// 2. Default is Design 1 (white Minimal Monochrome)
+check('Design 1 present', /Design 1|Minimal Monochrome/i.test(html));
+
+// 3. Composer exact original: Ask anything + clip + mic + send + orb
+check('composer Ask anything', html.includes('placeholder="Ask anything"'));
+check('composer clip/mic/send/orb', ['composer-clip','composer-orb'].every(s => html.includes(s)) && /mic/i.test(html) && /send/i.test(html));
+
+// 4. Screens present
+for (const s of ['Chat','Employees','Test','Guide']) check(`screen ${s}`, new RegExp(s).test(html));
+
+// 5. UI.env lock present and unchanged values
+if (existsSync('UI.env')) {
+  const env = readFileSync('UI.env','utf8');
+  check('UI.env single design lock', env.includes('UI_SINGLE_DESIGN_ONLY=true') && env.includes('UI_DESIGN_SWITCHER=false'));
+  check('UI.env composer lock', env.includes('COMPOSER_DESIGN=exact original, do not change'));
+} else check('UI.env present', false);
+
+console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
+console.log(fails ? `${fails} FAIL` : 'ALL PASS');
+process.exit(fails ? 1 : 0);
