@@ -250,15 +250,15 @@ main{flex:1;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;w
   main{padding:12px 12px 16px;gap:12px;overflow-x:hidden}
   #reactTop,#reactBottom{display:contents}
   .panel{padding:14px;border-radius:16px;scroll-margin-top:12px}
-  #mainStatus,#test{margin-top:0!important}
-  #mainStatus{order:1}#mainAgent{order:2}#agents{order:3}#test{order:4}#howto{order:5}
-  body[data-view="chat"] #howto,body[data-view="chat"] #agents,body[data-view="chat"] #test,
+  #mainStatus,#monitor{margin-top:0!important}
+  #mainStatus{order:1}#mainAgent{order:2}#agents{order:3}#monitor{order:4}#howto{order:5}
+  body[data-view="chat"] #howto,body[data-view="chat"] #agents,body[data-view="chat"] #monitor,
   body[data-view="agents"] #howto,body[data-view="agents"] #mainStatus,
-  body[data-view="agents"] #mainAgent,body[data-view="agents"] #test,
-  body[data-view="test"] #howto,body[data-view="test"] #mainStatus,
-  body[data-view="test"] #mainAgent,body[data-view="test"] #agents,
+  body[data-view="agents"] #mainAgent,body[data-view="agents"] #monitor,
+  body[data-view="monitor"] #howto,body[data-view="monitor"] #mainStatus,
+  body[data-view="monitor"] #mainAgent,body[data-view="monitor"] #agents,
   body[data-view="guide"] #mainStatus,body[data-view="guide"] #mainAgent,
-  body[data-view="guide"] #agents,body[data-view="guide"] #test{display:none}
+  body[data-view="guide"] #agents,body[data-view="guide"] #monitor{display:none}
   .btn2{min-height:44px}
   /* Chat view: compact Main Agent strip, then the chat window */
   #mainStatus .eyebrow{display:none}
@@ -316,9 +316,9 @@ main{flex:1;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;w
   .pill{max-width:100%}
   .pill code{overflow-wrap:anywhere}
   /* Test view */
-  #test .panel-h{flex-direction:column;align-items:stretch;gap:8px}
-  #test .panel-h .sp{display:none}
-  #test .panel-h .btn2{min-height:48px;justify-content:center;font-size:14px}
+  #monitor .panel-h{flex-direction:column;align-items:stretch;gap:8px}
+  #monitor .panel-h .sp{display:none}
+  #monitor .panel-h .btn2{min-height:48px;justify-content:center;font-size:14px}
   .tstep{padding:12px 0}
 }
 @media(prefers-reduced-motion:reduce){#controlsToggle .ico{transition:none}}
@@ -820,12 +820,12 @@ body{display:block;min-height:100dvh}
 main{flex:1;overflow-y:auto;width:min(980px,100%);margin:0 auto;
   padding:18px 16px 20px;display:flex;flex-direction:column;gap:var(--gap-main)}
 #reactTop,#reactBottom{display:contents}
-#howto{order:1}#mainAgent{order:2}#agents{order:3}#test{order:4}
+#howto{order:1}#mainAgent{order:2}#agents{order:3}#monitor{order:4}
 /* one screen at a time, every width — like a proper app */
-body[data-view="chat"] #howto,body[data-view="chat"] #agents,body[data-view="chat"] #test,
-body[data-view="agents"] #howto,body[data-view="agents"] #mainAgent,body[data-view="agents"] #test,
-body[data-view="test"] #howto,body[data-view="test"] #mainAgent,body[data-view="test"] #agents,
-body[data-view="guide"] #mainAgent,body[data-view="guide"] #agents,body[data-view="guide"] #test{display:none}
+body[data-view="chat"] #howto,body[data-view="chat"] #agents,body[data-view="chat"] #monitor,
+body[data-view="agents"] #howto,body[data-view="agents"] #mainAgent,body[data-view="agents"] #monitor,
+body[data-view="monitor"] #howto,body[data-view="monitor"] #mainAgent,body[data-view="monitor"] #agents,
+body[data-view="guide"] #mainAgent,body[data-view="guide"] #agents,body[data-view="guide"] #monitor{display:none}
 /* composer lives on Chat only */
 body:not([data-view="chat"]) .composer-wrap{display:none}
 /* chat screen: compact who-am-I-talking-to bar, then the window */
@@ -1266,7 +1266,7 @@ html[data-design="1"] .chat-empty{color:#A1A1AA}
 html[data-design="1"] .composer-wrap{width:min(448px,100%)}
 html[data-design="1"] .as-shelf .shelf-dots{color:#A1A1AA}
 /* ---------- Employees — exact Stitch card ---------- */
-html[data-design="1"] #agents .panel-h,html[data-design="1"] #test .eyebrow{display:none}
+html[data-design="1"] #agents .panel-h,html[data-design="1"] #monitor .eyebrow{display:none}
 html[data-design="1"] .grid{gap:12px}
 @media(min-width:1024px){html[data-design="1"] .grid{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}}
 html[data-design="1"] .agent{background:#111116;border:1px solid #27272A;border-radius:16px;padding:16px;box-shadow:none;
@@ -1308,8 +1308,8 @@ html[data-design="1"] .step b{font:400 14px/20px Inter,sans-serif;color:#F5F5F7;
 html[data-design="1"] .step .chev{display:none}
 html[data-design="1"] .step p{margin:4px 0 0 40px;font:400 12px/16px Inter,sans-serif;color:#A1A1AA}
 /* ---------- Test / model results ---------- */
-html[data-design="1"] #test .panel-h{align-items:center}
-html[data-design="1"] #test .panel-h h2{font-size:16px}
+html[data-design="1"] #monitor .panel-h{align-items:center}
+html[data-design="1"] #monitor .panel-h h2{font-size:16px}
 html[data-design="1"] .btn2.primary,html[data-design="1"] .btn.go{background:#fff;border-color:#fff;color:#000;border-radius:999px}
 html[data-design="1"] .btn2{background:#18181F;border:1px solid #3F3F46;color:#F5F5F7}
 html[data-design="1"] .btn2:hover{border-color:#FBBF24;color:#fff}
@@ -1401,9 +1401,9 @@ html[data-design="1"] .agent .actions .btn2{flex:none;width:auto;white-space:now
 html[data-design="1"] .delegation-strip{flex-wrap:nowrap}
 html[data-design="1"] .delegation-strip>span:first-child{white-space:nowrap}
 html[data-design="1"] .delegation-val{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-html[data-design="1"] #test .panel-h{flex-direction:row;align-items:center;flex-wrap:wrap}
-html[data-design="1"] #test .panel-h .sub{display:none}
-html[data-design="1"] #test .panel-h .btn2{min-height:36px;padding:6px 12px;font-size:12px}
+html[data-design="1"] #monitor .panel-h{flex-direction:row;align-items:center;flex-wrap:wrap}
+html[data-design="1"] #monitor .panel-h .sub{display:none}
+html[data-design="1"] #monitor .panel-h .btn2{min-height:36px;padding:6px 12px;font-size:12px}
 @media(max-width:720px){
   html[data-design="1"] .main-status{display:none}
   html[data-design="1"] #controlsToggle{display:flex}
@@ -1515,8 +1515,8 @@ html[data-design="1"] .mgroup-h .gt{flex:1 1 auto;min-width:0}
 html[data-design="1"] .mgroup-h .gt b{white-space:normal;overflow-wrap:anywhere}
 html[data-design="1"] .mgroup-h .gc{flex:none;white-space:nowrap}
 html[data-design="1"] .times-list .mgroup-h .gt span,
-html[data-design="1"] #test details.mgroup details.mgroup .mgroup-h .gt span{display:none}
-html[data-design="1"] #test details.mgroup details.mgroup{background:#0A0A0D;border:1px solid #27272A;border-radius:16px;padding:0 12px;margin-top:8px}
+html[data-design="1"] #agents details.mgroup details.mgroup .mgroup-h .gt span{display:none}
+html[data-design="1"] #agents details.mgroup details.mgroup{background:#0A0A0D;border:1px solid #27272A;border-radius:16px;padding:0 12px;margin-top:8px}
 
 html[data-design="1"] .mgroup-h .gt{flex:1 1 0;min-width:0}
 html[data-design="1"] .mgroup-h .gt b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1599,7 +1599,7 @@ html[data-design="1"] .sheet::before{display:none!important}
 body[data-view="settings"] .sheet{display:block}
 body[data-view="settings"] #howto,body[data-view="settings"] #mainStatus,
 body[data-view="settings"] #mainAgent,body[data-view="settings"] #agents,
-body[data-view="settings"] #test{display:none}
+body[data-view="settings"] #monitor{display:none}
 html[data-design="1"] .sheet .head{align-items:center;gap:12px;margin-bottom:14px}
 html[data-design="1"] .sheet .sheet-back{margin-left:0;width:40px;height:40px;border-radius:50%;
   background:#111116;border:1px solid #27272A;color:#F5F5F7;display:grid;place-items:center;flex:none;cursor:pointer}
@@ -1745,7 +1745,50 @@ html[data-design="1"] .tick-circle{margin-right:0}
 html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;font-size:12.5px}
 
 /* Agent switcher bot icon bold; model picker no dropdown arrow */
-#shelfAgent .ico{width:19px;height:19px;stroke-width:2.6}
+#shelfAgent .ico{width:18px;height:18px;stroke-width:3.1}
+/* Employees Test row + in-card test result */
+.emp-test-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 12px}
+.test-summary-inline{font:500 12px/16px Inter,sans-serif;color:#A1A1AA}
+.emp-test-row .btn2{min-height:36px;padding:6px 18px;border-radius:999px;flex:none}
+.card-test{margin-top:8px;border-top:1px solid #27272A;padding-top:8px;display:grid;gap:6px}
+.ct-row{display:flex;gap:8px;align-items:flex-start;font:500 12px/16px Inter,sans-serif;color:#E4E4E7}
+.ct-mark{width:16px;height:16px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:10px;border:1px solid #3F3F46;color:#A1A1AA}
+.ct-row.is-pass .ct-mark{border-color:#22C55E;color:#22C55E}
+.ct-row.is-fail .ct-mark{border-color:#EF4444;color:#EF4444}
+.ct-row.is-running .ct-mark{border-color:#FBBF24;color:#FBBF24}
+.ct-body b{font-weight:600}.ct-body small{display:block;color:#A1A1AA;overflow-wrap:anywhere}
+/* Monitor dashboard */
+.mon-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.mon-tile{background:#111116;border:1px solid #27272A;border-radius:14px;padding:10px 12px}
+.mon-tile small{display:block;font:600 10px/14px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#71717A}
+.mon-tile b{font:600 14px/19px Inter,sans-serif;color:#fff;overflow-wrap:anywhere}
+.mon-flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 12px;font:500 12px Inter,sans-serif;color:#A1A1AA}
+.mon-flow .node{background:#18181F;border:1px solid #27272A;border-radius:999px;padding:5px 10px;color:#E4E4E7}
+.mon-flow .node.main{border-color:#3F3F46;color:#fff}
+.mon-grid{display:grid;gap:10px}
+.mon-card{background:#111116;border:1px solid #27272A;border-radius:16px;padding:13px 15px 12px}
+.mon-head{display:flex;align-items:center;gap:8px}
+.mon-head .prov-ico{width:18px;height:18px;flex:none}
+.mon-id h3{display:flex;align-items:center;gap:7px;margin:0;font-size:15px;color:#fff}
+.mon-id .role{color:#A1A1AA;font-size:12px;margin-top:1px}
+.mon-doing{margin:8px 0 10px;font:500 12.5px/17px Inter,sans-serif;color:#E4E4E7}
+.mon-bar-row{display:grid;grid-template-columns:86px 1fr auto;align-items:center;gap:8px;margin-top:7px}
+.mon-bar-label{font:500 11.5px Inter,sans-serif;color:#A1A1AA}
+.mon-bar{height:7px;border-radius:999px;background:#27272A;overflow:hidden}
+.mon-bar i{display:block;height:100%;border-radius:999px;background:#A58AEB;transition:width .4s ease}
+.mon-bar i.is-green{background:#22C55E}.mon-bar i.is-amber{background:#FBBF24}.mon-bar i.is-blue{background:#60A5FA}
+.mon-bar-val{font:500 11.5px "JetBrains Mono",monospace;color:#E4E4E7;white-space:nowrap}
+.mon-split{display:grid;grid-template-columns:86px 1fr auto;align-items:center;gap:8px;margin-top:9px}
+.mon-split-label{font:500 11.5px Inter,sans-serif;color:#A1A1AA}
+.mon-split-bar{display:flex;height:7px;border-radius:999px;background:#27272A;overflow:hidden}
+.mon-split-bar .is-self{background:#fff}.mon-split-bar .is-bot{background:#60A5FA}
+.mon-split-val{font:500 11.5px "JetBrains Mono",monospace;color:#E4E4E7;white-space:nowrap}
+.mon-note{margin-top:5px;font:400 11.5px/15px Inter,sans-serif;color:#71717A}
+.mon-nums{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:11px;border-top:1px solid #27272A;padding-top:9px}
+.mon-nums span{font:500 10.5px/14px Inter,sans-serif;color:#71717A}
+.mon-nums b{display:block;font:600 13px/17px "JetBrains Mono",monospace;color:#fff;overflow-wrap:anywhere}
+@media(max-width:380px){.mon-nums{grid-template-columns:repeat(2,1fr)}.mon-bar-row,.mon-split{grid-template-columns:74px 1fr auto}}
+
 </style>
 </head>
 <body data-view="chat">
@@ -1754,7 +1797,7 @@ html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;fon
   <div class="brand"><div class="name">Multi Agent<small>Prototype</small></div></div>
   <nav class="topnav" id="topNav" aria-label="Sections">
     <span class="tab-thumb" id="tabThumb" aria-hidden="true"></span>
-    <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="agentsBadge" hidden>0</span></a><a href="#test" data-view="test"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Test</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
+    <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="agentsBadge" hidden>0</span></a><a href="#monitor" data-view="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>Monitor</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
   </nav>
   <details class="chats-group">
     <summary class="drawer-label">Chats</summary>
@@ -1815,7 +1858,7 @@ html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;fon
 <nav class="bottom-nav" id="bottomNav" aria-label="Sections">
   <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a>
   <a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="bottomBadge" hidden>0</span></a>
-  <a href="#test" data-view="test"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Test</a>
+  <a href="#monitor" data-view="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>Monitor</a>
   <a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
 </nav>
 
@@ -1873,7 +1916,11 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 var $=function(id){return document.getElementById(id);};
 
 /* State: starts with ONE agent (the leader). Add more only when you want. */
-function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,lastTest:null,modelTests:null};}
+function blankStats(){return {calls:0,ok:0,fail:0,ms:0,tokIn:0,tokOut:0,tasks:0,tasksOk:0,tasksFail:0,taskMs:0,assigned:0,botChecks:0,botOk:0,lastAt:0};}
+function cleanStats(t){var b=blankStats();if(!t||typeof t!=='object')return b;
+  Object.keys(b).forEach(function(k){b[k]=Math.max(0,Number(t[k])||0);});return b;}
+function statsOf(a){if(!a.stats)a.stats=blankStats();return a.stats;}
+function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,lastTest:null,modelTests:null,stats:blankStats()};}
 var agents=[defaultAgent()];
 var nextId=2, effort='Low', chatHistory=[], chatBusy=false;
 var targetId=1, histories={1:chatHistory}, loadedDraft='';
@@ -1895,7 +1942,7 @@ function cleanAgent(a,i){
       status:Number(a.lastTest.status)||0}:null,
     botTest:(a.botTest&&typeof a.botTest==='object')?{ok:!!a.botTest.ok,at:Number(a.botTest.at)||0,
       error:str(a.botTest.error).slice(0,300)}:null,
-    modelTests:cleanModelTests(a.modelTests)};
+    modelTests:cleanModelTests(a.modelTests),stats:cleanStats(a.stats)};
 }
 /* Saved model-test results survive a refresh too — restored in Settings
    until the user retests. Only finished ok/fail results are kept. */
@@ -2019,7 +2066,7 @@ function renderDrawer(){
 /* ---------- phone flow: Chat / Agents / Test / Guide ----------
    One view at a time on the phone (CSS hides the rest); on desktop the
    same tabs are plain section links and everything stays visible. */
-var VIEWS={chat:1,agents:1,test:1,guide:1,settings:1};
+var VIEWS={chat:1,agents:1,monitor:1,guide:1,settings:1};
 function isPhone(){return window.matchMedia('(max-width:1023px)').matches;}
 function positionTabThumb(){
   var nav=$('topNav'),thumb=$('tabThumb');
@@ -2288,9 +2335,9 @@ function checkChatLink(rawUrl){
 }
 function checkChatbot(a){
   if(botChecking[a.id])return Promise.resolve(a.botTest);
-  botChecking[a.id]=true;renderReact();
+  botChecking[a.id]=true;statsOf(a).botChecks++;renderReact();
   return checkChatLink(a.chatLink).then(function(){
-      a.botTest={ok:true,at:Date.now(),error:''};
+      statsOf(a).botOk++;a.botTest={ok:true,at:Date.now(),error:''};
     }).catch(function(err){
       a.botTest={ok:false,at:Date.now(),error:String(err&&err.message?err.message:'')};
       throw err;
@@ -2493,7 +2540,7 @@ function handleAction(act,id,extra){
       baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:false,lastTest:null,modelTests:null};
     agents.push(n);renderAgents();renderShelf();openSheet(n,'all',true);
   }
-  else if(act==='goto-test'){setView('test');}
+  else if(act==='goto-monitor'){setView('monitor');}
   else if(act==='goto-employees'){setView('agents');}
   else if(act==='goto-chat'){setView('chat',true);ask.focus();}
 }
@@ -2518,7 +2565,7 @@ function topHTML(){
   ];
   return '<section class="panel" id="howto"><div class="eyebrow">Start here</div>'
     +'<div class="panel-h"><h2>A-to-Z Setup Instructions</h2></div>'
-    +'<p class="lead">One Main Agent (Leader) you talk to, plus employees it can give work to. The left pane (hamburger, top-left) holds Chat, Employees, Test, Guide, your chats, and Settings at the bottom. Keys, employees and chat are saved in this browser, so a refresh keeps them.</p>'
+    +'<p class="lead">One Main Agent (Leader) you talk to, plus employees it can give work to. The left pane (hamburger, top-left) holds Chat, Employees, Monitor, Guide, your chats, and Settings at the bottom. Keys, employees and chat are saved in this browser, so a refresh keeps them.</p>'
     +'<div class="steps">'+steps.map(function(st){
       return '<details class="step"><summary><span class="n">'+st[0]+'</span><b>'+st[2]
         +'</b></summary></details>';
@@ -2526,6 +2573,106 @@ function topHTML(){
     +'<div class="flow" aria-label="How work flows"><span class="node">You</span><span class="arr">→</span>'
     +'<span class="node main">Main Agent</span><span class="arr">→</span><span class="node">Your employees</span>'
     +'<span class="arr">→</span><span class="node">Result back to you</span></div></section>'
+}
+/* ---- Test in Employees + Monitor dashboard (real tracked data only) ---- */
+function fmtNum(n){n=Number(n)||0;return n>=1000000?(n/1000000).toFixed(1)+'M':n>=1000?(n/1000).toFixed(1)+'k':String(Math.round(n));}
+function pctOf(part,whole){return whole?Math.round(part/whole*100):0;}
+function cardTestHTML(a){
+  var steps=testState.steps.filter(function(st){
+    return st.id==='api-'+a.id||st.id==='result-'+a.id||st.id==='bot-'+a.id
+      ||(a.leader&&st.id==='delegation');});
+  if(!steps.length)return '';
+  var marks={pass:'✓',fail:'✕',skip:'–',running:'…',pending:'·'};
+  return '<div class="card-test">'+steps.map(function(st){
+    return '<div class="ct-row is-'+st.status+'"><span class="ct-mark">'+marks[st.status]+'</span>'
+      +'<span class="ct-body"><b>'+esc(st.label)+'</b>'
+      +(st.detail?'<small>'+esc(st.detail)+'</small>':'')+'</span></div>';
+  }).join('')+'</div>';
+}
+function testRowHTML(){
+  var pass=testState.steps.filter(function(s){return s.status==='pass';}).length;
+  var fail=testState.steps.filter(function(s){return s.status==='fail';}).length;
+  var skip=testState.steps.filter(function(s){return s.status==='skip';}).length;
+  var summary=testState.steps.length
+    ?'<span class="test-summary-inline"><b>'+pass+'</b> passed · <b>'+fail+'</b> failed · <b>'+skip+'</b> skipped — result inside each card</span>'
+    :'<span class="test-summary-inline">Ping every agent, check chatbot links, prove delegation — result inside each card</span>';
+  return '<div class="emp-test-row">'+summary
+    +'<button type="button" class="btn2 primary" data-act="run-test"'+(testState.running?' disabled':'')+'>'
+    +icon(testState.running?'refresh':'play')
+    +(testState.running?'Testing…':testState.done?'Test again':'Test')+'</button></div>';
+}
+function savedResultsHTML(){
+  var saved=agents.filter(function(a){var c=modelTestCounts(a);return c.ok+c.fail;});
+  if(!saved.length)return '';
+  return '<div id="modelResults" style="margin-top:16px"><div class="eyebrow">Model results</div>'
+    +'<p class="group-note">Grouped and collapsed — tap an agent, then a group. Tap a working model to select it.</p>'
+    +saved.map(savedModelsHTML).join('')+'</div>';
+}
+function monitorBar(label,pct,val,cls){
+  return '<div class="mon-bar-row"><span class="mon-bar-label">'+label+'</span>'
+    +'<span class="mon-bar"><i class="'+(cls||'')+'" style="width:'+Math.max(0,Math.min(100,pct))+'%"></i></span>'
+    +'<span class="mon-bar-val">'+val+'</span></div>';
+}
+function monitorHTML(){
+  var ready=agents.filter(agentReady).length;
+  var tot={calls:0,ok:0,fail:0,ms:0,tokIn:0,tokOut:0,tasks:0,tasksOk:0,assigned:0};
+  agents.forEach(function(a){var st=statsOf(a);
+    ['calls','ok','fail','ms','tokIn','tokOut'].forEach(function(k){tot[k]+=st[k];});
+    if(a.leader)tot.assigned+=st.assigned;else{tot.tasks+=st.tasks;tot.tasksOk+=st.tasksOk;}});
+  var maxTok=Math.max(1,Math.max.apply(null,agents.map(function(a){var st=statsOf(a);return st.tokIn+st.tokOut;})));
+  var tiles=[['Agents ready',ready+' / '+agents.length],
+    ['API calls',fmtNum(tot.calls)+' · '+pctOf(tot.ok,tot.calls)+'% ok'],
+    ['Tokens burned',fmtNum(tot.tokIn+tot.tokOut)+' ('+fmtNum(tot.tokIn)+' in · '+fmtNum(tot.tokOut)+' out)'],
+    ['Tasks by Main',fmtNum(tot.assigned)+' assigned · '+fmtNum(tot.tasksOk)+' done']];
+  var flow='<div class="mon-flow"><span class="node">You</span><span class="arr">→</span>'
+    +'<span class="node main">Main Agent · '+fmtNum(tot.assigned)+' assigned</span><span class="arr">→</span>'
+    +'<span class="node">Employees · '+fmtNum(tot.tasks)+' tasks</span><span class="arr">→</span>'
+    +'<span class="node">Result · '+fmtNum(tot.tasksOk)+' done</span></div>';
+  var cards=agents.map(function(a){
+    var st=statsOf(a),mc=modelTestCounts(a);
+    var hist=histories[a.id]||[];
+    var msgs=hist.length;
+    var avg=st.calls?fmtMs(st.ms/st.calls):'—';
+    var taskAvg=st.tasksOk?fmtMs(st.taskMs/st.tasksOk):'—';
+    var eff=st.calls?pctOf(st.ok,st.calls):0;
+    var modelEff=(mc.ok+mc.fail)?pctOf(mc.ok,mc.ok+mc.fail):0;
+    var botEff=st.botChecks?pctOf(st.botOk,st.botChecks):0;
+    var doing=chatBusy&&a.leader?'Working now — replying / coordinating'
+      :botChecking[a.id]?'Checking chatbot link now'
+      :testState.running?'Test running'
+      :agentReady(a)?'Ready — waiting for work'
+      :isConnected(a)?'Configured — not verified yet':'Not set up — add API key + model';
+    var selfPct=st.tasks?100:0;
+    return '<article class="mon-card"><div class="mon-head">'+providerIcon(a)
+      +'<div class="mon-id"><h3>'+esc(a.name)+'<span class="ready-dot '+(agentReady(a)?'is-ready':'is-not')+'"></span></h3>'
+      +'<div class="role">'+esc(a.leader?'Leader — Main Agent':(a.role||'Employee'))+' · '+esc(a.model||'No model')+'</div></div></div>'
+      +'<div class="mon-doing">'+esc(doing)+(st.lastAt?' · last active '+fmtTime(st.lastAt):'')+'</div>'
+      +monitorBar('Efficiency',eff,st.calls?eff+'%':'no calls yet','is-green')
+      +monitorBar('Tokens',pctOf(st.tokIn+st.tokOut,maxTok),fmtNum(st.tokIn+st.tokOut)+' burned')
+      +monitorBar('Model tests',modelEff,(mc.ok+mc.fail)?mc.ok+'/'+(mc.ok+mc.fail)+' working':'not tested','is-amber')
+      +(a.leader?'':monitorBar('Chatbot link',botEff,st.botChecks?botEff+'% verified':'not checked','is-blue'))
+      +(a.leader?'':'<div class="mon-split"><span class="mon-split-label">Work split</span>'
+      +'<span class="mon-split-bar"><i class="is-self" style="width:'+selfPct+'%"></i><i class="is-bot" style="width:0%"></i></span>'
+      +'<span class="mon-split-val">'+(st.tasks?'Self '+selfPct+'% · Chatbot 0%':'No tasks yet')+'</span></div>')
+      +(a.leader?'':'<div class="mon-note">Chatbot does no work yet — link verified only, so tracked work is 100% self (API).</div>')
+      +'<div class="mon-nums">'
+      +'<span><b>'+fmtNum(st.calls)+'</b>calls</span>'
+      +'<span><b>'+avg+'</b>avg reply</span>'
+      +'<span><b>'+fmtNum(a.leader?st.assigned:st.tasks)+'</b>'+(a.leader?'assigned':'tasks')+'</span>'
+      +'<span><b>'+(a.leader?fmtNum(st.tasksOk):taskAvg)+'</b>'+(a.leader?'team done':'avg task')+'</span>'
+      +'<span><b>'+fmtNum(st.tokIn)+'</b>tok in</span>'
+      +'<span><b>'+fmtNum(st.tokOut)+'</b>tok out</span>'
+      +'<span><b>'+fmtNum(msgs)+'</b>chat msgs</span>'
+      +'<span><b>'+(a.lastTest?(a.lastTest.ok?fmtMs(a.lastTest.ms):'failed'):'—')+'</b>last ping</span>'
+      +'</div></article>';
+  }).join('');
+  return '<section class="panel" id="monitor"><div class="eyebrow">Live overview</div>'
+    +'<div class="panel-h"><h2>Monitor</h2><span class="sub">Real tracked data — nothing faked</span></div>'
+    +'<div class="mon-tiles">'+tiles.map(function(t){
+      return '<div class="mon-tile"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>';}).join('')+'</div>'
+    +flow
+    +(tot.calls||tot.tasks?'':'<p class="test-empty">No work tracked yet. Chat with the Main Agent or run Test in Employees — calls, tokens, tasks and efficiency will appear here from real use.</p>')
+    +'<div class="mon-grid">'+cards+'</div></section>';
 }
 function bottomHTML(){
   var cardOf=function(a){
@@ -2542,7 +2689,7 @@ function bottomHTML(){
       +(modelPass(a)?'<span class="tick-circle" role="img" aria-label="Model passed" title="Model passed">'+icon('tick')+'</span>':'')+'</div>'
       +(!a.leader?'<div class="card-bot"><span>'+icon('link')+esc(hasLink?linkHost(a):'No chatbot link')+'</span>'
         +(botVerified(a)?'<span class="tick-circle" role="img" aria-label="Chatbot verified" title="Chatbot verified">'+icon('tick')+'</span>':'')+'</div>':'')
-      +'<div class="card-last">'+esc(last)+'</div>'
+      +'<div class="card-last">'+esc(last)+'</div>'+cardTestHTML(a)
       +'<div class="actions'+(a.leader?' one':'')+'">'
       +(validChatLink(a)?'<a class="btn2 act-open" href="'+esc(normalizeChatLink(a.chatLink))+'" target="_blank" rel="noopener noreferrer">Open</a>':'<span class="act-spacer"></span>')
       +'<span class="act-right"><button type="button" class="btn2 primary" data-act="agent-test" data-id="'+a.id+'">Test</button>'
@@ -2567,22 +2714,12 @@ function bottomHTML(){
     +'<div class="panel-h"><h2>Employees</h2><span class="sub">'
     +(agents.length===1?'Main Agent only — add your first employee when you need one':(agents.length-1)+' employee'+(agents.length===2?'':'s')+' under the Main Agent')
     +'</span></div>'
+    +testRowHTML()
     +'<div class="grid">'+cards+'</div>'
-    +'<div class="add-employee-row"><button type="button" class="add-employee-btn" data-act="add-agent">'+icon('plus')+'Add employee</button></div></section>'
-    +'<section class="panel" id="test" style="margin-top:16px"><div class="eyebrow">Proof</div>'
-    +'<div class="panel-h"><h2>End-to-end test</h2><span class="sub">Live checks, nothing faked</span><span class="sp"></span>'
-    +'<button type="button" class="btn2 primary" data-act="run-test"'+(testState.running?' disabled':'')+'>'
-    +icon(testState.running?'refresh':'play')
-    +(testState.running?'Testing…':testState.done?'Run again':'Run end-to-end test')+'</button></div>'
-    +testBody
-    +(function(){
-      var saved=agents.filter(function(a){var c=modelTestCounts(a);return c.ok+c.fail;});
-      if(!saved.length)return '';
-      return '<div style="margin-top:16px"><div class="eyebrow">Model results</div>'
-        +'<p class="group-note">Grouped and collapsed — tap an agent, then a group. Tap a working model to select it.</p>'
-        +saved.map(savedModelsHTML).join('')+'</div>';
-    })()
-    +'</section>';
+    +'<div class="add-employee-row"><button type="button" class="add-employee-btn" data-act="add-agent">'+icon('plus')+'Add employee</button></div>'
+    +savedResultsHTML()
+    +'</section>'
+    +monitorHTML();
 }
 /* React components for the shell sections (instructions, Main Agent card,
    agent cards, test panel). State lives in the same agents/testState the
@@ -2635,7 +2772,7 @@ function renderReact(){
     return h('section',{className:'panel',id:'howto'},
       h('div',{className:'eyebrow'},'Start here'),
       h('div',{className:'panel-h'},h('h2',null,'A-to-Z Setup Instructions')),
-      h('p',{className:'lead'},'One Main Agent (Leader) you talk to, plus employees it can give work to. The left pane (hamburger, top-left) holds Chat, Employees, Test, Guide, your chats, and Settings at the bottom. Keys, employees and chat are saved in this browser, so a refresh keeps them.'),
+      h('p',{className:'lead'},'One Main Agent (Leader) you talk to, plus employees it can give work to. The left pane (hamburger, top-left) holds Chat, Employees, Monitor, Guide, your chats, and Settings at the bottom. Keys, employees and chat are saved in this browser, so a refresh keeps them.'),
       h('div',{className:'steps'},steps.map(function(st){
         return h('details',{key:st[0],className:'step'},
           h('summary',null,h('span',{className:'n'},st[0]),h('b',null,st[2])));
@@ -2664,6 +2801,7 @@ function renderReact(){
         h('span',null,h('span',{className:'btn-ico',dangerouslySetInnerHTML:{__html:icon('link')}}),hasLink?linkHost(a):'No chatbot link'),
         botVerified(a)?h('span',{className:'tick-circle',role:'img','aria-label':'Chatbot verified',title:'Chatbot verified',dangerouslySetInnerHTML:{__html:icon('tick')}}):null):null,
       h('div',{className:'card-last'},last),
+      h('div',{dangerouslySetInnerHTML:{__html:cardTestHTML(a)}}),
       h('div',{className:'actions'+(a.leader?' one':'')},
         validChatLink(a)?h('a',{className:'btn2 act-open',href:normalizeChatLink(a.chatLink),
           target:'_blank',rel:'noopener noreferrer'},'Open'):h('span',{className:'act-spacer'}),
@@ -2685,43 +2823,18 @@ function renderReact(){
       h('div',{className:'panel-h'},h('h2',null,'Employees'),
         h('span',{className:'sub'},(agents.length===1
           ?'Main Agent only — add your first employee when you need one':(agents.length-1)+' employee'+(agents.length===2?'':'s')+' under the Main Agent'))),
+      h('div',{dangerouslySetInnerHTML:{__html:testRowHTML()}}),
       h('div',{className:'grid'},agents.map(function(a){return h(AgentCard,{key:a.id,agent:a});})),
-      h('div',{className:'add-employee-row'},h('button',{type:'button',className:'add-employee-btn',onClick:function(){handleAction('add-agent',0);}},h('span',{dangerouslySetInnerHTML:{__html:icon('plus')}}),'Add employee')));
+      h('div',{className:'add-employee-row'},h('button',{type:'button',className:'add-employee-btn',onClick:function(){handleAction('add-agent',0);}},h('span',{dangerouslySetInnerHTML:{__html:icon('plus')}}),'Add employee')),
+      h('div',{dangerouslySetInnerHTML:{__html:savedResultsHTML()}}));
   }
-  function TestPanel(){
-    var pass=testState.steps.filter(function(s){return s.status==='pass';}).length;
-    var fail=testState.steps.filter(function(s){return s.status==='fail';}).length;
-    var skip=testState.steps.filter(function(s){return s.status==='skip';}).length;
-    var marks={pass:'✓',fail:'✕',skip:'–',running:'…',pending:'·'};
-    return h('section',{className:'panel',id:'test',style:{marginTop:16}},
-      h('div',{className:'eyebrow'},'Proof'),
-      h('div',{className:'panel-h'},h('h2',null,'End-to-end test'),
-        h('span',{className:'sub'},'Live checks, nothing faked'),
-        h('span',{className:'sp'}),
-        h(Btn,{act:'run-test',primary:true,disabled:testState.running,
-          icon:testState.running?'refresh':'play'},
-          testState.running?'Testing…':testState.done?'Run again':'Run end-to-end test')),
-      testState.steps.length
-        ?h('div',null,
-          h('div',{className:'test-summary'},
-            h('span',{className:'pill'},h('b',null,pass),' passed'),
-            h('span',{className:'pill'},h('b',null,fail),' failed'),
-            h('span',{className:'pill'},h('b',null,skip),' skipped')),
-          h('div',{dangerouslySetInnerHTML:{__html:testStepsHTML()}}))
-        :h('p',{className:'test-empty'},'Not run yet. The test pings the Main Agent and every employee on its own API, checks each chatbot link, then proves the Main Agent can delegate work and get the result back.'),
-      (function(){
-        var saved=agents.filter(function(a){var c=modelTestCounts(a);return c.ok+c.fail;});
-        if(!saved.length)return null;
-        return h('div',{style:{marginTop:16}},
-          h('div',{className:'eyebrow'},'Model results'),
-          h('p',{className:'group-note'},'Grouped and collapsed — tap an agent, then a group. Tap a working model to select it.'),
-          h('div',{dangerouslySetInnerHTML:{__html:saved.map(savedModelsHTML).join('')}}));
-      })());
+  function MonitorPanel(){
+    return h('div',{dangerouslySetInnerHTML:{__html:monitorHTML()}});
   }
   if(!reactRoots)reactRoots={top:ReactDOM.createRoot(top),bottom:ReactDOM.createRoot(bottom)};
-  requestAnimationFrame(function(){nestFastLightResearch(document.getElementById('test'));});
+  requestAnimationFrame(function(){nestFastLightResearch(document.getElementById('modelResults'));});
   reactRoots.top.render(h(Instructions));
-  reactRoots.bottom.render(h(React.Fragment,null,h(AgentsPanel),h(TestPanel)));
+  reactRoots.bottom.render(h(React.Fragment,null,h(AgentsPanel),h(MonitorPanel)));
 }
 function onShellClick(e){
   var b=e.target.closest('[data-act]');
@@ -2897,7 +3010,13 @@ function fetchWithTimeout(url,init,ms){
 }
 /* One model call for any agent. Returns {text, toolCalls, assistant} where
    assistant is the raw assistant turn to append before tool results. */
+function usageOf(json){
+  var u=(json&&json.usage)||{},g=(json&&json.usageMetadata)||{};
+  return {tokIn:Number(u.prompt_tokens||u.input_tokens||g.promptTokenCount)||0,
+          tokOut:Number(u.completion_tokens||u.output_tokens||g.candidatesTokenCount)||0};
+}
 function callModel(agent,system,messages,withTool,opts){
+  var callStarted=Date.now();
   var ep=chatEndpoint(agent),body;
   if(ep.kind==='responses'){
     /* Same wire shape the APK sends to api.meta.ai/v1/responses. */
@@ -2951,7 +3070,7 @@ function callModel(agent,system,messages,withTool,opts){
             toolCalls:items.filter(function(it){return it&&it.type==='function_call';})
               .map(function(it){var args={};try{args=JSON.parse(it.arguments||'{}');}catch(e){}
                 return {id:it.call_id||it.id,name:it.name,args:args};}),
-            assistant:items};
+            assistant:items,usage:usageOf(json)};
         }
         if(ep.kind==='anthropic'){
           var blocks=(json&&json.content)||[];
@@ -2959,7 +3078,7 @@ function callModel(agent,system,messages,withTool,opts){
             text:blocks.map(function(b){return b&&b.type==='text'?b.text:'';}).join('').trim(),
             toolCalls:blocks.filter(function(b){return b&&b.type==='tool_use';})
               .map(function(b){return {id:b.id,name:b.name,args:b.input||{}};}),
-            assistant:{role:'assistant',content:blocks}};
+            assistant:{role:'assistant',content:blocks},usage:usageOf(json)};
         }
         var msg=(json&&json.choices&&json.choices[0]&&json.choices[0].message)||{};
         var c=msg.content;
@@ -2969,7 +3088,7 @@ function callModel(agent,system,messages,withTool,opts){
           toolCalls:(msg.tool_calls||[]).map(function(t){
             var args={};try{args=JSON.parse(t.function.arguments||'{}');}catch(e){}
             return {id:t.id,name:t.function&&t.function.name,args:args};}),
-          assistant:msg};
+          assistant:msg,usage:usageOf(json)};
       });
     });
   }
@@ -2992,6 +3111,13 @@ function callModel(agent,system,messages,withTool,opts){
     }
     delete body.reasoning_effort;
     return attempt();
+  }).then(function(out){
+    var st=statsOf(agent);st.calls++;st.ok++;st.ms+=Date.now()-callStarted;st.lastAt=Date.now();
+    if(out.usage){st.tokIn+=out.usage.tokIn;st.tokOut+=out.usage.tokOut;}
+    saveState();return out;
+  },function(err){
+    var st=statsOf(agent);st.calls++;st.fail++;st.ms+=Date.now()-callStarted;st.lastAt=Date.now();
+    saveState();throw err;
   });
 }
 function addActivity(agentName,task,thinkingEl){
@@ -3012,14 +3138,17 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
     ||workers.filter(function(a){return a.name.toLowerCase().indexOf(wanted)>=0&&wanted;})[0];
   if(!worker)return Promise.resolve('There is no agent named "'+name+'".');
   if(!isConnected(worker))return Promise.resolve(worker.name+' is not connected — no API set up for it yet.');
+  var taskStarted=Date.now();statsOf(agents[0]).assigned++;statsOf(worker).tasks++;
   var line=silent?null:addActivity(worker.name,String(task||''),thinkingEl);
   return callModel(worker,agentSystemPrompt(worker),
       [{role:'user',content:String(task||'')}],false)
     .then(function(out){
+      var wst=statsOf(worker);wst.tasksOk++;wst.taskMs+=Date.now()-taskStarted;saveState();
       if(line){line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
       return out.text||worker.name+' returned an empty result.';
     })
     .catch(function(err){
+      var wst=statsOf(worker);wst.tasksFail++;wst.taskMs+=Date.now()-taskStarted;saveState();
       if(line)line.querySelector('.arr').textContent='✕';
       return worker.name+' could not do it: '+(err&&err.message?err.message:'network error');
     });
@@ -4573,7 +4702,7 @@ function closeSheet(){
 }
 
 (function(){
-  var map={'#mainAgent':'chat','#agents':'agents','#test':'test','#howto':'guide'};
+  var map={'#mainAgent':'chat','#agents':'agents','#monitor':'monitor','#test':'monitor','#howto':'guide'};
   var firstTime=!isConnected(agents[0])&&!histFor(agents[0]).length;
   setView(map[window.location.hash]||(firstTime?'guide':'chat'),true);
 })();
