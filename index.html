@@ -7,10 +7,10 @@
 <link rel="icon" href="data:," />
 <title>Multi Agent Prototype</title>
 <script>
-(function(){var n=2;try{var q=new URLSearchParams(location.search).get('design');
+(function(){var n=1;try{var q=new URLSearchParams(location.search).get('design');
 var saved=localStorage.getItem('multi-agent-design');
-n=parseInt(q||saved||'2',10);}catch(e){}
-if(!(n>=1&&n<=10))n=2;
+n=parseInt(q||saved||'1',10);}catch(e){}
+if(!(n>=1&&n<=10))n=1;
 document.documentElement.dataset.design=String(n);})();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -716,7 +716,7 @@ details.mgroup[open]>summary .chev{transform:rotate(180deg)}
 }
 
 /* ============================================================
-   10 full designs (Design 2 default). One variable system themes
+   10 full designs (combined Design 1 default). One variable system themes
    every card/field/button; the composer card CSS above is NOT
    touched by any design. AMOLED black base in all ten.
    ============================================================ */
@@ -743,7 +743,7 @@ html[data-design="1"]{ /* Minimal Monochrome */
   --bg:#000; --surface:#111; --paper:#000; --paper-raised:#1c1c1c; --paper-sunk:#0a0a0a;
   --ink:#fafafa; --ink-2:#d4d4d4; --ink-3:#8a8a8a; --ink-muted:#b5b5b5;
   --border:#3d3d3d; --border-soft:#262626; --line:#262626;
-  --accent:#fafafa; --accent-text:#fafafa; --accent-tint:#ffffff14;
+  --accent:#f59e0b; --accent-text:#fbbf24; --accent-tint:#f59e0b1c;
   --accent-fill:#fafafa; --accent-fill-hover:#fff; --on-accent:#000;
   --btn-bg:#171717; --btn-bg-hover:#222; --btn-edge:#3d3d3d;
   --primary-bg:#fafafa; --primary-bg-hover:#fff;
@@ -879,7 +879,7 @@ html[data-design="8"] .panel-h h2{font-size:15px}
 html[data-design="8"] .lead{font-size:12.5px;margin-bottom:8px}
 html[data-design="9"] .lead{font-size:15px;line-height:1.65}
 html[data-design="10"] .panel-h h2{letter-spacing:.01em}
-html[data-design="1"] .eyebrow{color:var(--ink-3)}
+html[data-design="1"] .eyebrow{color:var(--accent-text)}
 
 /* ---------- app shell: left pane + content ---------- */
 body{display:block;min-height:100dvh}
@@ -1155,6 +1155,79 @@ details.step>p{padding:0 14px 14px 49px}
 @media(prefers-reduced-motion:reduce){.filter-btn .chev .ico{transition:none}}
 @media(max-width:470px){.as-shelf__chip span{display:none}}
 
+
+/* ============================================================
+   FINAL combined Design 1 (default): Design 1 white/monochrome
+   + its exact Employees cards, Design 3 rounded highlight
+   cards, Design 4 amber accent, Design 6 bottom icons filled
+   when selected. Composer card itself is unchanged; the chat
+   surroundings match its dark tones so it sits in the UI.
+   ============================================================ */
+/* chat surroundings match the exact composer card tones */
+#mainAgent{background:linear-gradient(180deg,#202025,#1b1b20);border-color:#34343d}
+#mainAgent .chat-box{background:#17171b;border-color:#2e2e36}
+#mainAgent .controls{background:#202025;border-color:#34343d}
+#mainAgent .composer-wrap{margin-top:14px}
+html[data-design="1"] .btn2:hover,html[data-design="1"] .ctl-btn:hover,
+html[data-design="1"] .btn:hover,html[data-design="1"] .fetch-btn:hover,
+html[data-design="1"] .gear-btn:hover,html[data-design="1"] .trow:hover,
+html[data-design="1"] .ib:hover{border-color:#f59e0b88}
+html[data-design="1"] .pick{border-color:#f59e0b55}
+html[data-design="1"] .mgroup-h .gic,html[data-design="1"] .cat-tag,
+html[data-design="1"] .leader-tag{border-color:#f59e0b44}
+html[data-design="1"] .agent.is-leader{border-color:#f59e0b55}
+html[data-design="1"] .btn2.primary,html[data-design="1"] .btn.go{border-color:#fafafa}
+html[data-design="1"] .flow .node.main{border-color:#f59e0b66}
+html[data-design="1"] .add-agent:hover{background:#f59e0b0d}
+/* Best overall / coding / fastest: Design 3-style rounded
+   highlight cards (never pills), one compact aligned row each */
+.picks{display:flex;flex-direction:column;gap:7px;margin:10px 0 2px}
+.pick{display:flex;align-items:center;gap:10px;width:100%;text-align:left;
+  border-radius:14px;padding:9px 12px;min-height:52px}
+.pick .pick-ic{width:32px;height:32px;flex:none;display:grid;place-items:center;
+  border-radius:10px;background:var(--paper-sunk);color:var(--accent-text);
+  border:1px solid var(--border-soft)}
+.pick .pick-ic .ico{width:17px;height:17px}
+.pick .pick-main{flex:1;min-width:0}
+.pick .pl{display:block;font-size:10.5px;font-weight:700;letter-spacing:.07em;
+  text-transform:uppercase;color:var(--accent-text);line-height:1.3}
+.pick .pm{display:block;font-family:ui-monospace,Menlo,Consolas,monospace;
+  font-size:12.5px;font-weight:700;overflow-wrap:anywhere;line-height:1.4;margin-top:1px}
+.pick .pick-ms{flex:none;font-weight:700;font-size:13px;color:var(--ok);
+  font-variant-numeric:tabular-nums;text-align:right}
+.pick .pick-ms small{display:block;font-size:10px;font-weight:600;color:var(--ink-3)}
+/* timer on the LEFT, counts clean beside it */
+.times-summary{display:flex;align-items:center;gap:10px}
+.timer-chip{display:inline-flex;align-items:center;gap:6px;flex:none;
+  min-height:34px;padding:5px 11px;border-radius:10px;
+  background:var(--paper-sunk);border:1px solid var(--border-soft);
+  color:var(--accent-text);font-weight:700;font-size:14px;
+  font-variant-numeric:tabular-nums}
+.timer-chip .ico{width:16px;height:16px;flex:none}
+.times-summary .summary-text{flex:1;min-width:0;line-height:1.45}
+/* Design 6 bottom bar (phone/tablet): selected icon filled */
+.drawer .topnav a{justify-content:flex-start;text-align:left}
+.bottom-nav{display:none}
+@media(max-width:1023px){
+  .bottom-nav{flex:none;display:grid;grid-template-columns:repeat(4,1fr);
+    background:var(--surface);border-top:var(--border-w) solid var(--line);
+    padding:6px 8px calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  .bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:2px;
+    min-height:52px;padding:5px 2px;border-radius:12px;text-decoration:none;
+    color:var(--ink-3);font-size:11.5px;font-weight:600;position:relative}
+  .bottom-nav a .ico{width:22px;height:22px;fill:none}
+  .bottom-nav a.is-on{color:var(--accent-text)}
+  .bottom-nav a.is-on .ico{fill:currentColor}
+  .bottom-nav a:active{transform:scale(.96)}
+  .bottom-nav a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  .bottom-nav .badge{position:absolute;top:2px;right:calc(50% - 22px);
+    min-width:18px;height:18px;padding:0 5px;border-radius:999px;
+    background:var(--accent-fill);color:var(--on-accent);font-size:11px;
+    font-weight:700;display:grid;place-items:center}
+  .bottom-nav .badge[hidden]{display:none}
+  main{padding-bottom:14px}
+}
+@media(prefers-reduced-motion:reduce){.bottom-nav a:active{transform:none}}
 </style>
 </head>
 <body data-view="chat">
@@ -1254,6 +1327,12 @@ details.step>p{padding:0 14px 14px 49px}
 
   <div id="reactBottom"></div>
 </main>
+<nav class="bottom-nav" id="bottomNav" aria-label="Sections">
+  <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a>
+  <a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="bottomBadge" hidden>0</span></a>
+  <a href="#test" data-view="test"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>Test</a>
+  <a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
+</nav>
 
 </div>
 </div>
@@ -1410,16 +1489,16 @@ function toast(msg){var t=$('toast');t.textContent=msg;t.classList.add('show');c
 /* ---------- designs 1-10 + left pane ----------
    Design choice lives in its own localStorage key + ?design=N, so
    switching design never touches agents/keys/models/chat state. */
-var DESIGNS=['','Minimal Monochrome','Violet Soft Cards','Teal Clean Precision',
+var DESIGNS=['','White Monochrome + Amber','Violet Soft Cards','Teal Clean Precision',
   'Amber Technical Mono','Glassy Sky Frosted','Editorial Flat Slate',
   'Large Type Emerald','Compact Dense Cyan','Spacious Indigo',
   'Crisp Coral Command'];
 function currentDesign(){
-  var n=parseInt(document.documentElement.dataset.design||'2',10);
-  return (n>=1&&n<=10)?n:2;
+  var n=parseInt(document.documentElement.dataset.design||'1',10);
+  return (n>=1&&n<=10)?n:1;
 }
 function setDesign(n,announce){
-  n=parseInt(n,10);if(!(n>=1&&n<=10))n=2;
+  n=parseInt(n,10);if(!(n>=1&&n<=10))n=1;
   document.documentElement.dataset.design=String(n);
   try{localStorage.setItem('multi-agent-design',String(n));}catch(e){}
   try{
@@ -1505,7 +1584,7 @@ function setView(view,keepScroll){
   if(!VIEWS[view])view='chat';
   var changed=document.body.dataset.view!==view;
   document.body.dataset.view=view;
-  Array.prototype.forEach.call(document.querySelectorAll('.topnav a'),function(a){
+  Array.prototype.forEach.call(document.querySelectorAll('.topnav a,.bottom-nav a'),function(a){
     var on=a.dataset.view===view;
     a.classList.toggle('is-on',on);
     if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
@@ -1526,8 +1605,8 @@ function setView(view,keepScroll){
 window.addEventListener('resize',positionTabThumb);
 window.addEventListener('load',positionTabThumb);
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(positionTabThumb);
-function updateTabBadges(){var b=$('agentsBadge');if(b){var n=Math.max(0,agents.length-1);b.textContent=n||'';b.hidden=!n;}positionTabThumb();}
-Array.prototype.forEach.call(document.querySelectorAll('.topnav a'),function(a){
+function updateTabBadges(){var n=Math.max(0,agents.length-1);['agentsBadge','bottomBadge'].forEach(function(id){var b=$(id);if(b){b.textContent=n||'';b.hidden=!n;}});positionTabThumb();}
+Array.prototype.forEach.call(document.querySelectorAll('.topnav a,.bottom-nav a'),function(a){
   a.addEventListener('click',function(e){
     e.preventDefault();setView(a.dataset.view);
   });
@@ -1885,9 +1964,9 @@ function savedModelsHTML(a){
   var c=modelTestCounts(a);
   return '<details class="mgroup saved-agent"><summary class="mgroup-h">'
     +'<span class="gic">'+icon('check')+'</span>'
-    +'<span class="gt"><b>'+esc(a.name)+' — saved models</b><span>'
+    +'<span class="gt"><b>'+esc(a.name)+' — models</b><span>'
     +c.ok+' working · '+c.fail+' failed'+(c.timeout?' · '+c.timeout+' timed out':'')
-    +(c.at?' · saved '+fmtTime(c.at):'')+' — retest from its gear in Employees</span></span>'
+    +'</span></span>'
     +'<span class="gc">'+models.length+' models</span>'
     +'<span class="chev">'+icon('down')+'</span></summary>'
     +groups.map(function(g){
@@ -1964,10 +2043,10 @@ function statusRowsHTML(a){
 function topHTML(){
   var leader=agents[0],s=agentStatus(leader);
   var steps=[
-    ['1','Set up the Main Agent','Open Employees from the left pane and tap the gear on the Main Agent card — its configuration opens from the right (bottom sheet on phone). Type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap the Test icon beside the model: each model gets up to 1:30 (small clock, auto-stops), fast answers save as they land, timed-out models are marked separately from HTTP errors, and results stay saved until you retest. Use the one Filter button (Overall, Coding, Fast, Light, Vision, Research, Image, Audio, Embeddings) inside Working/Failed — fastest ms first, tap a model to select it.'],
+    ['1','Set up the Main Agent','Open Employees from the left pane and tap the gear on the Main Agent card — its configuration opens from the right (bottom sheet on phone). Type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap the Test icon beside the model: each model gets up to 1:30 (small clock, auto-stops), timed-out models are marked separately from HTTP errors. Use the one Filter button (Overall, Coding, Fast, Light, Vision, Research, Image, Audio, Embeddings) inside Working/Failed — fastest ms first, tap a model to select it.'],
     ['2','Talk to it','Open Chat from the left pane (hamburger, top-left) and use the Ask anything card in the chat window. The Main Agent replies in the chat window there — that is your one place to talk. Past chats live in the left pane too.'],
     ['3','Add employees','In Employees, add employees with their own API, role and chatbot link — each card has one gear for its configuration and one Test. The Main Agent (Leader) decides when to give them work.'],
-    ['4','Run the test','Open Test and run the end-to-end test: the Main Agent and every employee are pinged live, chatbot links are checked, and delegation is proved. Saved model results are shown there read-only. Pick any of the 10 designs in the left pane under Settings — switching never loses your setup.']
+    ['4','Run the test','Open Test and run the end-to-end test: the Main Agent and every employee are pinged live, chatbot links are checked, and delegation is proved. Model results are shown there. Pick any of the 10 designs in the left pane under Settings — switching never loses your setup.']
   ];
   return '<section class="panel" id="howto"><div class="eyebrow">Start here</div>'
     +'<div class="panel-h"><h2>How this works</h2><span class="sub">Four steps, in order</span></div>'
@@ -1993,7 +2072,7 @@ function bottomHTML(){
       +'<span class="pill">Effort '+esc(a.effort||'Low')+'</span>'
       +(function(){var mt=modelTestCounts(a);return mt.ok+mt.fail
         ?'<span class="pill">Models tested · '+mt.ok+' working · '+mt.fail+' failed'
-          +(mt.timeout?' · '+mt.timeout+' timed out':'')+' (saved)</span>':'';})()
+          +(mt.timeout?' · '+mt.timeout+' timed out':'')+'</span>':'';})()
       +'</div>'
       +'<div class="status-rows">'+statusRowsHTML(a)+'</div>'
       +'<div class="actions'+(validChatLink(a)?' has-link':'')+'"><button type="button" class="btn2 primary" data-act="agent-test" data-id="'+a.id+'">'+icon('check')+'Test</button>'
@@ -2037,7 +2116,7 @@ function bottomHTML(){
     +(function(){
       var saved=agents.filter(function(a){var c=modelTestCounts(a);return c.ok+c.fail;});
       if(!saved.length)return '';
-      return '<div style="margin-top:16px"><div class="eyebrow">Saved model results</div>'
+      return '<div style="margin-top:16px"><div class="eyebrow">Model results</div>'
         +'<p class="group-note">Grouped and collapsed — tap an agent, then a group. Tap a working model to select it.</p>'
         +saved.map(savedModelsHTML).join('')+'</div>';
     })()
@@ -2082,10 +2161,10 @@ function renderReact(){
   function EmployeeTag(){return h('span',{className:'leader-tag employee-tag'},svg('users'),'Employee');}
   function Instructions(){
     var steps=[
-      ['1','Set up the Main Agent','Open Employees from the left pane and tap the gear on the Main Agent card — its configuration opens from the right (bottom sheet on phone). Type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap the Test icon beside the model: each model gets up to 1:30 (small clock, auto-stops), fast answers save as they land, timed-out models are marked separately from HTTP errors, and results stay saved until you retest. Use the one Filter button (Overall, Coding, Fast, Light, Vision, Research, Image, Audio, Embeddings) inside Working/Failed — fastest ms first, tap a model to select it.'],
+      ['1','Set up the Main Agent','Open Employees from the left pane and tap the gear on the Main Agent card — its configuration opens from the right (bottom sheet on phone). Type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the grouped live list (best overall, coding, fast, light…), and tap the Test icon beside the model: each model gets up to 1:30 (small clock, auto-stops), timed-out models are marked separately from HTTP errors. Use the one Filter button (Overall, Coding, Fast, Light, Vision, Research, Image, Audio, Embeddings) inside Working/Failed — fastest ms first, tap a model to select it.'],
       ['2','Talk to it','Open Chat from the left pane (hamburger, top-left) and use the Ask anything card in the chat window. The Main Agent replies in the chat window there — that is your one place to talk. Past chats live in the left pane too.'],
       ['3','Add employees','In Employees, add employees with their own API, role and chatbot link — each card has one gear for its configuration and one Test. The Main Agent (Leader) decides when to give them work.'],
-      ['4','Run the test','Open Test and run the end-to-end test: the Main Agent and every employee are pinged live, chatbot links are checked, and delegation is proved. Saved model results are shown there read-only. Pick any of the 10 designs in the left pane under Settings — switching never loses your setup.']
+      ['4','Run the test','Open Test and run the end-to-end test: the Main Agent and every employee are pinged live, chatbot links are checked, and delegation is proved. Model results are shown there. Pick any of the 10 designs in the left pane under Settings — switching never loses your setup.']
     ];
     return h('section',{className:'panel',id:'howto'},
       h('div',{className:'eyebrow'},'Start here'),
@@ -2118,7 +2197,7 @@ function renderReact(){
         h('span',{className:'pill'},'Effort '+(a.effort||'Low')),
         (function(){var mt=modelTestCounts(a);return mt.ok+mt.fail
           ?h('span',{className:'pill'},'Models tested · '+mt.ok+' working · '+mt.fail+' failed'
-            +(mt.timeout?' · '+mt.timeout+' timed out':'')+' (saved)'):null;})()),
+            +(mt.timeout?' · '+mt.timeout+' timed out':'')+''):null;})()),
       h(StatusRows,{agent:a}),
       h('div',{className:'actions'+(validChatLink(a)?' has-link':'')},
         h(Btn,{act:'agent-test',id:a.id,icon:'check',primary:true},'Test'),
@@ -2178,7 +2257,7 @@ function renderReact(){
         var saved=agents.filter(function(a){var c=modelTestCounts(a);return c.ok+c.fail;});
         if(!saved.length)return null;
         return h('div',{style:{marginTop:16}},
-          h('div',{className:'eyebrow'},'Saved model results'),
+          h('div',{className:'eyebrow'},'Model results'),
           h('p',{className:'group-note'},'Grouped and collapsed — tap an agent, then a group. Tap a working model to select it.'),
           h('div',{dangerouslySetInnerHTML:{__html:saved.map(savedModelsHTML).join('')}}));
       })());
@@ -3167,7 +3246,7 @@ function openSheet(a,focus,isNew){
     +'<button type="button" class="fetch-btn icon-btn" id="fetchModelsBtn" title="Load models" aria-label="Load models">'+icon('refresh')+'</button>'
     +'<button type="button" class="fetch-btn icon-btn times-btn" id="checkTimesBtn" disabled title="Test all models" aria-label="Test all models">'+icon('play')+'</button></div>'
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
-    +'<div class="times-hint">Test icon pings every model, 6 at a time · each max <b>1:30</b> then auto-stops (timed out, separate from 404/429/503) · results saved until retest · tap a model to select it.</div>'
+    +'<div class="times-hint">Test icon pings every model, 6 at a time · each max <b>1:30</b> then auto-stops (timed out, separate from 404/429/503) · tap a model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
     +'<details class="more-settings"><summary>Base URL (auto-filled)<span class="chev">'+icon('down')+'</span></summary>'
     +'<div class="field"><label for="fBase">Base URL</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
@@ -3190,7 +3269,7 @@ function openSheet(a,focus,isNew){
   /* --- auto-config: provider name -> endpoint; API key -> live model dropdown --- */
   var preset=matchProvider(a.provider),autoBase=a.baseUrl||'',fetchSeq=0,fetchTimer=null;
   var loadedModels=[],timesRunning=false,timesStop=false,timesDone=false,timesSeq=0,lastTimes=null;
-  var timesTimer=null,timesStartedAt=0; /* live elapsed clocks while a run is going */
+  var timesTimer=null,timesStartedAt=0,timesElapsedMs=0; /* live elapsed clocks while a run is going */
   var timesView='status',modelQuery='',failedOpen=false,failedTouched=false,catalogOpen=false;
   var timesTab='working',openGroups={},capFilter='';
   var timesBox=$('timesResults'); /* this sheet's own results box — a test
@@ -3270,7 +3349,7 @@ function openSheet(a,focus,isNew){
       b.disabled=timesStop;
       b.innerHTML=icon(timesStop?'clock':'x');
       b.title=timesStop
-        ?'Stopping — saved results kept':'Stop — keep saved results';
+        ?'Stopping…':'Stop test';
       b.setAttribute('aria-label',b.title);
       return;
     }
@@ -3441,12 +3520,12 @@ function openSheet(a,focus,isNew){
     }
     var overallPool=ok.filter(function(m){return modelCategory(m).key==='overall';});
     var picks=[
-      {label:'Best overall',model:top(overallPool.length?overallPool:ok,modelQuality)},
-      {label:'Best for coding',model:top(ok,function(m){
+      {label:'Best overall',icon:'crown',model:top(overallPool.length?overallPool:ok,modelQuality)},
+      {label:'Best for coding',icon:'code',model:top(ok,function(m){
         return modelQuality(m)+(modelCategory(m).key==='coding'?60:0)
           +(modelCaps(m).indexOf('Coding')>=0||modelCaps(m).indexOf('Coding help')>=0?8:0);
       })},
-      {label:'Fastest reply',model:ok.slice().sort(function(x,y){
+      {label:'Fastest reply',icon:'zap',model:ok.slice().sort(function(x,y){
         return results[x].ms-results[y].ms;
       })[0]}
     ];
@@ -3455,18 +3534,17 @@ function openSheet(a,focus,isNew){
       var found=null;
       merged.forEach(function(x){if(x.model===p.model)found=x;});
       if(found)found.label+=' · '+p.label;
-      else merged.push({label:p.label,model:p.model});
+      else merged.push({label:p.label,icon:p.icon,model:p.model});
     });
     return '<div class="picks">'+merged.map(function(p){
         return '<button type="button" class="pick'+(p.model===sel?' is-selected':'')
           +'" data-model="'+esc(p.model)+'" aria-label="Select model '+esc(p.model)+'">'
-          +'<span class="pl">'+esc(p.label)+'</span>'
-          +'<span class="pm">'+esc(p.model)+'</span>'
-          +'<span class="pn">'+esc(modelCategory(p.model).label)+' · replied in '
-          +fmtMs(results[p.model].ms)+' · '+esc(modelCaps(p.model).slice(0,2).join(' · '))
-          +'</span></button>';
-      }).join('')+'</div>'
-      +'';
+          +'<span class="pick-ic">'+icon(p.icon)+'</span>'
+          +'<span class="pick-main"><span class="pl">'+esc(p.label)+'</span>'
+          +'<span class="pm">'+esc(p.model)+'</span></span>'
+          +'<span class="pick-ms">'+fmtMs(results[p.model].ms)
+          +'<small>'+esc(modelCategory(p.model).label)+'</small></span></button>';
+      }).join('')+'</div>';
   }
   /* Before any test: the loaded list, grouped by what each model does,
      so 75 models never sit in one flat line. */
@@ -3489,8 +3567,9 @@ function openSheet(a,focus,isNew){
           }).join('')+'</details>';
       }).join('')
       :'<p class="models-empty">No models match. Clear the search or choose All in Filter.</p>';
-    box.innerHTML='<div class="times-summary" role="status"><b>'+loadedModels.length
-      +' models</b> · '+groups.length+' categories · tap the Test icon to split working / failed.</div>'
+    box.innerHTML='<div class="times-summary" role="status"><span class="timer-chip">'
+      +icon('clock')+'<span>0:00</span></span><span class="summary-text"><b>'+loadedModels.length
+      +' models</b> · '+groups.length+' categories · tap the Test icon to split working / failed.</span></div>'
       +'<div class="filter-row">'
       +capFilterHTML(loadedModels,null,capFilter,'data-cap-opt-settings')
       +searchHTML()+'</div>'
@@ -3504,7 +3583,7 @@ function openSheet(a,focus,isNew){
     if(seq!==timesSeq)return;
     var box=timesBox;if(!box||!box.isConnected)return;
     opts=opts||{};
-    lastTimes={results:results,models:models,seq:seq,stopped:stopped,savedAt:opts.savedAt||0};
+    lastTimes={results:results,models:models,seq:seq,stopped:stopped,savedAt:opts.savedAt||0,elapsedMs:opts.elapsedMs||timesElapsedMs||0};
     var rerender=function(){renderTimes(results,models,seq,stopped,opts);};
     var byMs=function(x,y){return results[x].ms-results[y].ms;};
     var ok=models.filter(function(m){return results[m].status==='ok';}).sort(byMs);
@@ -3513,24 +3592,30 @@ function openSheet(a,focus,isNew){
     var waiting=models.filter(function(m){return results[m].status==='waiting';});
     var untested=models.filter(function(m){return results[m].status==='untested';});
     var done=ok.length+fail.length,sel=selectedModel();
-    var savedNote=opts.savedAt
-      ?'Saved test'+(fmtTime(opts.savedAt)?' · '+fmtTime(opts.savedAt):'')
-        +' — these results stay saved until you tap the <b>Test icon</b> again. '
-      :'';
+    var savedNote='';
     var reasonCounts=failReasonGroups(results,fail).map(function(g){
       return {key:g.key,label:g.label,count:g.models.length};
     });
-    var summary=timesRunning
+    var timerHTML='<span class="timer-chip">'+icon('clock')
+      +(timesRunning
+        ?'<span class="live-elapsed" data-live-overall data-started-at="'+timesStartedAt+'">'
+          +fmtClock(Date.now()-timesStartedAt)+'</span>'
+        :'<span>'+fmtClock(opts.elapsedMs||timesElapsedMs||0)+'</span>')
+      +'</span>';
+    var summaryText=timesRunning
       ?(timesStop
-        ?'Stopping — <b>'+running.length+'</b> still finishing (max 1:30 each); answered ones are saved.'
-        :'<span class="clock-inline">'+icon('clock')
-          +'<span class="live-elapsed" data-live-overall data-started-at="'+timesStartedAt+'">'
-          +fmtClock(Date.now()-timesStartedAt)+'</span></span>'
-          +' · <b>'+done+' / '+models.length+'</b> done · each answer saved as it lands.')
+        ?'Stopping — <b>'+running.length+'</b> still finishing (max 1:30 each) · <b>'
+          +ok.length+' working</b> · '+fail.length+' failed'
+        :'<b>'+done+' / '+models.length+'</b> done · <b>'+ok.length+' working</b> · '
+          +fail.length+' failed')
       :stopped
-        ?savedNote+'Stopped — <b>'+done+' / '+models.length+'</b> checked and saved.'
-        :savedNote+'<b>'+ok.length+' working</b> · '+fail.length+' failed'
+        ?'Stopped — <b>'+done+' / '+models.length+'</b> checked · <b>'
+          +ok.length+' working</b> · '+fail.length+' failed'
+        :'<b>'+ok.length+' working</b> · '+fail.length+' failed'
+          +(reasonCounts.filter(function(x){return x.key==='timeout';}).length
+            ?' · '+reasonCounts.filter(function(x){return x.key==='timeout';})[0].count+' timed out':'')
           +(untested.length?' · '+untested.length+' not tested':'')+'.';
+    var summary=timerHTML+'<span class="summary-text">'+summaryText+'</span>';
     var shown=models.filter(function(m){return modelMatchesQuery(m,modelQuery);});
     function rows(list){
       return list.map(function(m){
@@ -3639,7 +3724,7 @@ function openSheet(a,focus,isNew){
       return;
     }
     if(activeModelTest&&activeModelTest.agentId===a.id){
-      setStatus('A test for '+esc(a.name)+' is already running — each answer is being saved as it lands. Give it a moment, then reopen Settings to see the saved results; no need to start it twice.','err');
+      setStatus('A test for '+esc(a.name)+' is already running. Give it a moment, then reopen Settings to see the results.','err');
       return;
     }
     var keyEl=$('fKey'),key=cleanKey(keyEl.value);
@@ -3685,7 +3770,7 @@ function openSheet(a,focus,isNew){
       if(!$('sheet').classList.contains('open'))renderReact();
     }
     models.forEach(function(m){results[m]={status:'waiting',ms:0,error:''};});
-    timesRunning=true;timesStop=false;timesDone=false;
+    timesRunning=true;timesStop=false;timesDone=false;timesElapsedMs=0;
     timesStartedAt=Date.now();
     var runToken={agentId:a.id,startedAt:timesStartedAt};
     activeModelTest=runToken;
@@ -3767,13 +3852,14 @@ function openSheet(a,focus,isNew){
       persistTimes(timesStop);
       renderReact(); /* agent card shows the saved working/failed count */
       setTimesBusy(false);syncTimesBtn();
+      timesElapsedMs=Date.now()-timesStartedAt;
       renderTimes(results,models,seq,timesStop,
-        {savedAt:a.modelTests?a.modelTests.at:0});
+        {savedAt:a.modelTests?a.modelTests.at:0,elapsedMs:timesElapsedMs});
       if(!$('sheet').classList.contains('open')){
         var c=modelTestCounts(a);
         toast(a.name+' model test '+(timesStop?'stopped':'done')+' — '
           +c.ok+' working, '+c.fail+' failed'
-          +(c.timeout?', '+c.timeout+' timed out':'')+' (saved).');
+          +(c.timeout?', '+c.timeout+' timed out':'')+'.');
       }
     });
   }
@@ -3876,7 +3962,7 @@ function openSheet(a,focus,isNew){
   $('checkTimesBtn').onclick=checkTimes;
   $('fModelSel').addEventListener('change',function(){
     if(lastTimes)renderTimes(lastTimes.results,lastTimes.models,lastTimes.seq,
-      lastTimes.stopped,{savedAt:lastTimes.savedAt});
+      lastTimes.stopped,{savedAt:lastTimes.savedAt,elapsedMs:lastTimes.elapsedMs});
     else if(loadedModels.length)renderCatalog();
   });
   var linkBtn=$('testLinkBtn');
@@ -3926,15 +4012,15 @@ function openSheet(a,focus,isNew){
   var savedOnOpen=savedTestsForSheet();
   if(savedOnOpen&&savedOnOpen.models.length){
     var counts=modelTestCounts(a);
-    showDropdown(savedOnOpen.models,'Saved test restored — '+counts.ok+' working, '
-      +counts.fail+' failed'+(counts.timeout?', '+counts.timeout+' timed out':'')+'. '
+    showDropdown(savedOnOpen.models,counts.ok+' working, '
+      +counts.fail+' failed'+(counts.timeout?', '+counts.timeout+' timed out':'')+'.'
       +(activeModelTest&&activeModelTest.agentId===a.id
-        ?'A test is still running in the background — more results are being saved as they land; reopen Settings in a bit to see them.'
-        :'No retest needed; tap the Test icon again only when you want fresh results.'));
+        ?' A test is still running in the background; reopen Settings in a bit to see more results.'
+        :''));
   }
   else if(a.apiKey&&a.baseUrl&&(cleanKey(a.apiKey).length>=8||isLocalBase(a.baseUrl)))loadModels();
   else if(a.model&&preset&&preset.models&&preset.models.length)
-    showDropdown(preset.models,'Saved model — tap the Load icon to refresh the live list from '+esc(preset.name)+'.');
+    showDropdown(preset.models,'Tap the Load icon to refresh the live list from '+esc(preset.name)+'.');
   $('sheetSave').onclick=function(){
     a.name=$('fName').value.trim()||a.name;a.role=$('fRole').value.trim();a.persona=$('fPersona').value;
     a.provider=preset?preset.name:$('fProvider').value.trim();
