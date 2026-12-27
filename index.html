@@ -1554,6 +1554,14 @@ html[data-design="1"] .agent h3{display:flex;align-items:center;gap:8px;min-widt
   html[data-design="1"] .bottom-nav a.is-on .badge{background:#000000;color:#FFFFFF;border-color:#000000}
   html[data-design="1"] main{padding-bottom:18px}
 }
+/* NO_BLUE_SELECTION: no blue tap/focus square anywhere */
+*{-webkit-tap-highlight-color:transparent}
+a,button,[role="button"],input,select,textarea,label{-webkit-tap-highlight-color:transparent}
+.bottom-nav a,.topnav a,button,a{-webkit-user-select:none;user-select:none}
+.bottom-nav a:focus,.bottom-nav a:active,.topnav a:focus,.topnav a:active,button:focus,button:active,a:focus,a:active{outline:none}
+.bottom-nav a:focus-visible,.topnav a:focus-visible,button:focus-visible{outline:2px solid #FFFFFF;outline-offset:2px}
+html[data-design="1"] .bottom-nav a.is-on{background:#FFFFFF!important;color:#000000!important;border-radius:999px}
+::selection{background:#FFFFFF;color:#000000}
 </style>
 </head>
 <body data-view="chat">
