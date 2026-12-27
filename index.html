@@ -1710,12 +1710,21 @@ details[open]>summary .chev{transform:rotate(180deg)}
 .effort-ticks{display:flex;justify-content:space-between;font:500 11px Inter,sans-serif;color:#71717A;padding:0 2px 4px}
 .effort-ticks span.is-on{color:#FFFFFF;font-weight:700}
 
-/* Composer top frosted fade: messages dissolve behind composer */
-html[data-design="1"] .composer-wrap::before{content:'';position:absolute;left:-16px;right:-16px;top:-64px;height:72px;
+/* Composer backdrop: frosted fade above, solid below to viewport bottom.
+   No chat readable behind/below composer or in composer/nav gap. */
+html[data-design="1"] .composer-wrap::before{content:'';position:absolute;left:-16px;right:-16px;top:-64px;
+  height:calc(100% + 64px + 82px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 8px);
   pointer-events:none;z-index:-1;
-  background:linear-gradient(to bottom,rgba(0,0,0,0) 0%,rgba(0,0,0,.55) 55%,rgba(0,0,0,.92) 100%);
+  background:linear-gradient(to bottom,rgba(0,0,0,0) 0,rgba(0,0,0,.55) 36px,rgba(0,0,0,.92) 64px,#000 72px,#000 100%);
   backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
-  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 70%);mask-image:linear-gradient(to bottom,transparent,#000 70%)}
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 45px,#000 100%);
+  mask-image:linear-gradient(to bottom,transparent,#000 45px,#000 100%)}
+@media(max-width:1023px){
+  html[data-design="1"] .composer-wrap::before{left:-50vw;right:-50vw}
+}
+@media(min-width:1024px){
+  html[data-design="1"] .composer-wrap::before{height:calc(100% + 64px + 18px + 8px)}
+}
 /* Drawer open: composer + floating nav hide away, close restores */
 .composer-wrap,.bottom-nav{transition:transform .3s ease,opacity .3s ease}
 body.drawer-open .composer-wrap{transform:translate(-50%,140%);opacity:0;pointer-events:none}
@@ -1725,15 +1734,15 @@ html[data-design="1"] .setup-card{background:transparent;border:0;border-radius:
 html[data-design="1"] .setup-head{padding:6px 0 10px;min-height:0}
 html[data-design="1"] .setup-body{padding:0;border-top:0}
 /* Employee card compact gaps, gear/tick vertical column, height slightly less */
-html[data-design="1"] .agent{padding:13px 15px 12px}
+html[data-design="1"] .agent{padding:11px 15px 10px}
 html[data-design="1"] .agent .role{margin-top:1px;line-height:16px}
-html[data-design="1"] .card-model{margin-top:6px}
-html[data-design="1"] .card-bot{margin-top:5px}
-html[data-design="1"] .card-last{margin-top:4px}
-html[data-design="1"] .agent .actions{margin-top:9px;padding-top:9px}
+html[data-design="1"] .card-model{margin-top:5px}
+html[data-design="1"] .card-bot{margin-top:4px}
+html[data-design="1"] .card-last{margin-top:3px}
+html[data-design="1"] .agent .actions{margin-top:7px;padding-top:7px}
 html[data-design="1"] .agent .gear-btn{width:26px;height:26px;margin-right:-5px}
 html[data-design="1"] .tick-circle{margin-right:0}
-html[data-design="1"] .agent .actions .btn2{min-height:38px;padding:8px 18px;font-size:13px}
+html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;font-size:12.5px}
 
 /* Agent switcher bot icon bold; model picker no dropdown arrow */
 #shelfAgent .ico{width:19px;height:19px;stroke-width:2.6}

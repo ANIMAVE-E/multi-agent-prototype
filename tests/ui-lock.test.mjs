@@ -73,6 +73,8 @@ check('settings all open', !html.includes('<details class="setup-card"') && html
 check('lucide funnel bigger tick', html.includes('Lucide funnel') && html.includes('.working-circle .ico{width:26px'));
 check('dropdown scroll arrows', html.includes('touch-action:pan-y') && html.includes('details[open]>summary .chev'));
 check('effort slider', html.includes('effortSlider') && html.includes('type="range"'));
+check('composer backdrop solid below no leak', html.includes('Composer backdrop: frosted fade above, solid below') && html.includes('height:calc(100% + 64px + 82px') && html.includes('#000 72px,#000 100%') && readFileSync('UI.env','utf8').includes('COMPOSER_BACKDROP=solid below composer'));
+check('card pills slightly smaller shorter card', html.includes('.agent{padding:11px 15px 10px}') && html.includes('.agent .actions .btn2{min-height:34px;padding:6px 14px') && readFileSync('UI.env','utf8').includes('CARD_PILLS=Open Test Chatbot link pills slightly smaller'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
