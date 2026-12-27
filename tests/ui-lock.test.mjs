@@ -18,7 +18,7 @@ check('no other design names', !/Violet Soft|Teal Clean|Amber Technical|Glassy S
 // 2. Default is Design 1 (Stitch direct code, dark AMOLED Minimal Monochrome)
 check('Design 1 present', /Design 1|Minimal Monochrome/i.test(html));
 check('Stitch dark tokens', html.includes('--bg:#000000') && html.includes('#111116') && html.includes('#27272A'));
-check('Employees Stitch card', html.includes('card-state') && html.includes('Chatbot link') && html.includes('Last: Passed'));
+check('Employees Stitch card', html.includes('ready-dot') && html.includes('Chatbot link') && html.includes('Last: Passed'));
 check('no saved-until text', !/kept until you retest|saved kept until/i.test(html));
 
 // 3. Composer exact original: Ask anything + clip + mic + send + orb
@@ -54,6 +54,16 @@ check('no top navbar hamburger', !html.includes('<header class="topbar">') && ht
 check('agent settings separate page no popup', html.includes('settings-page') && html.includes("setView('settings')") && !html.includes('id="scrim"') && !html.includes('aria-modal="true" aria-labelledby="sheetTitle"') && readFileSync('UI.env','utf8').includes('AGENT_SETTINGS=separate full page, no popup'));
 check('save bar no black bar', html.includes('.sheet-actions-fixed{position:static;background:transparent') && readFileSync('UI.env','utf8').includes('SAVE_BAR=no black bar behind Remove Cancel Save'));
 check('settings back to employees', html.includes('Back to ') && html.includes("backTo=(sheetAgent&&sheetAgent.leader)?'chat':'agents'"));
+check('settings slide from right', html.includes('settingsSlideIn') && html.includes("classList.add('slide-in')") && readFileSync('UI.env','utf8').includes('SETTINGS_ANIMATION=full page slide from right'));
+check('auto-configured helper removed', !html.includes('Auto-configured for') && readFileSync('UI.env','utf8').includes('AUTO_CONFIGURED_HELPER=removed'));
+check('filter circle icon only', html.includes('filter-btn filter-circle') && !html.includes("+'<span>Filter'") && readFileSync('UI.env','utf8').includes('FILTER=circle icon only'));
+check('working tick circle beside filter', html.includes('tabs-card tabs-circle') && html.includes("icon('rcheck')") && html.includes('working-circle') && readFileSync('UI.env','utf8').includes('WORKING=tick circle beside filter'));
+check('save row no overflow grid', html.includes('grid-template-columns:minmax(0,.9fr) minmax(0,.85fr) minmax(0,1.45fr)') && readFileSync('UI.env','utf8').includes('SAVE_ROW=all inside screen'));
+check('bottom nav truly floating', html.includes('Bottom nav truly floating') && html.includes('position:fixed;left:14px;right:14px') && readFileSync('UI.env','utf8').includes('BOTTOM_NAV=truly floating'));
+check('bottom nav frosted glass', html.includes('backdrop-filter:blur(22px) saturate(160%)') && readFileSync('UI.env','utf8').includes('BOTTOM_NAV_GLASS=frosted glass'));
+check('employee card ready dot no Ready text', html.includes('ready-dot') && html.includes('agentReady') && !html.includes('card-state') && readFileSync('UI.env','utf8').includes('EMPLOYEE_CARD=no Ready text'));
+check('provider icon only model below tick circles', html.includes('card-model-name') && html.includes('tick-circle') && html.includes('card-bot'));
+check('composer static anchored', html.includes('Composer STATIC') && html.includes('bottom:calc(90px') && readFileSync('UI.env','utf8').includes('COMPOSER_STATIC=fixed anchored'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

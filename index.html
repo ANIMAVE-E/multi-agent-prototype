@@ -1282,9 +1282,6 @@ html[data-design="1"] .agent .gear-btn:hover{color:#F5F5F7;border-color:#3F3F46}
 html[data-design="1"] .card-model{margin:0;padding:0;border:0;display:flex;align-items:center;justify-content:space-between;gap:8px;
   font:500 12px/15px "JetBrains Mono",monospace;letter-spacing:.2px;color:#A1A1AA}
 html[data-design="1"] .card-model>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-html[data-design="1"] .card-state{flex:none;font:500 12px/14px Inter,sans-serif;letter-spacing:.3px;color:#22C55E}
-html[data-design="1"] .card-state.warn{color:#F59E0B}
-html[data-design="1"] .card-state.bad{color:#EF4444}
 html[data-design="1"] .card-last{font:500 12px/15px "JetBrains Mono",monospace;letter-spacing:.2px;color:#A1A1AA;overflow-wrap:anywhere}
 html[data-design="1"] .agent .actions{display:flex;align-items:center;justify-content:space-between;gap:8px;
   margin:0;padding-top:8px;border-top:1px solid #27272A}
@@ -1613,6 +1610,79 @@ html[data-design="1"] .sheet .actions{background:transparent}
   html[data-design="1"] .sheet{border-radius:0;padding:2px 0 28px}
   html[data-design="1"] .sheet .actions{background:transparent}
 }
+
+/* Filter circle + Working tick circle beside Search models; Save row fits phone */
+html[data-design="1"] .filter-row{align-items:center;gap:8px}
+html[data-design="1"] .filter-row .model-search{height:40px;min-height:40px;flex:1 1 auto;min-width:0}
+html[data-design="1"] .filter-btn.filter-circle,html[data-design="1"] .working-circle{
+  width:40px;height:40px;min-height:40px;flex:none;padding:0;border-radius:50%;
+  display:grid;place-items:center;background:#FFFFFF;border:1px solid #FFFFFF;color:#000000;cursor:pointer;list-style:none}
+html[data-design="1"] .filter-btn.filter-circle .ico,html[data-design="1"] .working-circle .ico{width:19px;height:19px}
+html[data-design="1"] .filter-btn.filter-circle.is-on{box-shadow:0 0 0 2px #000000,0 0 0 4px #FBBF24}
+html[data-design="1"] .cap-filter[open ] .filter-btn.filter-circle{border-color:#FFFFFF;color:#000000}
+html[data-design="1"] .filter-row:has(.model-search) .cap-menu{left:auto;right:0}
+html[data-design="1"] .tabs-card.tabs-circle{position:relative;flex:none;background:transparent;border:0;border-radius:50%;margin:0;overflow:visible}
+html[data-design="1"] .tabs-card.tabs-circle>summary{min-height:40px;padding:0;color:#000000}
+html[data-design="1"] .tabs-card.tabs-circle>summary::-webkit-details-marker{display:none}
+html[data-design="1"] .tabs-card.tabs-circle .model-tabs{position:absolute;right:0;top:calc(100% + 6px);z-index:40;
+  width:min(300px,calc(100vw - 48px));display:grid;grid-template-columns:1fr 1fr;gap:6px;
+  background:#111116;border:1px solid #27272A;border-radius:16px;padding:10px;margin:0;box-shadow:0 18px 50px #000c}
+html[data-design="1"] .sheet-actions-fixed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);
+  gap:8px;width:100%;box-sizing:border-box}
+html[data-design="1"] .sheet-actions-fixed:has(#sheetRemove){grid-template-columns:minmax(0,.9fr) minmax(0,.85fr) minmax(0,1.45fr)}
+html[data-design="1"] .sheet-actions-fixed .btn{min-width:0;width:100%;box-sizing:border-box;
+  padding:0 6px;gap:5px;justify-content:center;font-size:13px;white-space:nowrap;overflow:hidden}
+html[data-design="1"] .sheet-actions-fixed .btn .ico{width:15px;height:15px;flex:none}
+@media(max-width:360px){
+  html[data-design="1"] .sheet-actions-fixed{gap:6px}
+  html[data-design="1"] .sheet-actions-fixed .btn{font-size:12px;padding:0 4px;gap:4px}
+  html[data-design="1"] .sheet-actions-fixed .btn .ico{width:13px;height:13px}
+}
+/* Settings full page slides in from the right */
+@keyframes settingsSlideIn{from{transform:translateX(28px);opacity:0}to{transform:translateX(0);opacity:1}}
+html[data-design="1"] .sheet.slide-in{animation:settingsSlideIn .28s ease-out}
+@media(prefers-reduced-motion:reduce){html[data-design="1"] .sheet.slide-in{animation:none}}
+
+/* Bottom nav truly floating: fixed pill, transparent surroundings, no black bar */
+@media(max-width:1023px){
+  html[data-design="1"] .bottom-nav{position:fixed;left:14px;right:14px;
+    bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    margin:0;z-index:999;background:rgba(17,17,22,.72);backdrop-filter:blur(22px) saturate(160%);
+    -webkit-backdrop-filter:blur(22px) saturate(160%);border:1px solid #3A3A44;border-radius:999px;
+    box-shadow:0 18px 44px rgba(0,0,0,.75),0 4px 14px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.07)}
+  html[data-design="1"] main{padding-bottom:calc(104px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+}
+
+/* Employees card: glowing ready dot, provider icon only, tick circles */
+html[data-design="1"] .agent h3>span.agent-name:first-child{line-height:20px;display:block}
+html[data-design="1"] .ready-dot{width:13px;height:13px;border-radius:50%;flex:none;margin-left:3px;
+  border:1px solid rgba(255,255,255,.35)}
+html[data-design="1"] .ready-dot.is-ready{background:radial-gradient(circle at 34% 28%,#DCFCE7 0,#4ADE80 38%,#22C55E 62%,#15803D 100%);
+  box-shadow:0 0 12px rgba(34,197,94,.95),0 2px 6px rgba(0,0,0,.6),inset 0 -2px 4px rgba(0,0,0,.35),inset 0 2px 3px rgba(255,255,255,.55)}
+html[data-design="1"] .ready-dot.is-not{background:radial-gradient(circle at 34% 28%,#FEE2E2 0,#F87171 38%,#EF4444 62%,#B91C1C 100%);
+  box-shadow:0 0 12px rgba(239,68,68,.9),0 2px 6px rgba(0,0,0,.6),inset 0 -2px 4px rgba(0,0,0,.35),inset 0 2px 3px rgba(255,255,255,.5)}
+html[data-design="1"] .card-model{display:block;margin-top:10px}
+html[data-design="1"] .card-prov{display:flex;align-items:center;justify-content:space-between;min-height:22px}
+html[data-design="1"] .card-prov .prov-ico{width:20px;height:20px}
+html[data-design="1"] .card-model-name{display:block;margin-top:5px;font:500 13px/18px "JetBrains Mono",monospace;
+  color:#E4E4E7;overflow-wrap:anywhere}
+html[data-design="1"] .tick-circle{width:20px;height:20px;border-radius:50%;flex:none;display:grid;place-items:center;
+  border:1px solid #22C55E;color:#22C55E;background:transparent}
+html[data-design="1"] .tick-circle .ico{width:11px;height:11px;stroke-width:2.6}
+html[data-design="1"] .card-bot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;
+  font:500 12px/16px Inter,sans-serif;color:#A1A1AA}
+html[data-design="1"] .card-bot>span:first-child{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-design="1"] .card-bot .ico{width:14px;height:14px;flex:none}
+html[data-design="1"] .card-last{margin-top:6px}
+/* Composer STATIC: fixed anchored bottom above floating nav, design exact, no glow */
+html[data-design="1"] .composer-wrap{position:fixed;left:50%;transform:translateX(-50%);
+  width:min(448px,calc(100vw - 32px));bottom:calc(90px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  z-index:60;margin:0}
+@media(min-width:1024px){
+  html[data-design="1"] .composer-wrap{left:calc(50% + 142px);bottom:18px}
+}
+body[data-view="chat"] #mainAgent{padding-bottom:210px}
+main.view-in #mainAgent{animation:none} /* panel transform would move fixed composer */
 </style>
 </head>
 <body data-view="chat">
@@ -2057,6 +2127,9 @@ function cardStatus(a){
   if(t)return {cls:'bad',v:'Not working'+(t.at?' · '+fmtTime(t.at):'')};
   return {cls:'warn',v:'Configured · not tested yet'};
 }
+function modelPass(a){return !!((a.lastTest&&a.lastTest.ok)||(a.modelTests&&a.modelTests.results&&a.model&&a.modelTests.results[a.model]&&a.modelTests.results[a.model].status==='ok'));}
+function botVerified(a){return !!(a.botTest&&a.botTest.ok);}
+function agentReady(a){return modelPass(a)&&(a.leader||botVerified(a));}
 var testState={running:false,steps:[],done:false};
 function setStep(id,label,status,detail){
   var found=null;
@@ -2426,15 +2499,19 @@ function bottomHTML(){
   var cardOf=function(a){
     var hasLink=!a.leader&&String(a.chatLink||'').trim();
     var cs=cardStatus(a);
-    var st=!isConnected(a)?'Not set up':(a.lastTest&&a.lastTest.ok?'Ready':(a.lastTest?'Failed':'Idle'));
     var last=a.lastTest?(a.lastTest.ok?'Last: Passed · '+fmtMs(a.lastTest.ms).replace(' ',''):'Last: Failed'+(a.lastTest.status?' · '+a.lastTest.status:'')):'Last: not tested yet';
+    var ready=agentReady(a);
     return '<article class="agent'+(a.leader?' is-leader':'')+'"><div class="row">'
-      +'<div class="agent-id"><h3>'+providerIcon(a)+'<span class="agent-name">'+esc(a.name)+'</span></h3>'
+      +'<div class="agent-id"><h3><span class="agent-name">'+esc(a.name)+'</span>'
+      +'<span class="ready-dot '+(ready?'is-ready':'is-not')+'" role="img" aria-label="'+(ready?'Ready':'Not ready')+'" title="'+(ready?'Ready':'Not ready')+'"></span></h3>'
       +'<div class="role">'+esc(a.leader?'Leader — Main Agent':(a.role||'Employee'))+'</div></div>'
       +'<button type="button" class="gear-btn" data-act="agent-settings" data-id="'+a.id+'" title="'+esc(a.name)+' settings" aria-label="'+esc(a.name)+' settings">'+icon('gear')+'</button></div>'
-      +'<div class="card-model"><span>'+esc(isConnected(a)?(a.provider||'API')+' · '+a.model:'API not set up')+'</span>'
-      +'<span class="card-state '+cs.cls+'">'+st+'</span></div>'
-      +'<div class="card-last">'+esc(last)+(!a.leader&&hasLink?' · Chatbot '+(a.botTest&&a.botTest.ok?'verified':'linked'):'')+'</div>'
+      +'<div class="card-model"><span class="card-prov">'+providerIcon(a)
+      +(modelPass(a)?'<span class="tick-circle" role="img" aria-label="Model passed" title="Model passed">'+icon('tick')+'</span>':'')+'</span>'
+      +'<span class="card-model-name">'+esc(a.model||'No model selected')+'</span></div>'
+      +(!a.leader?'<div class="card-bot"><span>'+icon('link')+esc(hasLink?linkHost(a):'No chatbot link')+'</span>'
+        +(botVerified(a)?'<span class="tick-circle" role="img" aria-label="Chatbot verified" title="Chatbot verified">'+icon('tick')+'</span>':'')+'</div>':'')
+      +'<div class="card-last">'+esc(last)+'</div>'
       +'<div class="actions'+(a.leader?' one':'')+'">'
       +(validChatLink(a)?'<a class="btn2 act-open" href="'+esc(normalizeChatLink(a.chatLink))+'" target="_blank" rel="noopener noreferrer">Open</a>':'<span class="act-spacer"></span>')
       +'<span class="act-right"><button type="button" class="btn2 primary" data-act="agent-test" data-id="'+a.id+'">Test</button>'
@@ -2541,17 +2618,23 @@ function renderReact(){
   function AgentCard(props){
     var a=props.agent,cs=cardStatus(a);
     var hasLink=!a.leader&&String(a.chatLink||'').trim();
-    var st=!isConnected(a)?'Not set up':(a.lastTest&&a.lastTest.ok?'Ready':(a.lastTest?'Failed':'Idle'));
     var last=a.lastTest?(a.lastTest.ok?'Last: Passed · '+fmtMs(a.lastTest.ms).replace(' ',''):'Last: Failed'+(a.lastTest.status?' · '+a.lastTest.status:'')):'Last: not tested yet';
+    var ready=agentReady(a);
     return h('article',{className:'agent'+(a.leader?' is-leader':'')},
       h('div',{className:'row'},
-        h('div',{className:'agent-id'},h('h3',null,h('span',{dangerouslySetInnerHTML:{__html:providerIcon(a)}}),h('span',{className:'agent-name'},a.name)),
+        h('div',{className:'agent-id'},h('h3',null,h('span',{className:'agent-name'},a.name),
+          h('span',{className:'ready-dot '+(ready?'is-ready':'is-not'),role:'img','aria-label':ready?'Ready':'Not ready',title:ready?'Ready':'Not ready'})),
           h('div',{className:'role'},a.leader?'Leader — Main Agent':(a.role||'Employee'))),
         h(GearBtn,{act:'agent-settings',id:a.id,name:a.name})),
       h('div',{className:'card-model'},
-        h('span',null,isConnected(a)?(a.provider||'API')+' · '+a.model:'API not set up'),
-        h('span',{className:'card-state '+cs.cls},st)),
-      h('div',{className:'card-last'},last+(!a.leader&&hasLink?' · Chatbot '+(a.botTest&&a.botTest.ok?'verified':'linked'):'')),
+        h('span',{className:'card-prov'},
+          h('span',{dangerouslySetInnerHTML:{__html:providerIcon(a)}}),
+          modelPass(a)?h('span',{className:'tick-circle',role:'img','aria-label':'Model passed',title:'Model passed',dangerouslySetInnerHTML:{__html:icon('tick')}}):null),
+        h('span',{className:'card-model-name'},a.model||'No model selected')),
+      !a.leader?h('div',{className:'card-bot'},
+        h('span',null,h('span',{className:'btn-ico',dangerouslySetInnerHTML:{__html:icon('link')}}),hasLink?linkHost(a):'No chatbot link'),
+        botVerified(a)?h('span',{className:'tick-circle',role:'img','aria-label':'Chatbot verified',title:'Chatbot verified',dangerouslySetInnerHTML:{__html:icon('tick')}}):null):null,
+      h('div',{className:'card-last'},last),
       h('div',{className:'actions'+(a.leader?' one':'')},
         validChatLink(a)?h('a',{className:'btn2 act-open',href:normalizeChatLink(a.chatLink),
           target:'_blank',rel:'noopener noreferrer'},'Open'):h('span',{className:'act-spacer'}),
@@ -2627,8 +2710,9 @@ document.addEventListener('click',function(e){
         d.classList.toggle('cap-hidden',!show);
         d.open=!!key&&show; /* tap opens only that short group */
       });
-      var sum=scope.querySelector('.cap-filter>summary span');
-      if(sum)sum.textContent='Filter'+(key?' · '+capFilterLabel(key):'');
+      var sum=scope.querySelector('.cap-filter>summary');
+      if(sum){sum.classList.toggle('is-on',!!key);
+        sum.setAttribute('aria-label','Filter models by capability'+(key?': '+capFilterLabel(key):''));}
       Array.prototype.forEach.call(scope.querySelectorAll('[data-cap-opt]'),function(b){
         var on=b.dataset.capOpt===key;
         b.classList.toggle('is-on',on);b.setAttribute('aria-pressed',String(on));
@@ -3460,11 +3544,9 @@ function capFilterHTML(models,results,current,attr,extra){
       +' aria-pressed="'+(current===key)+'">'+icon(ic)
       +'<span>'+esc(label)+'</span><span class="cnt">'+cnt+'</span></button>';
   }
-  return '<details class="cap-filter"><summary class="filter-btn" '
-    +'aria-label="Filter models by capability">'
-    +icon('filter')+'<span>Filter'
-    +(current?' · '+esc(capFilterLabel(current)):'')+'</span>'
-    +'<span class="chev">'+icon('down')+'</span></summary>'
+  return '<details class="cap-filter"><summary class="filter-btn filter-circle'+(current?' is-on':'')+'" '
+    +'aria-label="Filter models by capability'+(current?': '+esc(capFilterLabel(current)):'')+'" title="Filter">'
+    +icon('filter')+'</summary>'
     +'<div class="cap-menu" role="group" aria-label="Capability filter">'
     +opt('','All capabilities','layers')
     +CAP_FILTERS.filter(function(f){return present[f.key];}).map(function(f){
@@ -3655,6 +3737,7 @@ function openSheet(a,focus,isNew){
         +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div>')
     +'</div></details>';
   setView('settings');mainEl.scrollTop=0;
+  var sheetEl=$('sheet');sheetEl.classList.remove('slide-in');void sheetEl.offsetWidth;sheetEl.classList.add('slide-in');sheetEl.addEventListener('animationend',function(){sheetEl.classList.remove('slide-in');},{once:true});
   $('sheetClose').onclick=closeSheet;$('sheetCancel').onclick=closeSheet;
 
   /* --- auto-config: provider name -> endpoint; API key -> live model dropdown --- */
@@ -3962,8 +4045,8 @@ function openSheet(a,focus,isNew){
       +icon('clock')+'<span>0:00</span></span><span class="summary-text"><b>'+loadedModels.length
       +' models</b> · '+groups.length+' categories · tap the Test icon to split working / failed.</span></div>'
       +'<div class="filter-row">'
-      +capFilterHTML(loadedModels,null,capFilter,'data-cap-opt-settings')
-      +searchHTML()+'</div>'
+      +searchHTML()
+      +capFilterHTML(loadedModels,null,capFilter,'data-cap-opt-settings')+'</div>'
       +'<div class="times-list">'+body+'</div>';
     box.hidden=false;nestFastLightResearch(box);
     bindCapFilter(box,renderCatalog);
@@ -4067,17 +4150,18 @@ function openSheet(a,focus,isNew){
     var body=catDetails(activeShown,timesTab);
     box.innerHTML='<div class="times-summary" role="status">'+summary+'</div>'
       +bestPicksHTML(results,models,sel)
-      +'<details class="tabs-card"'+(tabsOpen?' open':'')+'><summary>'+icon(active.icon)
-      +'<span>'+active.label+' · '+active.list.length+'</span><span class="chev">'+icon('down')+'</span></summary>'
+      +'<div class="filter-row">'
+      +searchHTML()
+      +capFilterHTML(models,results,capFilter,'data-cap-opt-settings')
+      +'<details class="tabs-card tabs-circle"'+(tabsOpen?' open':'')+'><summary class="working-circle" '
+      +'aria-label="Model result groups: '+active.label+' '+active.list.length+'" title="'+active.label+' · '+active.list.length+'">'
+      +icon('rcheck')+'</summary>'
       +'<div class="model-tabs" role="tablist" aria-label="Model result groups">'
       +tabs.map(function(t){
         return '<button type="button" role="tab" data-times-tab="'+t.key+'"'
           +' aria-selected="'+(t.key===timesTab)+'" class="'+(t.key===timesTab?'is-on':'')
           +'">'+icon(t.icon)+'<span>'+t.label+'</span><b>'+t.list.length+'</b></button>';
-      }).join('')+'</div></details>'
-      +'<div class="filter-row">'
-      +capFilterHTML(models,results,capFilter,'data-cap-opt-settings')
-      +searchHTML()+'</div>'
+      }).join('')+'</div></details></div>'
       +'<div class="times-list">'+body+'</div>';
     box.hidden=false;nestFastLightResearch(box);
     var tabsCard=box.querySelector('.tabs-card');
@@ -4268,8 +4352,7 @@ function openSheet(a,focus,isNew){
         ||(preset.name==='Meta'&&/api\.llama\.com/.test(baseEl.value)))
         {baseEl.value=preset.base;autoBase=preset.base;}
       $('fKey').placeholder=preset.keyHint;
-      note.innerHTML='Auto-configured for <b>'+esc(preset.name)+'</b> — endpoint <code>'+esc($('fBase').value.trim()||preset.base)+'</code>. Now paste the API key and its models load below.';
-      note.classList.add('show');
+      note.innerHTML='';note.classList.remove('show'); /* auto-configured helper removed (user) */
     }else{
       $('fKey').placeholder='Paste this agent’s API key';
       if($('fProvider').value.trim()){
