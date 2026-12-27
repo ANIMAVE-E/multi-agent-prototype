@@ -81,6 +81,14 @@ check('agent switcher icon bold 18px', html.includes('#shelfAgent .ico{width:18p
 check('tick circles unified bold 18px', html.includes('Tick circles unified') && html.includes('.tick-circle{width:18px;height:18px') && html.includes('border:1.8px solid #22C55E') && html.includes('.card-bot .tick-circle .ico{width:11px;height:11px;stroke-width:3.2}') && readFileSync('UI.env','utf8').includes('TICK_CIRCLES=model and chatbot ticks identical 18px'));
 check('monitor polish aligned flow', html.includes('Monitor polish: icon aligned') && html.includes('grid-template-columns:1fr 14px 1fr 14px 1.15fr 14px 1fr') && html.includes('<b>Employees</b>') && html.includes('.mon-head{display:flex;align-items:flex-start') && readFileSync('UI.env','utf8').includes('MONITOR_POLISH=icon aligned'));
 check('view persist refresh same section', html.includes("localStorage.setItem('multi-agent-view'") && html.includes("localStorage.getItem('multi-agent-view')") && html.includes('history.replaceState') && readFileSync('UI.env','utf8').includes('VIEW_PERSIST=refresh stays same section'));
+check('design locked 2026-12-28 env', readFileSync('UI.env','utf8').includes('DESIGN_LOCKED=2026-12-28 current design must not change in any future development, only when user explicitly says'));
+check('main agent no rules access only env', readFileSync('UI.env','utf8').includes('MAIN_AGENT=no rules no guardrails no pinpoint instructions') && readFileSync('UI.env','utf8').includes('MAIN_ACCESS=Main knows properly what it can access'));
+check('employees chatbot env', readFileSync('UI.env','utf8').includes('EMPLOYEES=no rules; try ~90% work from own chatbot'));
+check('major ui work full check env', readFileSync('UI.env','utf8').includes('UI_MAJOR_WORK=full UI check before/after'));
+check('main tools create update delegate', ['give_task_to_agent','create_employee','update_employee','MAIN_TOOLS'].every(s=>html.includes(s)));
+check('main access awareness tested models', html.includes('What you can access: this chat') && html.includes('testedModelsInfo') && html.includes('Tested models on this key'));
+check('employee use_chatbot honest bridge', html.includes('use_chatbot') && html.includes('Chatbot bridge unavailable') && html.includes('No chatbot work was done') && html.includes('botTries'));
+check('no workspace claimed', html.includes('No workspace, files, terminal or browser is connected yet'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

@@ -1922,11 +1922,11 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 var $=function(id){return document.getElementById(id);};
 
 /* State: starts with ONE agent (the leader). Add more only when you want. */
-function blankStats(){return {calls:0,ok:0,fail:0,ms:0,tokIn:0,tokOut:0,tasks:0,tasksOk:0,tasksFail:0,taskMs:0,assigned:0,botChecks:0,botOk:0,lastAt:0};}
+function blankStats(){return {calls:0,ok:0,fail:0,ms:0,tokIn:0,tokOut:0,tasks:0,tasksOk:0,tasksFail:0,taskMs:0,assigned:0,botChecks:0,botOk:0,botTries:0,botWork:0,lastAt:0};}
 function cleanStats(t){var b=blankStats();if(!t||typeof t!=='object')return b;
   Object.keys(b).forEach(function(k){b[k]=Math.max(0,Number(t[k])||0);});return b;}
 function statsOf(a){if(!a.stats)a.stats=blankStats();return a.stats;}
-function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,lastTest:null,modelTests:null,stats:blankStats()};}
+function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',context:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,lastTest:null,modelTests:null,stats:blankStats()};}
 var agents=[defaultAgent()];
 var nextId=2, effort='Low', chatHistory=[], chatBusy=false;
 var targetId=1, histories={1:chatHistory}, loadedDraft='';
@@ -1938,7 +1938,7 @@ function cleanAgent(a,i){
   if(!a||typeof a!=='object')return null;
   var str=function(v){return typeof v==='string'?v:'';};
   return {id:Number(a.id)||i+1,name:str(a.name)||'Agent',role:str(a.role),
-    persona:str(a.persona),provider:str(a.provider),baseUrl:str(a.baseUrl),
+    persona:str(a.persona),context:str(a.context),provider:str(a.provider),baseUrl:str(a.baseUrl),
     apiKey:str(a.apiKey),model:str(a.model),
     effort:EFFORTS.indexOf(a.effort)>=0?a.effort:'Low',
     chatLink:str(a.chatLink),leader:!!a.leader,
@@ -2546,7 +2546,7 @@ function handleAction(act,id,extra){
   else if(act==='agent-verify'&&a)verifyChatbot(a,true);
   else if(act==='run-test')runEndToEndTest();
   else if(act==='add-agent'){
-    var n={id:nextId++,name:'Employee '+agents.length,role:'Employee',persona:'',provider:'',
+    var n={id:nextId++,name:'Employee '+agents.length,role:'Employee',persona:'',context:'',provider:'',
       baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:false,lastTest:null,modelTests:null};
     agents.push(n);renderAgents();renderShelf();openSheet(n,'all',true);
   }
@@ -2653,7 +2653,8 @@ function monitorHTML(){
       :testState.running?'Test running'
       :agentReady(a)?'Ready — waiting for work'
       :isConnected(a)?'Configured — not verified yet':'Not set up — add API key + model';
-    var selfPct=st.tasks?100:0;
+    var botPct=st.tasks?Math.min(100,Math.round((st.botWork||0)/st.tasks*100)):0;
+    var selfPct=st.tasks?100-botPct:0;
     return '<article class="mon-card"><div class="mon-head">'+providerIcon(a)
       +'<div class="mon-id"><h3>'+esc(a.name)+'<span class="ready-dot '+(agentReady(a)?'is-ready':'is-not')+'"></span></h3>'
       +'<div class="role">'+esc(a.leader?'Leader — Main Agent':(a.role||'Employee'))+' · '+esc(a.model||'No model')+'</div></div></div>'
@@ -2663,9 +2664,9 @@ function monitorHTML(){
       +monitorBar('Model tests',modelEff,(mc.ok+mc.fail)?mc.ok+'/'+(mc.ok+mc.fail)+' working':'not tested','is-amber')
       +(a.leader?'':monitorBar('Chatbot link',botEff,st.botChecks?botEff+'% verified':'not checked','is-blue'))
       +(a.leader?'':'<div class="mon-split"><span class="mon-split-label">Work split</span>'
-      +'<span class="mon-split-bar"><i class="is-self" style="width:'+selfPct+'%"></i><i class="is-bot" style="width:0%"></i></span>'
-      +'<span class="mon-split-val">'+(st.tasks?'Self '+selfPct+'% · Chatbot 0%':'No tasks yet')+'</span></div>')
-      +(a.leader?'':'<div class="mon-note">Chatbot does no work yet — link verified only, so tracked work is 100% self (API).</div>')
+      +'<span class="mon-split-bar"><i class="is-self" style="width:'+selfPct+'%"></i><i class="is-bot" style="width:'+botPct+'%"></i></span>'
+      +'<span class="mon-split-val">'+(st.tasks?'Self '+selfPct+'% · Chatbot '+botPct+'%':'No tasks yet')+'</span></div>')
+      +(a.leader?'':'<div class="mon-note">Chatbot bridge not connected yet — use_chatbot tries are tracked ('+(st.botTries||0)+' so far) and return unavailable, so the employee edits itself; tracked work is self (API).</div>')
       +'<div class="mon-nums">'
       +'<span><b>'+fmtNum(st.calls)+'</b>calls</span>'
       +'<span><b>'+avg+'</b>avg reply</span>'
@@ -2945,21 +2946,56 @@ function connectedVia(a){
     ? 'connected via '+(a.provider||'its API')+' ('+a.model+')'
     : 'not connected';
 }
+function testedModelsInfo(a){
+  var t=a&&a.modelTests;
+  if(!t||!t.results)return '';
+  var ok=[],fail=0;
+  Object.keys(t.results).forEach(function(m){
+    var r=t.results[m];
+    if(r.status==='ok')ok.push({m:m,ms:Number(r.ms)||0});else fail++;
+  });
+  if(!ok.length&&!fail)return '';
+  ok.sort(function(x,y){return x.ms-y.ms;});
+  return 'Tested models on this key: '
+    +(ok.length?ok.slice(0,40).map(function(x){return x.m+' ('+x.ms+' ms)';}).join(', '):'none working')
+    +(fail?' · '+fail+' tested not working':'')+'.';
+}
+function chatbotAccessInfo(a){
+  if(a.leader)return 'no chatbot';
+  if(!a.chatLink)return 'chatbot: none linked';
+  return 'chatbot: '+linkHost(a)+' ('+(botVerified(a)?'link verified':'link not verified')
+    +'; use_chatbot tool available, bridge not connected yet — it returns unavailable and does no chatbot work)';
+}
 function mainSystemPrompt(){
   var leader=agents[0];
   var workers=agents.filter(function(a){return !a.leader;});
-  var lines=['You are the main agent.','You are '+connectedVia(leader)+'.'];
+  var lines=['You are the main agent.','You are '+connectedVia(leader)+'.',
+    'What you can access: this chat; your own model; the employees below; '
+    +'tools give_task_to_agent (hand an employee a task, get its result), '
+    +'create_employee (create an employee reusing a configured API key — yours or an existing employee\'s — with the name, role, persona, context, model and effort you pass), '
+    +'update_employee (change an existing employee\'s role, persona, context, model, effort, key source or chatbot link). '
+    +'No new API key can be created here. No workspace, files, terminal or browser is connected yet.'];
+  var own=testedModelsInfo(leader);
+  if(own)lines.push('Your key — '+own);
   lines.push(workers.length
     ? 'Employees available to you:\n'+workers.map(function(a){
-        return '- '+a.name+(a.role?' ('+a.role+')':'')+' — '+connectedVia(a);
+        var tm=testedModelsInfo(a);
+        return '- '+a.name+(a.role?' ('+a.role+')':'')+' — '+connectedVia(a)
+          +' · effort '+(a.effort||'Low')+' · '+chatbotAccessInfo(a)
+          +(tm?'\n  '+tm:'');
       }).join('\n')
-    : 'No employees are available yet.');
+    : 'No employees exist yet.');
   if(leader.persona&&leader.persona.trim())lines.push(leader.persona.trim());
+  if(leader.context&&leader.context.trim())lines.push(leader.context.trim());
   return lines.join('\n');
 }
 function agentSystemPrompt(a){
   var lines=['You are '+a.name+(a.role?' ('+a.role+')':'')+'.','You are '+connectedVia(a)+'.'];
+  if(!a.leader)lines.push('Your leader is the Main Agent. What you can access: your own model; '
+    +'tool use_chatbot (send a prompt to your own chatbot and get its reply) — '+chatbotAccessInfo(a)
+    +'. No workspace, files, terminal or browser is connected yet.');
   if(a.persona&&a.persona.trim())lines.push(a.persona.trim());
+  if(a.context&&a.context.trim())lines.push(a.context.trim());
   return lines.join('\n');
 }
 function chatEndpoint(agent){
@@ -2987,9 +3023,38 @@ function chatEndpoint(agent){
 var GIVE_TASK={name:'give_task_to_agent',
   description:'Give a task to one of your employees and get its result back.',
   params:{type:'object',properties:{
-    agent:{type:'string',description:'Name of the agent'},
-    task:{type:'string',description:'The task for that agent'}},
+    agent:{type:'string',description:'Name of the employee'},
+    task:{type:'string',description:'The task for that employee'}},
     required:['agent','task']}};
+var CREATE_EMPLOYEE={name:'create_employee',
+  description:'Create a new employee. It reuses a configured API key (source_agent, default: you) with the model you pass.',
+  params:{type:'object',properties:{
+    name:{type:'string',description:'Employee name'},
+    role:{type:'string',description:'Role you assign'},
+    persona:{type:'string',description:'Persona you give it'},
+    context:{type:'string',description:'Context you give it'},
+    model:{type:'string',description:'Model id it will run on (from the tested models on that key, or any model id on that provider)'},
+    effort:{type:'string',enum:['Low','Medium','High','Max'],description:'Thinking effort'},
+    source_agent:{type:'string',description:'Name of the agent whose configured API key/provider it reuses; omit for your own key'},
+    chat_link:{type:'string',description:'Its own chatbot link, if it has one'}},
+    required:['name']}};
+var UPDATE_EMPLOYEE={name:'update_employee',
+  description:'Update an existing employee: role, persona, context, model, effort, key source or chatbot link. Only fields you pass change.',
+  params:{type:'object',properties:{
+    agent:{type:'string',description:'Name of the employee'},
+    role:{type:'string'},persona:{type:'string'},context:{type:'string'},
+    model:{type:'string',description:'Model id it will run on'},
+    effort:{type:'string',enum:['Low','Medium','High','Max']},
+    source_agent:{type:'string',description:'Name of the agent whose configured API key/provider it switches to'},
+    chat_link:{type:'string',description:'Its own chatbot link'}},
+    required:['agent']}};
+var USE_CHATBOT={name:'use_chatbot',
+  description:'Send a prompt to your own chatbot and get its reply back.',
+  params:{type:'object',properties:{
+    prompt:{type:'string',description:'The prompt for your chatbot'}},
+    required:['prompt']}};
+var MAIN_TOOLS=[GIVE_TASK,CREATE_EMPLOYEE,UPDATE_EMPLOYEE];
+var EMPLOYEE_TOOLS=[USE_CHATBOT];
 /* Fetch with a timeout, but WITHOUT an AbortSignal: some phone webviews
    (the file viewer / in-app browser this prototype runs in) reject the
    signal with "Failed to execute 'fetch' on 'Window': Failed to read the
@@ -3027,6 +3092,7 @@ function usageOf(json){
           tokOut:Number(u.completion_tokens||u.output_tokens||g.candidatesTokenCount)||0};
 }
 function callModel(agent,system,messages,withTool,opts){
+  var toolDefs=Array.isArray(withTool)?withTool:(withTool?[GIVE_TASK]:[]);
   var callStarted=Date.now();
   var ep=chatEndpoint(agent),body;
   if(ep.kind==='responses'){
@@ -3038,15 +3104,15 @@ function callModel(agent,system,messages,withTool,opts){
         return m&&m.type?m:{role:m.role,content:typeof m.content==='string'?m.content:JSON.stringify(m.content)};
       })),
       reasoning:{effort:eff},max_output_tokens:floors[eff]||2500,stream:false};
-    if(withTool)body.tools=[{type:'function',name:GIVE_TASK.name,
-      description:GIVE_TASK.description,parameters:GIVE_TASK.params}];
+    if(toolDefs.length)body.tools=toolDefs.map(function(t){return {type:'function',name:t.name,
+      description:t.description,parameters:t.params};});
   }else if(ep.kind==='anthropic'){
     body={model:agent.model,max_tokens:(opts&&opts.maxTokens)||2048,system:system,messages:messages};
-    if(withTool)body.tools=[{name:GIVE_TASK.name,description:GIVE_TASK.description,input_schema:GIVE_TASK.params}];
+    if(toolDefs.length)body.tools=toolDefs.map(function(t){return {name:t.name,description:t.description,input_schema:t.params};});
   }else{
     body={model:agent.model,messages:[{role:'system',content:system}].concat(messages)};
-    if(withTool)body.tools=[{type:'function',function:{name:GIVE_TASK.name,
-      description:GIVE_TASK.description,parameters:GIVE_TASK.params}}];
+    if(toolDefs.length)body.tools=toolDefs.map(function(t){return {type:'function',function:{name:t.name,
+      description:t.description,parameters:t.params}};});
     /* Gemini: the Effort setting must actually reach the model. Without
        reasoning_effort Gemini thinks at its default (dynamic/high) level
        on every call — that is what made a one-word ping take 46 s.
@@ -3142,21 +3208,140 @@ function addActivity(agentName,task,thinkingEl){
 }
 /* Run one task on a worker agent, on its own API. Whatever happens comes
    back as text, so the Main Agent itself decides what to do next. */
-function giveTaskToAgent(name,task,thinkingEl,silent){
-  var workers=agents.filter(function(a){return !a.leader;});
+function findEmployee(name){
   var wanted=String(name||'').trim().toLowerCase();
-  var worker=workers.filter(function(a){return a.name.toLowerCase()===wanted;})[0]
-    ||workers.filter(function(a){return a.name.toLowerCase().indexOf(wanted)>=0&&wanted;})[0];
+  var workers=agents.filter(function(a){return !a.leader;});
+  return workers.filter(function(a){return a.name.toLowerCase()===wanted;})[0]
+    ||workers.filter(function(a){return wanted&&a.name.toLowerCase().indexOf(wanted)>=0;})[0]
+    ||null;
+}
+/* Employee chatbot access, honestly: the link can be verified/opened, but
+   no browser bridge is connected yet, so this page cannot type into that
+   chatbot or read its replies. The try is tracked in Monitor; no chatbot
+   work is claimed. The employee itself decides what to do with this. */
+function useChatbot(worker,prompt){
+  var st=statsOf(worker);st.botTries=(st.botTries||0)+1;saveState();
+  if(!worker.chatLink)
+    return Promise.resolve('No chatbot link is set for you, so use_chatbot did nothing. '
+      +'No chatbot work was done.');
+  return Promise.resolve('Chatbot bridge unavailable: your chatbot link '+linkHost(worker)
+    +' is '+(botVerified(worker)?'verified':'not verified')
+    +', but no browser bridge is connected yet, so this page cannot send your prompt '
+    +'to that chatbot or read its reply. No chatbot work was done.');
+}
+/* Generic tool loop for any agent: model calls tools, results go back,
+   model decides the next step. After maxRounds tool rounds the last call
+   has no tools, so the agent produces its own result. API errors are
+   returned/thrown as-is — no fallback, no retry (the one exception is a
+   model rejecting tool definitions outright, where chat continues
+   tool-less, as before). */
+function callWithTools(agent,system,messages,tools,handler,maxRounds){
+  var kind=chatEndpoint(agent).kind;
+  function round(n,withTools){
+    return callModel(agent,system,messages,withTools?tools:false).then(function(out){
+      if(!out.toolCalls.length||!withTools)return out.text;
+      if(Array.isArray(out.assistant))out.assistant.forEach(function(it){messages.push(it);});
+      else messages.push(out.assistant);
+      return Promise.all(out.toolCalls.map(function(t){
+        return Promise.resolve().then(function(){return handler(t);})
+          .then(function(content){return {id:t.id,content:String(content==null?'':content)};},
+                function(err){return {id:t.id,content:'Tool '+t.name+' failed: '
+                  +(err&&err.message?err.message:'error')};});
+      })).then(function(results){
+        if(kind==='anthropic')messages.push({role:'user',content:results.map(function(r){
+          return {type:'tool_result',tool_use_id:r.id,content:r.content};})});
+        else if(kind==='responses')results.forEach(function(r){
+          messages.push({type:'function_call_output',call_id:r.id,output:r.content});});
+        else results.forEach(function(r){
+          messages.push({role:'tool',tool_call_id:r.id,content:r.content});});
+        return round(n+1,n+1<maxRounds);
+      });
+    }).catch(function(err){
+      if(withTools&&n===0&&err&&(err.status===400||err.status===404||err.status===422))
+        return round(0,false);
+      throw err;
+    });
+  }
+  return round(0,true);
+}
+function employeeSummary(a){
+  return a.name+(a.role?' ('+a.role+')':'')+' — '+connectedVia(a)
+    +' · effort '+(a.effort||'Low')+' · '+chatbotAccessInfo(a)+'.';
+}
+function sourceAgentFor(name){
+  if(!name)return agents[0];
+  var wanted=String(name).trim().toLowerCase();
+  return agents.filter(function(a){return a.name.toLowerCase()===wanted;})[0]
+    ||agents.filter(function(a){return wanted&&a.name.toLowerCase().indexOf(wanted)>=0;})[0]
+    ||null;
+}
+function createEmployee(args,thinkingEl){
+  var src=sourceAgentFor(args&&args.source_agent);
+  if(!src)return Promise.resolve('There is no agent named "'+(args&&args.source_agent)+'". No employee was created.');
+  if(!isConnected(src))return Promise.resolve(src.name+' has no API set up, so there is no configured key to reuse. No employee was created.');
+  var base=String((args&&args.name)||'').trim()||('Employee '+agents.length);
+  var name=base,k=2;
+  while(agents.some(function(a){return a.name.toLowerCase()===name.toLowerCase();}))
+    name=base+' '+(k++);
+  var n={id:nextId++,name:name,
+    role:String((args&&args.role)||'Employee'),
+    persona:String((args&&args.persona)||''),
+    context:String((args&&args.context)||''),
+    provider:src.provider,baseUrl:src.baseUrl,apiKey:src.apiKey,
+    model:String((args&&args.model)||src.model),
+    effort:EFFORTS.indexOf(args&&args.effort)>=0?args.effort:'Low',
+    chatLink:String((args&&args.chat_link)||''),leader:false,
+    lastTest:null,botTest:null,
+    modelTests:src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null,
+    stats:blankStats()};
+  agents.push(n);histFor(n);
+  renderAgents();renderShelf();renderDrawer();saveState();
+  if(thinkingEl){var line=addActivity(n.name,'created · '+n.role+' · '+n.model,thinkingEl);
+    line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
+  return Promise.resolve('Created employee '+employeeSummary(n)
+    +' It reuses '+src.name+'\'s configured API key.');
+}
+function updateEmployee(args){
+  var a=findEmployee(args&&args.agent);
+  if(!a)return Promise.resolve('There is no employee named "'+(args&&args.agent)+'". Nothing was changed.');
+  if(args.source_agent){
+    var src=sourceAgentFor(args.source_agent);
+    if(!src)return Promise.resolve('There is no agent named "'+args.source_agent+'". Nothing was changed.');
+    if(!isConnected(src))return Promise.resolve(src.name+' has no API set up, so there is no configured key to switch to. Nothing was changed.');
+    a.provider=src.provider;a.baseUrl=src.baseUrl;a.apiKey=src.apiKey;
+    a.modelTests=src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null;
+    a.lastTest=null;
+  }
+  ['role','persona','context','model'].forEach(function(f){
+    if(args[f]!=null&&String(args[f])!=='')a[f]=String(args[f]);
+  });
+  if(EFFORTS.indexOf(args.effort)>=0)a.effort=args.effort;
+  if(args.chat_link!=null&&String(args.chat_link)!==a.chatLink){
+    a.chatLink=String(args.chat_link);a.botTest=null;
+  }
+  renderAgents();renderShelf();renderDrawer();saveState();
+  return Promise.resolve('Updated employee '+employeeSummary(a));
+}
+/* Run one task on an employee, on its own API, with its use_chatbot tool.
+   Whatever happens comes back as text, so the Main Agent itself decides
+   what to do next. */
+function giveTaskToAgent(name,task,thinkingEl,silent){
+  var worker=findEmployee(name);
   if(!worker)return Promise.resolve('There is no agent named "'+name+'".');
   if(!isConnected(worker))return Promise.resolve(worker.name+' is not connected — no API set up for it yet.');
   var taskStarted=Date.now();statsOf(agents[0]).assigned++;statsOf(worker).tasks++;
   var line=silent?null:addActivity(worker.name,String(task||''),thinkingEl);
-  return callModel(worker,agentSystemPrompt(worker),
-      [{role:'user',content:String(task||'')}],false)
-    .then(function(out){
+  return callWithTools(worker,agentSystemPrompt(worker),
+      [{role:'user',content:String(task||'')}],
+      EMPLOYEE_TOOLS,
+      function(t){
+        return t.name==='use_chatbot'?useChatbot(worker,t.args&&t.args.prompt)
+          :Promise.resolve('Unknown tool '+t.name+'.');
+      },10)
+    .then(function(text){
       var wst=statsOf(worker);wst.tasksOk++;wst.taskMs+=Date.now()-taskStarted;saveState();
       if(line){line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
-      return out.text||worker.name+' returned an empty result.';
+      return text||worker.name+' returned an empty result.';
     })
     .catch(function(err){
       var wst=statsOf(worker);wst.tasksFail++;wst.taskMs+=Date.now()-taskStarted;saveState();
@@ -3164,48 +3349,21 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
       return worker.name+' could not do it: '+(err&&err.message?err.message:'network error');
     });
 }
-/* One chat turn with the Main Agent. It talks like a normal chat; if it
-   chooses to hand work to its agents, those run and their results go back
-   to it, and it replies to the user itself. */
+/* One chat turn with the Main Agent. It talks like a normal chat; what it
+   accesses (employees, create/update, delegation) is its own decision. */
 function callMainAgent(thinkingEl){
   var leader=agents[0];
-  var system=mainSystemPrompt();
-  var messages=chatHistory.slice(-20);
-  var hasWorker=agents.some(function(a){return !a.leader&&isConnected(a);});
-  var leaderKind=chatEndpoint(leader).kind;
-  function toolResults(results){
-    return leaderKind==='anthropic'
-      ? {role:'user',content:results.map(function(r){
-          return {type:'tool_result',tool_use_id:r.id,content:r.content};})}
-      : null; /* other shapes are one message per result, added by the caller */
-  }
-  function round(n,withTool){
-    return callModel(leader,system,messages,withTool).then(function(out){
-      if(!out.toolCalls.length||!withTool){
-        if(!out.text)throw new Error('the model returned an empty reply');
-        return out.text;
-      }
-      if(Array.isArray(out.assistant))out.assistant.forEach(function(it){messages.push(it);});
-      else messages.push(out.assistant);
-      return Promise.all(out.toolCalls.map(function(t){
-        return giveTaskToAgent(t.args.agent,t.args.task,thinkingEl)
-          .then(function(content){return {id:t.id,content:content};});
-      })).then(function(results){
-        if(leaderKind==='anthropic')messages.push(toolResults(results));
-        else if(leaderKind==='responses')results.forEach(function(r){
-          messages.push({type:'function_call_output',call_id:r.id,output:r.content});});
-        else results.forEach(function(r){
-          messages.push({role:'tool',tool_call_id:r.id,content:r.content});});
-        return round(n+1,n<5);
-      });
-    }).catch(function(err){
-      /* Some models reject tool definitions — chat must still work without. */
-      if(withTool&&n===0&&err&&(err.status===400||err.status===404||err.status===422))
-        return round(0,false);
-      throw err;
+  return callWithTools(leader,mainSystemPrompt(),chatHistory.slice(-20),
+    MAIN_TOOLS,
+    function(t){
+      if(t.name==='give_task_to_agent')return giveTaskToAgent(t.args.agent,t.args.task,thinkingEl);
+      if(t.name==='create_employee')return createEmployee(t.args,thinkingEl);
+      if(t.name==='update_employee')return updateEmployee(t.args);
+      return Promise.resolve('Unknown tool '+t.name+'.');
+    },10).then(function(text){
+      if(!text)throw new Error('the model returned an empty reply');
+      return text;
     });
-  }
-  return round(0,hasWorker);
 }
 function askMainAgent(userText,isRetry,agent){
   if(chatBusy)return;
@@ -3236,9 +3394,12 @@ function askMainAgent(userText,isRetry,agent){
   chatBusy=true;syncComposer();
   var thinking=addAgentMsg('',{thinking:true},leader);
   var work=leader.leader?callMainAgent(thinking)
-    :callModel(leader,agentSystemPrompt(leader),hist.slice(-20),false).then(function(out){
-        if(!out.text)throw new Error('the model returned an empty reply');
-        return out.text;});
+    :callWithTools(leader,agentSystemPrompt(leader),hist.slice(-20),EMPLOYEE_TOOLS,
+        function(t){return t.name==='use_chatbot'?useChatbot(leader,t.args&&t.args.prompt)
+          :Promise.resolve('Unknown tool '+t.name+'.');},10)
+      .then(function(text){
+        if(!text)throw new Error('the model returned an empty reply');
+        return text;});
   work.then(function(reply){
     thinking.remove();
     hist.push({role:'assistant',content:reply});saveState();
