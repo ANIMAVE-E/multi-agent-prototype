@@ -155,6 +155,34 @@ main{flex:1;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;w
 .add-agent .plus{width:40px;height:40px;border:1px solid var(--kc-plus-edge);border-radius:50%;display:grid;place-items:center}
 .add-agent small{font-weight:500;font-size:12px;color:var(--ink-3);padding:0 16px;text-align:center}
 .add-agent:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* gear = Settings, top-right of every agent card (Main Agent card too) */
+.agent .row>div{min-width:0;flex:1}
+.gear-btn{margin-left:auto;width:38px;height:38px;flex:none;display:grid;place-items:center;
+  border-radius:11px;background:var(--btn-bg,linear-gradient(180deg,#303038,#27272e));
+  border:1px solid var(--btn-edge,#4a4a55);color:var(--ink-2);
+  box-shadow:var(--btn-shadow,inset 0 1px 0 #ffffff12,0 1px 3px #0006);padding:0;
+  transition:transform .16s cubic-bezier(.32,.72,.24,1),border-color .16s,color .16s}
+.gear-btn .ico{width:18px;height:18px;transition:transform .3s cubic-bezier(.32,.72,.24,1)}
+.gear-btn:hover{border-color:#a58aeb88;color:var(--accent-text);transform:translateY(-1px)}
+.gear-btn:hover .ico{transform:rotate(40deg)}
+.gear-btn:active{transform:scale(.95)}
+.gear-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#mainStatus{position:relative}
+.main-gear{position:absolute;top:14px;right:14px;margin:0;z-index:1}
+#mainStatus .main-card{padding-right:50px}
+/* with a chatbot link: Test (API) on its own row, then Test chatbot
+   link directly above / beside Open chatbot */
+.agent .actions.has-link{display:grid;grid-template-columns:1fr 1fr}
+.agent .actions.has-link .btn2:first-child{grid-column:1/-1}
+@media(max-width:720px){
+  .gear-btn{width:42px;height:42px}
+  .main-gear{top:10px;right:10px}
+  #mainStatus .main-card{padding-right:0}
+  #mainStatus .main-card .who{padding-right:50px}
+  #mainStatus .actions .btn2.primary{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.gear-btn,.gear-btn .ico{transition:none}
+  .gear-btn:hover{transform:none}.gear-btn:hover .ico{transform:none}}
 /* test panel */
 .test-summary{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
 .test-summary .pill b{color:var(--ink)}
@@ -410,6 +438,50 @@ button.as-shelf__chip:hover,button.as-mbtn:hover{background:var(--kc-hover);colo
 .model-status.ok{color:var(--ok)}
 .model-status.err{color:#f0a3a3}
 .model-status button{background:none;border:0;padding:0;color:var(--accent-text);font:inherit;font-weight:600;text-decoration:underline}
+/* response-time check for every loaded model, inside agent settings:
+   Test all models sits beside Load models */
+.model-row{flex-wrap:wrap}
+.times-btn{min-height:40px;justify-content:center;font-size:12.5px}
+@media(max-width:720px){
+  .model-row select,.model-row input{flex:1 1 100%}
+  .model-row .fetch-btn{flex:1 1 0;min-height:48px;padding:0 8px}
+  /* phone: full detail, whole sheet scrolls — no cramped inner list */
+  .times-hint{font-size:12.5px}
+  .times-list{max-height:none;overflow:visible;padding:0}
+  .times-summary{position:sticky;top:0;z-index:2;background:var(--surface);
+    padding:10px 0 6px;font-size:13px}
+  .trow{padding:12px;align-items:flex-start;min-height:52px}
+  .trow .m{font-size:13px}
+  .trow .e{font-size:12.5px;margin-top:3px}
+  .trow .t{font-size:14px;padding-top:1px}
+}
+.times-btn:disabled{opacity:.5;cursor:default}
+.times-hint{font-size:11.5px;color:var(--ink-3);margin-top:5px;line-height:1.45}
+.times-results{margin-top:10px}
+.times-results[hidden]{display:none}
+.times-summary{font-size:12.5px;color:var(--ink-2);line-height:1.5;margin-bottom:2px}
+.times-summary b{color:var(--ink)}
+.times-list{max-height:min(46dvh,380px);overflow-y:auto;overscroll-behavior:contain;padding:2px}
+.trow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-top:7px;
+  padding:9px 12px;border:1px solid var(--border-soft);border-radius:12px;
+  background:var(--paper-sunk);color:var(--ink);font:inherit}
+.trow:hover{border-color:#a58aeb88}
+.trow.is-selected{border-color:var(--accent);background:var(--accent-tint)}
+.trow .body{flex:1;min-width:0}
+.trow .m{display:block;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;
+  overflow-wrap:anywhere;line-height:1.45}
+.trow .e{display:block;font-size:11.5px;color:#f0a3a3;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}
+.trow .tag{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.05em;
+  text-transform:uppercase;color:var(--ok);border:1px solid #7fd6a455;border-radius:999px;
+  padding:1px 7px;margin-left:7px;vertical-align:1px;font-family:inherit}
+.trow .tag.sel{color:var(--accent-text);border-color:#a58aeb66}
+.trow .t{flex:none;font-weight:700;font-size:13px;color:var(--ink-3)}
+.trow.ok .t{color:var(--ok)} .trow.fail .t{color:#f0a3a3}
+.trow.running .t{color:var(--accent-text);animation:blink 1s infinite}
+@media(prefers-reduced-motion:reduce){.trow.running .t{animation:none}}
+.link-test-btn{width:100%;min-height:42px;justify-content:center;margin-top:8px}
+.link-test-status{font-size:11.5px;margin-top:5px;color:var(--ink-3);line-height:1.45;overflow-wrap:anywhere}
+.link-test-status.ok{color:var(--ok)} .link-test-status.err{color:#f0a3a3}
 .sheet .actions{display:flex;gap:10px;margin-top:16px}
 .btn{flex:1;min-height:42px;border-radius:11px;border:1px solid var(--border);background:transparent;color:var(--ink);font-weight:600}
 .btn.go{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
@@ -671,6 +743,7 @@ ext:'<path d="M14 4h6v6M20 4 11 13"/><path d="M19 14v5a1.5 1.5 0 0 1-1.5 1.5h-12
 trash:'<path d="M4 7h16M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2M6.5 7l.8 12A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.5l.8-12"/>',
 refresh:'<path d="M20 12a8 8 0 1 1-2.3-5.6L20 8.5"/><path d="M20 3.5v5h-5"/>',
 tick:'<path d="m4.5 12.5 5 5 10-11"/>',
+clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
 x:'<path d="M5 5l14 14M19 5L5 19"/>'};
 function icon(n,cls){return '<svg class="'+(cls||'ico')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+P[n]+'</svg>';}
 function cicon(n){return icon(n,'kiro-composer-icon'+(n==='down'?' kiro-composer-chevron':''));}
@@ -872,10 +945,10 @@ function agentStatus(a){
     :{cls:'warn',v:'Configured — not tested yet'};
   var bot=a.leader||!String(a.chatLink||'').trim()?{cls:'idle',v:'Not linked'}
     :!validChatLink(a)?{cls:'bad',v:'Link not valid — “'+String(a.chatLink).trim()+'” is not a full web address. Fix it in Settings (e.g. https://… ).'}
-    :botChecking[a.id]?{cls:'warn',v:'Verifying link — checking '+linkHost(a)+'…'}
+    :botChecking[a.id]?{cls:'warn',v:'Testing chatbot link — checking '+linkHost(a)+'…'}
     :a.botTest&&a.botTest.ok?{cls:'ok',v:'Verified — '+linkHost(a)+' answered · '+fmtTime(a.botTest.at)}
     :a.botTest?{cls:'bad',v:'Could not verify — '+(a.botTest.error||linkHost(a)+' did not answer')+' · '+fmtTime(a.botTest.at)}
-    :{cls:'warn',v:'Link added — '+linkHost(a)+' (not verified yet — tap Verify link)'};
+    :{cls:'warn',v:'Link added — '+linkHost(a)+' (not tested yet — tap Test chatbot link)'};
   var result=t&&t.ok?{cls:'ok',v:'“'+t.result+'” · '+fmtTime(t.at)}
     :t?{cls:'bad',v:'No result — last test failed · '+fmtTime(t.at)}
     :{cls:'idle',v:'No result yet — run the test'};
@@ -984,26 +1057,37 @@ function delegationTest(){
    this browser; it cannot prove sign-in inside the chatbot (behind its own
    login), and some chatbot sites block cross-site checks entirely, so a
    failure says precisely that rather than claiming the link is dead. */
-function checkChatbot(a){
-  if(botChecking[a.id])return Promise.resolve(a.botTest);
-  botChecking[a.id]=true;renderReact();
-  var url=normalizeChatLink(a.chatLink),ctrl=null,timer=null,timedOut=false;
+/* The link check itself, for any URL — the card Test chatbot link button
+   (saved link) and the settings-sheet Test button (link as typed, before
+   saving) both use this one check. Resolves with the host that answered;
+   rejects with the plain reason it could not be confirmed. */
+function checkChatLink(rawUrl){
+  var url=normalizeChatLink(rawUrl),ctrl=null,timer=null,timedOut=false;
+  var host=url;try{host=new URL(url).host;}catch(e){}
   var opts={mode:'no-cors',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'};
   if(window.AbortController){ctrl=new AbortController();opts.signal=ctrl.signal;
     timer=setTimeout(function(){timedOut=true;ctrl.abort();},12000);}
   var work;
   try{work=fetch(url,opts);}catch(e){work=Promise.reject(e);}
   return work.then(function(){
+      clearTimeout(timer);return host;
+    }).catch(function(err){
+      clearTimeout(timer);
+      throw new Error(timedOut
+        ? host+' did not answer within 12 s — slow network, or the site is blocking this check. Tap Open chatbot: if it opens there, the link itself is fine.'
+        : host+' blocked the check from this browser (many chatbot sites refuse cross-site requests / bot checks, so this page cannot confirm them). Tap Open chatbot: if it opens there, the link itself is fine.');
+    });
+}
+function checkChatbot(a){
+  if(botChecking[a.id])return Promise.resolve(a.botTest);
+  botChecking[a.id]=true;renderReact();
+  return checkChatLink(a.chatLink).then(function(){
       a.botTest={ok:true,at:Date.now(),error:''};
     }).catch(function(err){
-      var host=linkHost(a);
-      var reason=timedOut
-        ? host+' did not answer within 12 s — slow network, or the site is blocking this check. Tap Open chatbot: if it opens there, the link itself is fine.'
-        : host+' blocked the check from this browser (many chatbot sites refuse cross-site requests / bot checks, so this page cannot confirm them). Tap Open chatbot: if it opens there, the link itself is fine.';
-      a.botTest={ok:false,at:Date.now(),error:reason};
-      throw new Error(reason);
-    }).then(function(){clearTimeout(timer);delete botChecking[a.id];saveState();renderReact();return a.botTest;},
-            function(err){clearTimeout(timer);delete botChecking[a.id];saveState();renderReact();throw err;});
+      a.botTest={ok:false,at:Date.now(),error:String(err&&err.message?err.message:'')};
+      throw err;
+    }).then(function(){delete botChecking[a.id];saveState();renderReact();return a.botTest;},
+            function(err){delete botChecking[a.id];saveState();renderReact();throw err;});
 }
 /* Verify now and tell the user the outcome — used on save, on the card
    Test / Verify link buttons, and once on load for unverified links. */
@@ -1012,11 +1096,11 @@ function verifyChatbot(a,announce){
     if(announce)toast(a.name+': that chatbot link is not a full web address — fix it in Settings.');
     return Promise.resolve(null);
   }
-  if(announce)toast('Verifying '+a.name+' chatbot link — '+linkHost(a)+'…');
+  if(announce)toast('Testing '+a.name+' chatbot link — '+linkHost(a)+'…');
   return checkChatbot(a).then(function(){
-    toast(a.name+' chatbot link verified — '+linkHost(a)+' answered.');
+    toast(a.name+' chatbot link is connected — '+linkHost(a)+' answered.');
   }).catch(function(err){
-    toast(a.name+' chatbot link could not be verified. '+(err&&err.message?err.message:''));
+    toast(a.name+' chatbot link test failed. '+(err&&err.message?err.message:''));
   });
 }
 /* Full end-to-end test, one agent at a time so every result is clear:
@@ -1099,7 +1183,7 @@ function statusRowsHTML(a){
 function topHTML(){
   var leader=agents[0],s=agentStatus(leader);
   var steps=[
-    ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key and pick a model from the live list.'],
+    ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the live list, and tap Test all models beside Load models in Settings to see in one click which model works and replies fastest.'],
     ['2','Talk to it','Open the Chat tab and use the composer at the bottom. The Main Agent replies in the chat window there — that is your one place to talk.'],
     ['3','Add agents','In the Agents tab, add more agents with their own API, role and chatbot link. The Main Agent decides when to give them work.'],
     ['4','Run the test','Open the Test tab and run the end-to-end test: every agent is pinged live, chatbot links are checked, and delegation is proved.']
@@ -1114,6 +1198,7 @@ function topHTML(){
     +'<span class="node main">Main Agent</span><span class="arr">→</span><span class="node">Your agents</span>'
     +'<span class="arr">→</span><span class="node">Result back to you</span></div></section>'
     +'<section class="panel" id="mainStatus" style="margin-top:16px"><div class="eyebrow">First</div>'
+    +'<button type="button" class="gear-btn main-gear" data-act="settings-main" title="'+esc(leader.name)+' settings" aria-label="'+esc(leader.name)+' settings">'+icon('gear')+'</button>'
     +'<div class="main-card"><div class="who"><span class="avatar">'+esc((leader.name||'M').trim().charAt(0).toUpperCase())+'</span>'
     +'<div><h3>'+esc(leader.name)+'<span class="leader-tag">'+icon('crown')+'Leader</span></h3>'
     +'<div class="role">'+esc(leader.role||'Leader')
@@ -1121,23 +1206,23 @@ function topHTML(){
     +' · Effort '+esc(leader.effort||'Low')+'</div></div></div>'
     +'<div class="status-rows">'+statusRowsHTML(leader)+'</div>'
     +'<div class="actions"><button type="button" class="btn2 primary" data-act="add-key">'+icon('key')+'Add API Key</button>'
-    +'<button type="button" class="btn2" data-act="settings-main">'+icon('gear')+'Settings</button>'
-    +'<button type="button" class="btn2" data-act="goto-chat">'+icon('chat')+'Open chat</button>'
-    +'<button type="button" class="btn2" data-act="goto-test">'+icon('play')+'Run test</button></div></div></section>';
+    +'<button type="button" class="btn2" data-act="agent-test" data-id="'+leader.id+'">'+icon('check')+'Test</button>'
+    +'<button type="button" class="btn2" data-act="goto-chat">'+icon('chat')+'Open chat</button></div></div></section>';
 }
 function bottomHTML(){
   var cards=agents.map(function(a){
+    var hasLink=!a.leader&&String(a.chatLink||'').trim();
     return '<article class="agent'+(a.leader?' is-leader':'')+'"><div class="row">'
       +'<span class="avatar">'+esc((a.name||'A').trim().charAt(0).toUpperCase())+'</span>'
       +'<div><h3>'+esc(a.name)+(a.leader?'<span class="leader-tag">'+icon('crown')+'Leader</span>':'')+'</h3>'
-      +'<div class="role">'+esc(a.role||'Agent')+'</div></div></div>'
+      +'<div class="role">'+esc(a.role||'Agent')+'</div></div>'
+      +'<button type="button" class="gear-btn" data-act="agent-settings" data-id="'+a.id+'" title="'+esc(a.name)+' settings" aria-label="'+esc(a.name)+' settings">'+icon('gear')+'</button></div>'
       +'<div class="meta"><span class="pill">'+(isConnected(a)
           ?esc(a.provider||'API')+' · <code>'+esc(a.model)+'</code>':'API not set up')+'</span>'
       +'<span class="pill">Effort '+esc(a.effort||'Low')+'</span></div>'
       +'<div class="status-rows">'+statusRowsHTML(a)+'</div>'
-      +'<div class="actions"><button type="button" class="btn2" data-act="agent-test" data-id="'+a.id+'">'+icon('check')+'Test</button>'
-      +'<button type="button" class="btn2" data-act="agent-settings" data-id="'+a.id+'">'+icon('gear')+'Settings</button>'
-      +(!a.leader&&String(a.chatLink||'').trim()?'<button type="button" class="btn2" data-act="agent-verify" data-id="'+a.id+'">'+icon('check')+(botChecking[a.id]?'Verifying…':'Verify link')+'</button>':'')
+      +'<div class="actions'+(validChatLink(a)?' has-link':'')+'"><button type="button" class="btn2 primary" data-act="agent-test" data-id="'+a.id+'">'+icon('check')+'Test</button>'
+      +(hasLink?'<button type="button" class="btn2" data-act="agent-verify" data-id="'+a.id+'" title="Check this chatbot link is connected to '+esc(a.name)+'">'+icon('check')+(botChecking[a.id]?'Testing link…':'Test chatbot link')+'</button>':'')
       +(validChatLink(a)?'<a class="btn2" href="'+esc(normalizeChatLink(a.chatLink))+'" target="_blank" rel="noopener noreferrer">'+icon('ext')+'Open chatbot</a>':'')
       +'</div></article>';
   }).join('');
@@ -1197,10 +1282,16 @@ function renderReact(){
         dangerouslySetInnerHTML:{__html:icon(props.icon)}}):null,
       props.children);
   }
+  function GearBtn(props){
+    return h('button',{type:'button',className:'gear-btn'+(props.main?' main-gear':''),
+      title:props.name+' settings','aria-label':props.name+' settings',
+      onClick:function(){handleAction(props.act,props.id||0);}},
+      h('span',{dangerouslySetInnerHTML:{__html:icon('gear')}}));
+  }
   function LeaderTag(){return h('span',{className:'leader-tag'},svg('crown'),'Leader');}
   function Instructions(){
     var steps=[
-      ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key and pick a model from the live list.'],
+      ['1','Set up the Main Agent','Tap Add API Key, type the provider name (Gemini, Meta, OpenAI…), paste the key, pick a model from the live list, and tap Test all models beside Load models in Settings to see in one click which model works and replies fastest.'],
       ['2','Talk to it','Open the Chat tab and use the composer at the bottom. The Main Agent replies in the chat window there — that is your one place to talk.'],
       ['3','Add agents','In the Agents tab, add more agents with their own API, role and chatbot link. The Main Agent decides when to give them work.'],
       ['4','Run the test','Open the Test tab and run the end-to-end test: every agent is pinged live, chatbot links are checked, and delegation is proved.']
@@ -1224,6 +1315,7 @@ function renderReact(){
     var leader=agents[0];
     return h('section',{className:'panel',id:'mainStatus',style:{marginTop:16}},
       h('div',{className:'eyebrow'},'First'),
+      h(GearBtn,{act:'settings-main',name:leader.name,main:true}),
       h('div',{className:'main-card'},
         h('div',{className:'who'},
           h('span',{className:'avatar'},(leader.name||'M').trim().charAt(0).toUpperCase()),
@@ -1235,9 +1327,8 @@ function renderReact(){
         h(StatusRows,{agent:leader}),
         h('div',{className:'actions'},
           h(Btn,{act:'add-key',primary:true,icon:'key'},'Add API Key'),
-          h(Btn,{act:'settings-main',icon:'gear'},'Settings'),
-          h(Btn,{act:'goto-chat',icon:'chat'},'Open chat'),
-          h(Btn,{act:'goto-test',icon:'play'},'Run test'))));
+          h(Btn,{act:'agent-test',id:leader.id,icon:'check'},'Test'),
+          h(Btn,{act:'goto-chat',icon:'chat'},'Open chat'))));
   }
   function AgentCard(props){
     var a=props.agent;
@@ -1245,18 +1336,18 @@ function renderReact(){
       h('div',{className:'row'},
         h('span',{className:'avatar'},(a.name||'A').trim().charAt(0).toUpperCase()),
         h('div',null,h('h3',null,a.name,a.leader?h(LeaderTag):null),
-          h('div',{className:'role'},a.role||'Agent'))),
+          h('div',{className:'role'},a.role||'Agent')),
+        h(GearBtn,{act:'agent-settings',id:a.id,name:a.name})),
       h('div',{className:'meta'},
         h('span',{className:'pill'},isConnected(a)
           ?[(a.provider||'API')+' · ',h('code',{key:'m'},a.model)]:'API not set up'),
         h('span',{className:'pill'},'Effort '+(a.effort||'Low'))),
       h(StatusRows,{agent:a}),
-      h('div',{className:'actions'},
-        h(Btn,{act:'agent-test',id:a.id,icon:'check'},'Test'),
-        h(Btn,{act:'agent-settings',id:a.id,icon:'gear'},'Settings'),
+      h('div',{className:'actions'+(validChatLink(a)?' has-link':'')},
+        h(Btn,{act:'agent-test',id:a.id,icon:'check',primary:true},'Test'),
         (!a.leader&&String(a.chatLink||'').trim())
           ?h(Btn,{act:'agent-verify',id:a.id,icon:'check',disabled:!!botChecking[a.id]},
-              botChecking[a.id]?'Verifying…':'Verify link'):null,
+              botChecking[a.id]?'Testing link…':'Test chatbot link'):null,
         validChatLink(a)?h('a',{className:'btn2',href:normalizeChatLink(a.chatLink),
           target:'_blank',rel:'noopener noreferrer'},
           h('span',{className:'btn-ico',dangerouslySetInnerHTML:{__html:icon('ext')}}),
@@ -1468,7 +1559,7 @@ function callModel(agent,system,messages,withTool,opts){
     if(withTool)body.tools=[{type:'function',name:GIVE_TASK.name,
       description:GIVE_TASK.description,parameters:GIVE_TASK.params}];
   }else if(ep.kind==='anthropic'){
-    body={model:agent.model,max_tokens:2048,system:system,messages:messages};
+    body={model:agent.model,max_tokens:(opts&&opts.maxTokens)||2048,system:system,messages:messages};
     if(withTool)body.tools=[{name:GIVE_TASK.name,description:GIVE_TASK.description,input_schema:GIVE_TASK.params}];
   }else{
     body={model:agent.model,messages:[{role:'system',content:system}].concat(messages)};
@@ -1486,7 +1577,8 @@ function callModel(agent,system,messages,withTool,opts){
     }
   }
   function attempt(){
-    return fetchWithTimeout(ep.url,{method:'POST',headers:ep.headers,body:JSON.stringify(body)},90000)
+    return fetchWithTimeout(ep.url,{method:'POST',headers:ep.headers,body:JSON.stringify(body)},
+      (opts&&opts.timeoutMs)||90000)
     .then(function(r){
       return r.text().then(function(text){
         var json=null;try{json=JSON.parse(text);}catch(e){}
@@ -2058,8 +2150,11 @@ function openSheet(a,focus,isNew){
     +'<div class="field"><label for="fModel">Model</label><div class="model-row">'
     +'<input id="fModel" value="'+esc(a.model)+'" placeholder="Loads automatically after the API key…" autocomplete="off">'
     +'<select id="fModelSel" hidden aria-label="Choose a model"></select>'
-    +'<button type="button" class="fetch-btn" id="fetchModelsBtn">'+icon('refresh')+'Load models</button></div>'
-    +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div></div>'
+    +'<button type="button" class="fetch-btn" id="fetchModelsBtn">'+icon('refresh')+'Load models</button>'
+    +'<button type="button" class="fetch-btn times-btn" id="checkTimesBtn" disabled title="Test every loaded model in one click">'+icon('clock')+'Test all models</button></div>'
+    +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
+    +'<div class="times-hint">First tap Load models. Then one tap on Test all models sends one tiny “OK” request to every loaded model at once: which model is working, how fast it replies (fastest first), and for failed models the error with its reason. Tap a result to select that model.</div>'
+    +'<div class="times-results" id="timesResults" hidden></div></div>'
     +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
     +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
     +(a.leader
@@ -2067,7 +2162,9 @@ function openSheet(a,focus,isNew){
         +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
       :'<div class="two"><div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
         +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
-        +'<div class="field"><label for="fChat">Own chatbot link</label><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot"></div></div>')
+        +'<div class="field"><label for="fChat">Own chatbot link</label><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot">'
+        +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button>'
+        +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div></div>')
     +'<div class="actions">'
     +(a.leader?'':'<button type="button" class="btn danger" id="sheetRemove">'+icon('trash')+'Remove</button>')
     +'<button type="button" class="btn" id="sheetCancel">Cancel</button>'
@@ -2077,6 +2174,7 @@ function openSheet(a,focus,isNew){
 
   /* --- auto-config: provider name -> endpoint; API key -> live model dropdown --- */
   var preset=matchProvider(a.provider),autoBase=a.baseUrl||'',fetchSeq=0,fetchTimer=null;
+  var loadedModels=[],timesRunning=false,timesStop=false,timesDone=false,timesSeq=0,lastTimes=null;
   function setStatus(msg,cls){var s=$('modelStatus');s.className='model-status'+(cls?' '+cls:'');s.innerHTML=msg;}
   function showManual(msg,cls){
     var sel=$('fModelSel'),inp=$('fModel');
@@ -2091,9 +2189,167 @@ function openSheet(a,focus,isNew){
     sel.innerHTML=opts.map(function(m){return '<option value="'+esc(m)+'"'+(m===current?' selected':'')+'>'+esc(m)+'</option>';}).join('');
     if(!current&&opts.length)sel.selectedIndex=0;
     inp.hidden=true;sel.hidden=false;
-    setStatus(note||(models.length+' model'+(models.length===1?'':'s')+' loaded from '+esc(preset?preset.name:'the provider')+' — pick one.'),'ok');
+    loadedModels=models.slice();syncTimesBtn();
+    setStatus(note||(models.length+' model'+(models.length===1?'':'s')+' loaded from '+esc(preset?preset.name:'the provider')+' — pick one, or tap Test all models beside Load models to test them all in one click.'),'ok');
     var st=$('modelStatus');st.innerHTML+=' <button type="button" id="manualModelBtn">Type manually instead</button>';
     $('manualModelBtn').onclick=function(){showManual('Typing the model ID manually. Load models again any time.');$('fModel').focus();};
+  }
+  /* --- response times for every loaded model ---
+     One tiny "OK" ping per loaded model on the provider/key/base URL as
+     typed in this sheet (nothing is saved until Save agent). Working
+     models show their real response time, fastest first; failed models
+     show the provider's error and its reason. Tap a result to select
+     that model. Four pings at a time: all of them, without hammering
+     the provider into a rate limit. */
+  function syncTimesBtn(){
+    var b=$('checkTimesBtn');if(!b)return;
+    if(timesRunning){
+      b.disabled=timesStop;
+      b.innerHTML=timesStop?icon('clock')+'Stopping…':icon('x')+'Stop checking';
+      return;
+    }
+    b.disabled=!loadedModels.length;
+    b.innerHTML=icon('clock')+(loadedModels.length
+      ?(timesDone?'Test all models again':'Test all models')
+        +' ('+loadedModels.length+')'
+      :'Test all models');
+  }
+  function setTimesBusy(busy){
+    var s=$('sheetSave');if(s)s.disabled=busy;
+    var f=$('fetchModelsBtn');if(f)f.disabled=busy;
+  }
+  function clearTimes(){
+    timesSeq++;timesStop=true;timesRunning=false;timesDone=false;
+    loadedModels=[];lastTimes=null;
+    var r=$('timesResults');if(r){r.hidden=true;r.innerHTML='';}
+    setTimesBusy(false);syncTimesBtn();
+  }
+  function selectedModel(){
+    var sel=$('fModelSel');
+    return sel&&!sel.hidden?sel.value:$('fModel').value.trim();
+  }
+  function selectModel(m){
+    var sel=$('fModelSel'),inp=$('fModel');
+    inp.value=m;
+    if(sel&&!sel.hidden){
+      var found=false;
+      for(var i=0;i<sel.options.length;i++)if(sel.options[i].value===m)found=true;
+      if(!found){
+        var o=document.createElement('option');o.value=m;o.textContent=m;
+        sel.insertBefore(o,sel.firstChild);
+      }
+      sel.value=m;
+    }
+  }
+  function renderTimes(results,models,seq,stopped){
+    if(seq!==timesSeq)return;
+    var box=$('timesResults');if(!box||!box.isConnected)return;
+    lastTimes={results:results,models:models,seq:seq,stopped:stopped};
+    var byMs=function(x,y){return results[x].ms-results[y].ms;};
+    var ok=models.filter(function(m){return results[m].status==='ok';}).sort(byMs);
+    var fail=models.filter(function(m){return results[m].status==='fail';}).sort();
+    var running=models.filter(function(m){return results[m].status==='running';});
+    var waiting=models.filter(function(m){return results[m].status==='waiting';});
+    var done=ok.length+fail.length,sel=selectedModel();
+    var fastest=ok.length?' · fastest <b>'+esc(ok[0])+'</b> in '+fmtMs(results[ok[0]].ms):'';
+    var summary=timesRunning
+      ?'Testing all models… <b>'+done+' / '+models.length+'</b> done'+fastest
+      :stopped
+        ?'Stopped — <b>'+done+' / '+models.length+'</b> checked · '+ok.length+' working, '
+          +fail.length+' failed'+fastest+'. Tap a result to select that model.'
+        :'<b>'+ok.length+' working</b>, '+fail.length+' failed'+fastest
+          +'. Tap a result to select that model.';
+    var ordered=ok.concat(running,waiting,fail);
+    box.innerHTML='<div class="times-summary" role="status">'+summary+'</div>'
+      +'<div class="times-list">'+ordered.map(function(m){
+        var r=results[m];
+        return '<button type="button" class="trow '+r.status+(m===sel?' is-selected':'')
+          +'" data-model="'+esc(m)+'" aria-label="Select model '+esc(m)+'">'
+          +'<span class="body"><span class="m">'+esc(m)
+          +(ok.length&&m===ok[0]?'<span class="tag">Fastest</span>':'')
+          +(m===sel?'<span class="tag sel">Selected</span>':'')+'</span>'
+          +(r.status==='fail'?'<span class="e">'+esc(r.error)+'</span>':'')
+          +'</span><span class="t">'
+          +(r.status==='ok'?fmtMs(r.ms)
+            :r.status==='fail'?'Failed'
+            :r.status==='running'?'Checking…':'Waiting')
+          +'</span></button>';
+      }).join('')+'</div>';
+    box.hidden=false;
+    Array.prototype.forEach.call(box.querySelectorAll('.trow'),function(row){
+      row.onclick=function(){
+        selectModel(row.dataset.model);
+        renderTimes(results,models,seq,stopped);
+      };
+    });
+    /* the dropdown itself carries the times too, once known */
+    var selEl=$('fModelSel');
+    if(selEl&&!selEl.hidden)Array.prototype.forEach.call(selEl.options,function(o){
+      var r=results[o.value];
+      o.textContent=o.value+(r&&r.status==='ok'?' · '+fmtMs(r.ms)
+        :r&&r.status==='fail'?' · failed':'');
+    });
+  }
+  function checkTimes(){
+    if(timesRunning){timesStop=true;syncTimesBtn();return;}
+    var keyEl=$('fKey'),key=cleanKey(keyEl.value);
+    if(key!==keyEl.value)keyEl.value=key;
+    var base=$('fBase').value.trim();
+    if(!loadedModels.length){
+      setStatus('Load the models first — paste the API key or tap Load models, then tap Test all models.','err');
+      return;
+    }
+    if(!base||!key){
+      setStatus('Type the provider and paste its API key first, then tap Test all models.','err');
+      return;
+    }
+    if(key.length<8&&!isLocalBase(base)){
+      setStatus('That does not look like a real API key — a masked key (••••) copied from a dashboard will not work; paste the plain key itself.','err');
+      return;
+    }
+    var models=loadedModels.slice(),results={},seq=++timesSeq,idx=0;
+    models.forEach(function(m){results[m]={status:'waiting',ms:0,error:''};});
+    timesRunning=true;timesStop=false;timesDone=false;
+    setTimesBusy(true);syncTimesBtn();
+    renderTimes(results,models,seq,false);
+    var box=$('timesResults');
+    if(box)setTimeout(function(){
+      if(box.isConnected)box.scrollIntoView({behavior:'smooth',block:'start'});
+    },60);
+    function worker(){
+      if(seq!==timesSeq||timesStop||idx>=models.length)return Promise.resolve();
+      var m=models[idx++];
+      results[m].status='running';
+      renderTimes(results,models,seq,false);
+      var temp={id:a.id,name:a.name,role:a.role,persona:'',
+        provider:preset?preset.name:$('fProvider').value.trim(),
+        baseUrl:base,apiKey:key,model:m,effort:'Low',chatLink:'',
+        leader:a.leader,lastTest:null};
+      var started=Date.now();
+      return callModel(temp,'You are '+a.name+'.',
+          [{role:'user',content:'Reply with exactly: OK'}],false,
+          {effort:/pro/i.test(m)?'low':'none',timeoutMs:30000,maxTokens:64})
+        .then(function(out){
+          if(!out.text)throw new Error('Empty reply — the model answered with no text.');
+          results[m]={status:'ok',ms:Date.now()-started,error:''};
+        })
+        .catch(function(err){
+          results[m]={status:'fail',ms:Date.now()-started,
+            error:String(err&&err.message?err.message:'network error')};
+        })
+        .then(function(){
+          renderTimes(results,models,seq,false);
+          return worker();
+        });
+    }
+    var pool=[],n=Math.min(4,models.length),i;
+    for(i=0;i<n;i++)pool.push(worker());
+    Promise.all(pool).then(function(){
+      if(seq!==timesSeq)return;
+      timesRunning=false;timesDone=true;
+      setTimesBusy(false);syncTimesBtn();
+      renderTimes(results,models,seq,timesStop);
+    });
   }
   function applyProvider(fromTyping){
     preset=matchProvider($('fProvider').value);
@@ -2117,6 +2373,7 @@ function openSheet(a,focus,isNew){
     return preset;
   }
   function loadModels(){
+    clearTimes(); /* a fresh model list invalidates old response times */
     var keyEl=$('fKey'),key=cleanKey(keyEl.value);
     if(key!==keyEl.value)keyEl.value=key;
     /* A new key from another provider re-points provider + endpoint. */
@@ -2177,15 +2434,66 @@ function openSheet(a,focus,isNew){
   function queueLoad(){clearTimeout(fetchTimer);fetchTimer=setTimeout(loadModels,700);}
   $('fProvider').addEventListener('input',function(){
     var before=preset;applyProvider(false);
-    if(preset&&preset!==before&&$('fKey').value.trim())queueLoad();
+    if(preset!==before){clearTimes();if($('fKey').value.trim())queueLoad();}
   });
   $('fProvider').addEventListener('change',function(){applyProvider(true);if($('fKey').value.trim())queueLoad();});
-  $('fKey').addEventListener('input',function(){if(cleanKey($('fKey').value).length>=8)queueLoad();});
+  $('fKey').addEventListener('input',function(){
+    clearTimes(); /* old models/times were for the old key */
+    if(cleanKey($('fKey').value).length>=8)queueLoad();
+  });
   $('fKey').addEventListener('paste',function(){setTimeout(loadModels,60);});
-  $('fBase').addEventListener('change',function(){autoBase='';applyProvider(false);if($('fKey').value.trim())queueLoad();});
+  $('fBase').addEventListener('change',function(){
+    autoBase='';applyProvider(false);clearTimes();
+    if($('fKey').value.trim())queueLoad();
+  });
   $('fetchModelsBtn').onclick=loadModels;
+  $('checkTimesBtn').onclick=checkTimes;
+  $('fModelSel').addEventListener('change',function(){
+    if(lastTimes)renderTimes(lastTimes.results,lastTimes.models,lastTimes.seq,lastTimes.stopped);
+  });
+  var linkBtn=$('testLinkBtn');
+  if(linkBtn)linkBtn.onclick=function(){
+    var raw=$('fChat').value.trim(),st=$('linkTestStatus');
+    if(!raw){
+      st.className='link-test-status err';
+      st.textContent='Paste the chatbot link first, then tap Test chatbot link.';
+      return;
+    }
+    if(!validChatLink({leader:false,chatLink:raw})){
+      st.className='link-test-status err';
+      st.textContent='That is not a full web address — fix the link (e.g. https://…) and test again.';
+      return;
+    }
+    linkBtn.disabled=true;linkBtn.innerHTML=icon('refresh')+'Testing link…';
+    st.className='link-test-status';
+    st.textContent='Checking '+normalizeChatLink(raw)+' answers…';
+    checkChatLink(raw).then(function(host){
+      if(normalizeChatLink(raw)===normalizeChatLink(a.chatLink)){
+        a.botTest={ok:true,at:Date.now(),error:''};saveState();renderReact();
+      }
+      if(!st.isConnected)return;
+      st.className='link-test-status ok';
+      st.textContent='Connected — '+host+' answered. This chatbot link works for '
+        +a.name+'; save the agent to keep it.';
+    }).catch(function(err){
+      var reason=String(err&&err.message?err.message:'network error');
+      if(normalizeChatLink(raw)===normalizeChatLink(a.chatLink)){
+        a.botTest={ok:false,at:Date.now(),error:reason};saveState();renderReact();
+      }
+      if(!st.isConnected)return;
+      st.className='link-test-status err';
+      st.textContent='Could not confirm this link: '+reason;
+    }).then(function(){
+      if(linkBtn.isConnected){
+        linkBtn.disabled=false;
+        linkBtn.innerHTML=icon('check')+'Test chatbot link';
+      }
+    });
+  };
   applyProvider(false);
-  if(a.apiKey&&a.baseUrl&&!a.model)loadModels();
+  /* Saved key + endpoint: load the live model list right away, so the
+     dropdown and the response-time button are ready in this card. */
+  if(a.apiKey&&a.baseUrl&&(cleanKey(a.apiKey).length>=8||isLocalBase(a.baseUrl)))loadModels();
   else if(a.model&&preset&&preset.models&&preset.models.length)
     showDropdown(preset.models,'Saved model — tap Load models to refresh the live list from '+esc(preset.name)+'.');
   $('sheetSave').onclick=function(){
