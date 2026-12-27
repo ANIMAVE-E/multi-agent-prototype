@@ -78,6 +78,7 @@ check('card pills slightly smaller shorter card', html.includes('.agent{padding:
 check('test in employees in-card result', html.includes('emp-test-row') && html.includes('cardTestHTML') && html.includes('result inside each card') && !html.includes('id="test"') && readFileSync('UI.env','utf8').includes('TEST_IN_EMPLOYEES=Test button in Employees'));
 check('monitor dashboard real data', html.includes('data-view="monitor"') && html.includes('>Monitor</a>') && html.includes('monitorHTML') && html.includes('Tokens burned') && html.includes('Work split') && html.includes('usageOf') && readFileSync('UI.env','utf8').includes('MONITOR_TAB=Test tab renamed Monitor'));
 check('agent switcher icon bold 18px', html.includes('#shelfAgent .ico{width:18px;height:18px;stroke-width:3.1}'));
+check('tick circles unified bold 18px', html.includes('Tick circles unified') && html.includes('.tick-circle{width:18px;height:18px') && html.includes('border:1.8px solid #22C55E') && html.includes('.card-bot .tick-circle .ico{width:11px;height:11px;stroke-width:3.2}') && readFileSync('UI.env','utf8').includes('TICK_CIRCLES=model and chatbot ticks identical 18px'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

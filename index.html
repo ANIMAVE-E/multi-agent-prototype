@@ -1664,9 +1664,11 @@ html[data-design="1"] .ready-dot.is-not{background:#EF4444}
 html[data-design="1"] .card-model{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
 html[data-design="1"] .card-model-name{font:500 13px/18px "JetBrains Mono",monospace;
   color:#E4E4E7;overflow-wrap:anywhere;min-width:0}
-html[data-design="1"] .tick-circle{width:16px;height:16px;border-radius:50%;flex:none;display:grid;place-items:center;
-  border:1px solid #22C55E;color:#22C55E;background:transparent}
-html[data-design="1"] .tick-circle .ico{width:9px;height:9px;stroke-width:2.6}
+/* Tick circles unified: model-passed and chatbot-verified identical
+   18px bold circle + bold tick (card-bot link icon must not enlarge it) */
+html[data-design="1"] .tick-circle{width:18px;height:18px;border-radius:50%;flex:none;display:grid;place-items:center;
+  border:1.8px solid #22C55E;color:#22C55E;background:transparent;box-sizing:border-box}
+html[data-design="1"] .tick-circle .ico,html[data-design="1"] .card-bot .tick-circle .ico{width:11px;height:11px;stroke-width:3.2}
 html[data-design="1"] .card-bot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;
   font:500 12px/16px Inter,sans-serif;color:#A1A1AA}
 html[data-design="1"] .card-bot>span:first-child{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1741,7 +1743,7 @@ html[data-design="1"] .card-bot{margin-top:4px}
 html[data-design="1"] .card-last{margin-top:3px}
 html[data-design="1"] .agent .actions{margin-top:7px;padding-top:7px}
 html[data-design="1"] .agent .gear-btn{width:26px;height:26px;margin-right:-5px}
-html[data-design="1"] .tick-circle{margin-right:0}
+html[data-design="1"] .tick-circle{margin-right:-1px} /* centre aligns gear column */
 html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;font-size:12.5px}
 
 /* Agent switcher bot icon bold; model picker no dropdown arrow */
@@ -1752,7 +1754,7 @@ html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;fon
 .emp-test-row .btn2{min-height:36px;padding:6px 18px;border-radius:999px;flex:none}
 .card-test{margin-top:8px;border-top:1px solid #27272A;padding-top:8px;display:grid;gap:6px}
 .ct-row{display:flex;gap:8px;align-items:flex-start;font:500 12px/16px Inter,sans-serif;color:#E4E4E7}
-.ct-mark{width:16px;height:16px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:10px;border:1px solid #3F3F46;color:#A1A1AA}
+.ct-mark{width:18px;height:18px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:11px;font-weight:700;border:1.8px solid #3F3F46;color:#A1A1AA;box-sizing:border-box}
 .ct-row.is-pass .ct-mark{border-color:#22C55E;color:#22C55E}
 .ct-row.is-fail .ct-mark{border-color:#EF4444;color:#EF4444}
 .ct-row.is-running .ct-mark{border-color:#FBBF24;color:#FBBF24}
