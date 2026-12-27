@@ -89,6 +89,8 @@ check('main tools create update delegate', ['give_task_to_agent','create_employe
 check('main access awareness tested models', html.includes('What you can access: this chat') && html.includes('testedModelsInfo') && html.includes('Tested models on this key'));
 check('employee use_chatbot honest bridge', html.includes('use_chatbot') && html.includes('Chatbot bridge unavailable') && html.includes('No chatbot work was done') && html.includes('botTries'));
 check('no workspace claimed', html.includes('No workspace, files, terminal or browser is connected yet'));
+check('main full access site_access', ['site_access','SITE_ACCESS','siteState','maskedAgent','clear_saved_data','load_models','test_models','remove_employee','update_self'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('MAIN_FULL_ACCESS=Main accesses everything in website'));
+check('raw keys masked for main', html.includes("apiKey:a.apiKey?'masked (set, fingerprint '") && !html.includes('apiKey:a.apiKey,'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

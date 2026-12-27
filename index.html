@@ -2973,7 +2973,9 @@ function mainSystemPrompt(){
     'What you can access: this chat; your own model; the employees below; '
     +'tools give_task_to_agent (hand an employee a task, get its result), '
     +'create_employee (create an employee reusing a configured API key — yours or an existing employee\'s — with the name, role, persona, context, model and effort you pass), '
-    +'update_employee (change an existing employee\'s role, persona, context, model, effort, key source or chatbot link). '
+    +'update_employee (change an existing employee\'s name, role, persona, context, model, effort, key source or chatbot link), '
+    +'site_access (everything else in this website: action state = full site snapshot — all agents and their settings with API keys masked, all chats, Monitor stats, model test results and groups, provider configs, Guide, current section, composer draft, selected agent/model/effort, test state, persisted data; read_chat, clear_chat, set_draft, switch_agent, switch_section, open_drawer, close_drawer, open_settings, update_self, remove_employee, test_agent, verify_chatbot, open_chatbot, load_models, test_models, run_e2e_test, clear_saved_data). '
+    +'API keys are masked in everything you see; you use and manage them through these tools, the raw key is never shown. '
     +'No new API key can be created here. No workspace, files, terminal or browser is connected yet.'];
   var own=testedModelsInfo(leader);
   if(own)lines.push('Your key — '+own);
@@ -3042,6 +3044,7 @@ var UPDATE_EMPLOYEE={name:'update_employee',
   description:'Update an existing employee: role, persona, context, model, effort, key source or chatbot link. Only fields you pass change.',
   params:{type:'object',properties:{
     agent:{type:'string',description:'Name of the employee'},
+    name:{type:'string',description:'New name'},
     role:{type:'string'},persona:{type:'string'},context:{type:'string'},
     model:{type:'string',description:'Model id it will run on'},
     effort:{type:'string',enum:['Low','Medium','High','Max']},
@@ -3053,7 +3056,20 @@ var USE_CHATBOT={name:'use_chatbot',
   params:{type:'object',properties:{
     prompt:{type:'string',description:'The prompt for your chatbot'}},
     required:['prompt']}};
-var MAIN_TOOLS=[GIVE_TASK,CREATE_EMPLOYEE,UPDATE_EMPLOYEE];
+var SITE_ACCESS={name:'site_access',
+  description:'Full access to everything in this website. action state returns the whole site snapshot (agents/settings masked keys, chats, Monitor, model results/groups, providers, Guide, section, draft, selection, test state). Other actions act on the site.',
+  params:{type:'object',properties:{
+    action:{type:'string',enum:['state','read_chat','clear_chat','set_draft','switch_agent','switch_section','open_drawer','close_drawer','open_settings','update_self','remove_employee','test_agent','verify_chatbot','open_chatbot','load_models','test_models','run_e2e_test','clear_saved_data']},
+    agent:{type:'string',description:'Agent name the action is about (omit for you / selected agent)'},
+    section:{type:'string',enum:['chat','agents','monitor','guide','settings']},
+    text:{type:'string',description:'Draft text for set_draft'},
+    name:{type:'string'},role:{type:'string'},persona:{type:'string'},context:{type:'string'},
+    model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
+    source_agent:{type:'string',description:'Agent whose configured API key/provider to reuse'},
+    models:{type:'array',items:{type:'string'},description:'Model ids for test_models'},
+    limit:{type:'number',description:'Messages to return for read_chat'}},
+    required:['action']}};
+var MAIN_TOOLS=[GIVE_TASK,CREATE_EMPLOYEE,UPDATE_EMPLOYEE,SITE_ACCESS];
 var EMPLOYEE_TOOLS=[USE_CHATBOT];
 /* Fetch with a timeout, but WITHOUT an AbortSignal: some phone webviews
    (the file viewer / in-app browser this prototype runs in) reject the
@@ -3312,7 +3328,7 @@ function updateEmployee(args){
     a.modelTests=src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null;
     a.lastTest=null;
   }
-  ['role','persona','context','model'].forEach(function(f){
+  ['name','role','persona','context','model'].forEach(function(f){
     if(args[f]!=null&&String(args[f])!=='')a[f]=String(args[f]);
   });
   if(EFFORTS.indexOf(args.effort)>=0)a.effort=args.effort;
@@ -3349,6 +3365,163 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
       return worker.name+' could not do it: '+(err&&err.message?err.message:'network error');
     });
 }
+
+/* Full site access for the Main Agent: a census of everything this
+   website has, readable and actionable through site_access. Access
+   information only — no rules on what it does with it. Raw API keys
+   are never returned: masked (set/not set + fingerprint) only. */
+function maskedAgent(a){
+  return {id:a.id,name:a.name,leader:!!a.leader,role:a.role,persona:a.persona,
+    context:a.context,provider:a.provider,baseUrl:a.baseUrl,model:a.model,
+    effort:a.effort,apiKey:a.apiKey?'masked (set, fingerprint '+keyFingerprint(a.apiKey)+')':'not set',
+    connected:isConnected(a),chatLink:a.leader?'(Main Agent has no chatbot)':(a.chatLink||''),
+    chatbot:a.leader?'none':chatbotAccessInfo(a),lastTest:a.lastTest,botTest:a.botTest,
+    modelTests:a.modelTests?{at:a.modelTests.at,provider:a.modelTests.provider,
+      stopped:!!a.modelTests.stopped,counts:modelTestCounts(a),
+      groups:groupModelsByCategory(a.modelTests.models||[]),
+      results:a.modelTests.results}:null,
+    stats:statsOf(a),chatMessages:histFor(a).length};
+}
+function siteState(){
+  var sel=targetAgent();
+  return JSON.stringify({
+    section:document.body.dataset.view||'chat',
+    sections:['chat','agents (Employees)','monitor','guide','settings'],
+    selectedAgent:sel.name,selectedModel:sel.model,selectedEffort:sel.effort,
+    composerDraft:(typeof ask!=='undefined'&&ask)?ask.value:'',
+    drawerOpen:document.body.classList.contains('drawer-open'),
+    agents:agents.map(maskedAgent),
+    chats:Object.keys(histories).map(function(k){
+      var a=agents.filter(function(x){return String(x.id)===String(k);})[0];
+      return {agent:a?a.name:k,messages:histories[k].length,
+        last:histories[k].length?String(histories[k][histories[k].length-1].content).slice(0,200):''};}),
+    monitor:{note:'Per-agent stats are in agents[].stats (calls, ok, fail, ms, tokIn, tokOut, tasks, tasksOk, tasksFail, taskMs, assigned, botChecks, botOk, botTries, botWork, lastAt). Chatbot work is 0 until a bridge exists.'},
+    testState:testState,
+    providers:(typeof PROVIDERS!=='undefined'?PROVIDERS:[]).map(function(p){
+      return {name:p.name,base:p.base,kind:p.kind,knownModels:p.models};}),
+    guide:['1 Add or open an employee','2 Open Settings (gear)','3 Provider and API key',
+      '4 Pick a model (Search models, grouped dropdown)','5 Load Models, Test All Models (1:30 per model)',
+      '6 Check Working/Failed, times, reasons (Timeout, 404, 429, 503)',
+      '7 Highlights Best overall/Best coding/Fastest, Filter, fastest first, tap to select',
+      '8 Test and Chatbot link checks on Employees, then ask the Leader in Chat',
+      'Keys, employees and chat are saved in this browser (localStorage '+STORE_KEY+'), refresh keeps them.'],
+    persisted:'localStorage '+STORE_KEY+' (agents incl. keys masked here, histories, targetId, draft) + multi-agent-view (current section)',
+    notConnected:'No workspace, files, terminal or browser yet. Chatbot bridge not connected: links can be verified/opened, no chatbot work is done. Mic/attach/Project buttons are placeholders with no function yet.'
+  },null,1);
+}
+function anyAgent(name){
+  if(!name)return agents[0];
+  return sourceAgentFor(name);
+}
+function siteAccess(args){
+  args=args||{};var act=args.action,a=anyAgent(args.agent);
+  if(act==='state')return Promise.resolve(siteState());
+  if(!a&&['read_chat','clear_chat','switch_agent','open_settings','remove_employee',
+      'test_agent','verify_chatbot','open_chatbot','load_models','test_models'].indexOf(act)>=0)
+    return Promise.resolve('There is no agent named "'+args.agent+'". Nothing was done.');
+  if(act==='read_chat'){
+    var h=histFor(a),lim=Math.max(1,Math.min(100,Number(args.limit)||20));
+    return Promise.resolve(a.name+' chat ('+h.length+' messages, last '+Math.min(lim,h.length)+'):\n'
+      +h.slice(-lim).map(function(m){return m.role+': '+m.content;}).join('\n'));
+  }
+  if(act==='clear_chat'){histFor(a).length=0;if(targetAgent()===a)initChat(a);
+    saveState();renderDrawer();return Promise.resolve(a.name+' chat cleared.');}
+  if(act==='set_draft'){if(typeof ask!=='undefined'&&ask){ask.value=String(args.text||'');
+    syncComposer();saveState();}return Promise.resolve('Composer draft set.');}
+  if(act==='switch_agent'){targetId=a.id;controlsSig='';renderControls();renderShelf();
+    saveState();return Promise.resolve('Now talking to '+a.name+'.');}
+  if(act==='switch_section'){setView(args.section||'chat',true);
+    return Promise.resolve('Section: '+(document.body.dataset.view||args.section)+'.');}
+  if(act==='open_drawer'){openDrawer();renderDrawer();return Promise.resolve('Drawer open.');}
+  if(act==='close_drawer'){closeDrawer();return Promise.resolve('Drawer closed.');}
+  if(act==='open_settings'){openSheet(a,'all');return Promise.resolve(a.name+' settings open.');}
+  if(act==='update_self'){
+    var me=agents[0];
+    if(args.source_agent){var src=sourceAgentFor(args.source_agent);
+      if(!src||!isConnected(src))return Promise.resolve('No configured key on "'+args.source_agent+'". Nothing changed.');
+      me.provider=src.provider;me.baseUrl=src.baseUrl;me.apiKey=src.apiKey;
+      me.modelTests=src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null;me.lastTest=null;}
+    ['name','role','persona','context','model'].forEach(function(f){
+      if(args[f]!=null&&String(args[f])!=='')me[f]=String(args[f]);});
+    if(EFFORTS.indexOf(args.effort)>=0){me.effort=args.effort;effort=args.effort;}
+    renderAgents();renderShelf();renderDrawer();saveState();
+    return Promise.resolve('Updated yourself: '+JSON.stringify(maskedAgent(me)));}
+  if(act==='remove_employee'){
+    if(a.leader)return Promise.resolve('The Main Agent cannot be removed.');
+    agents=agents.filter(function(x){return x!==a;});
+    if(targetId===a.id)targetId=agents[0].id;
+    renderAgents();renderShelf();renderDrawer();saveState();
+    return Promise.resolve(a.name+' removed.');}
+  if(act==='test_agent'){
+    var bot=(validChatLink(a)?verifyChatbot(a,false):Promise.resolve(null));
+    if(!isConnected(a))return bot.then(function(){
+      return a.name+': API not set up.'+(validChatLink(a)?' Chatbot check: '+JSON.stringify(a.botTest):'');});
+    return pingAgent(a).then(function(t){
+      return a.name+' working: replied "'+t.result+'" in '+t.ms+' ms.'
+        +(validChatLink(a)?' Chatbot: '+chatbotAccessInfo(a):'');
+    }).catch(function(err){return a.name+' did not reply: '+(err&&err.message?err.message:'error');});}
+  if(act==='verify_chatbot'){
+    if(a.leader)return Promise.resolve('Main Agent has no chatbot.');
+    if(!validChatLink(a))return Promise.resolve(a.name+': no valid chatbot link set.');
+    return checkChatbot(a).then(function(){return a.name+' chatbot link verified: '+linkHost(a)+' answered.';})
+      .catch(function(err){return a.name+' chatbot check failed: '+(err&&err.message?err.message:'');});}
+  if(act==='open_chatbot'){
+    if(!a.chatLink)return Promise.resolve(a.name+': no chatbot link set.');
+    window.open(normalizeChatLink(a.chatLink),'_blank');
+    return Promise.resolve(a.name+' chatbot opened: '+linkHost(a)+'.');}
+  if(act==='load_models'){
+    if(!a.baseUrl||!a.apiKey)return Promise.resolve(a.name+': provider/key not set up, no model list to load.');
+    var preset=matchProvider(a.provider);
+    var attempts=modelAttempts(preset,a.baseUrl,cleanKey(a.apiKey)),lastErr=null;
+    function tryNext(i){
+      if(i>=attempts.length)return Promise.resolve(a.name+' live model list could not be fetched ('
+        +(lastErr?lastErr.message:'network/CORS')+'). Known models: '
+        +(((preset&&preset.models)||[]).join(', ')||'none'));
+      return fetchWithTimeout(attempts[i].url,{headers:attempts[i].headers},20000)
+        .then(function(r){return r.text().then(function(text){
+          var json=null;try{json=JSON.parse(text);}catch(e){}
+          if(!r.ok)throw makeProviderError(json,r.status,r.headers);
+          var models=parseModels(json);
+          if(!models.length)throw new Error('provider returned an empty model list');
+          return a.name+' live models ('+models.length+'): '+models.join(', ')
+            +'\nGroups: '+JSON.stringify(groupModelsByCategory(models));
+        });}).catch(function(err){lastErr=err;return tryNext(i+1);});
+    }
+    return tryNext(0);}
+  if(act==='test_models'){
+    var list=(args.models&&args.models.length)?args.models
+      :((a.modelTests&&a.modelTests.models)||[]);
+    if(!list.length)return Promise.resolve('No models given and no saved model list for '+a.name+'.');
+    if(!isConnected(a))return Promise.resolve(a.name+': API not set up.');
+    var results={},chain=Promise.resolve();
+    list.forEach(function(m){chain=chain.then(function(){
+      var probe=Object.assign({},a,{model:m}),started=Date.now();
+      return callModel(probe,'Reply with exactly: OK',[{role:'user',content:'Reply with exactly: OK'}],
+          false,{effort:/pro/i.test(m)?'low':'none',timeoutMs:90000})
+        .then(function(out){results[m]={status:out.text?'ok':'fail',ms:Date.now()-started,
+          error:out.text?'':'empty reply',reason:'',timeoutMs:0,httpStatus:0};})
+        .catch(function(err){results[m]={status:'fail',ms:Date.now()-started,
+          error:String(err&&err.message?err.message:'error').slice(0,340),reason:'',
+          timeoutMs:(err&&err.timeoutMs)||0,httpStatus:(err&&err.status)||0};});
+    });});
+    return chain.then(function(){
+      a.modelTests={at:Date.now(),provider:a.provider,baseUrl:a.baseUrl,
+        keyHash:keyFingerprint(a.apiKey),models:list,results:results,stopped:false};
+      renderAgents();saveState();
+      return a.name+' model test results: '+JSON.stringify(results);});}
+  if(act==='run_e2e_test'){runEndToEndTest();
+    return Promise.resolve('End-to-end test started (API ping, chatbot, delegation per agent). '
+      +'Read action state for testState progress/results.');}
+  if(act==='clear_saved_data'){
+    try{localStorage.removeItem(STORE_KEY);}catch(e){}
+    agents=[defaultAgent()];nextId=2;effort='Low';targetId=1;
+    histories={1:[]};chatHistory=histories[1];loadedDraft='';
+    if(typeof ask!=='undefined'&&ask)ask.value='';
+    renderAgents();renderShelf();renderDrawer();syncComposer();flushState();
+    return Promise.resolve('All saved data cleared: agents, keys and chats removed from this browser.');}
+  return Promise.resolve('Unknown site_access action "'+act+'".');
+}
+
 /* One chat turn with the Main Agent. It talks like a normal chat; what it
    accesses (employees, create/update, delegation) is its own decision. */
 function callMainAgent(thinkingEl){
@@ -3359,6 +3532,7 @@ function callMainAgent(thinkingEl){
       if(t.name==='give_task_to_agent')return giveTaskToAgent(t.args.agent,t.args.task,thinkingEl);
       if(t.name==='create_employee')return createEmployee(t.args,thinkingEl);
       if(t.name==='update_employee')return updateEmployee(t.args);
+      if(t.name==='site_access')return siteAccess(t.args);
       return Promise.resolve('Unknown tool '+t.name+'.');
     },10).then(function(text){
       if(!text)throw new Error('the model returned an empty reply');
