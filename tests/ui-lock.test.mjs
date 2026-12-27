@@ -64,6 +64,11 @@ check('bottom nav frosted glass', html.includes('backdrop-filter:blur(22px) satu
 check('employee card ready dot no Ready text', html.includes('ready-dot') && html.includes('agentReady') && !html.includes('card-state') && readFileSync('UI.env','utf8').includes('EMPLOYEE_CARD=no Ready text'));
 check('provider icon only model below tick circles', html.includes('card-model-name') && html.includes('tick-circle') && html.includes('card-bot'));
 check('composer static anchored', html.includes('Composer STATIC') && html.includes('bottom:calc(90px') && readFileSync('UI.env','utf8').includes('COMPOSER_STATIC=fixed anchored'));
+check('context ring around send', html.includes('Context ring around send') && html.includes("setProperty('--ctx'") && !html.includes('id="ctxPct"'));
+check('effort in model menu no chip', !html.includes('id="effortBtn"') && html.includes('data-effort') && readFileSync('UI.env','utf8').includes('EFFORT_IN_MODEL_MENU'));
+check('model btn provider icon only', html.includes('providerIcon(provAgent)') && !html.includes('as-mbtn__t'));
+check('tv agent switcher', html.includes('data-switch-agent') && html.includes("cicon('monitor')"));
+check('top agent card removed', !html.includes('id="controlsToggle"') && !html.includes('id="chatControls"'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

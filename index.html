@@ -373,7 +373,7 @@ button.as-shelf__chip:hover,button.as-mbtn:hover{background:var(--kc-hover);colo
 .as-shelf .kiro-composer-chevron{width:11px;height:11px}
 .as-pick{display:flex;min-width:0;flex:0 1 auto;gap:0;align-items:center}
 .as-mbtn{min-width:0;max-width:100%;flex:0 1 auto}
-.as-mbtn__t,.as-shelf__proj{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.as-shelf__proj{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .as-ctx{flex:0 0 auto;gap:4px}
 .as-ctx__bar{width:24px;height:4px;border-radius:2px;background:var(--border-soft);overflow:hidden;display:block}
 .as-ctx__bar i{display:block;height:100%;width:0;background:var(--accent)}
@@ -1655,20 +1655,17 @@ html[data-design="1"] .sheet.slide-in{animation:settingsSlideIn .28s ease-out}
 
 /* Employees card: glowing ready dot, provider icon only, tick circles */
 html[data-design="1"] .agent h3>span.agent-name:first-child{line-height:20px;display:block}
-html[data-design="1"] .ready-dot{width:13px;height:13px;border-radius:50%;flex:none;margin-left:3px;
-  border:1px solid rgba(255,255,255,.35)}
-html[data-design="1"] .ready-dot.is-ready{background:radial-gradient(circle at 34% 28%,#DCFCE7 0,#4ADE80 38%,#22C55E 62%,#15803D 100%);
-  box-shadow:0 0 12px rgba(34,197,94,.95),0 2px 6px rgba(0,0,0,.6),inset 0 -2px 4px rgba(0,0,0,.35),inset 0 2px 3px rgba(255,255,255,.55)}
-html[data-design="1"] .ready-dot.is-not{background:radial-gradient(circle at 34% 28%,#FEE2E2 0,#F87171 38%,#EF4444 62%,#B91C1C 100%);
-  box-shadow:0 0 12px rgba(239,68,68,.9),0 2px 6px rgba(0,0,0,.6),inset 0 -2px 4px rgba(0,0,0,.35),inset 0 2px 3px rgba(255,255,255,.5)}
-html[data-design="1"] .card-model{display:block;margin-top:10px}
-html[data-design="1"] .card-prov{display:flex;align-items:center;justify-content:space-between;min-height:22px}
-html[data-design="1"] .card-prov .prov-ico{width:20px;height:20px}
-html[data-design="1"] .card-model-name{display:block;margin-top:5px;font:500 13px/18px "JetBrains Mono",monospace;
-  color:#E4E4E7;overflow-wrap:anywhere}
-html[data-design="1"] .tick-circle{width:20px;height:20px;border-radius:50%;flex:none;display:grid;place-items:center;
+html[data-design="1"] .agent h3{display:flex;align-items:center;gap:7px}
+html[data-design="1"] .agent h3 .prov-ico{width:18px;height:18px;flex:none}
+html[data-design="1"] .ready-dot{width:9px;height:9px;border-radius:50%;flex:none;margin-left:1px}
+html[data-design="1"] .ready-dot.is-ready{background:#22C55E}
+html[data-design="1"] .ready-dot.is-not{background:#EF4444}
+html[data-design="1"] .card-model{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}
+html[data-design="1"] .card-model-name{font:500 13px/18px "JetBrains Mono",monospace;
+  color:#E4E4E7;overflow-wrap:anywhere;min-width:0}
+html[data-design="1"] .tick-circle{width:16px;height:16px;border-radius:50%;flex:none;display:grid;place-items:center;
   border:1px solid #22C55E;color:#22C55E;background:transparent}
-html[data-design="1"] .tick-circle .ico{width:11px;height:11px;stroke-width:2.6}
+html[data-design="1"] .tick-circle .ico{width:9px;height:9px;stroke-width:2.6}
 html[data-design="1"] .card-bot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;
   font:500 12px/16px Inter,sans-serif;color:#A1A1AA}
 html[data-design="1"] .card-bot>span:first-child{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1683,6 +1680,20 @@ html[data-design="1"] .composer-wrap{position:fixed;left:50%;transform:translate
 }
 body[data-view="chat"] #mainAgent{padding-bottom:210px}
 main.view-in #mainAgent{animation:none} /* panel transform would move fixed composer */
+
+/* Context ring around send button (no % text/bar in shelf) */
+.as-ask .as-send{position:relative;--ctx:0}
+.as-ask .as-send::before{content:'';position:absolute;inset:-4px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(from -90deg,#A58AEB calc(var(--ctx)*1%),rgba(255,255,255,.16) 0);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px))}
+/* Model button: provider icon only; agent switch menu */
+.as-mbtn .prov-ico{width:18px;height:18px}
+.agent-menu{left:0;right:auto;bottom:calc(100% + 10px);min-width:230px}
+.agent-menu button{display:flex;align-items:center;gap:8px;width:100%}
+.agent-menu button small{margin-left:auto}
+.agent-menu button.is-on{background:var(--accent-tint)}
+.model-menu .kc-menu-heading{margin-top:8px}
 </style>
 </head>
 <body data-view="chat">
@@ -1714,25 +1725,6 @@ main.view-in #mainAgent{animation:none} /* panel transform would move fixed comp
     <div class="panel-h"><h2>Main Agent chat</h2><span class="sub" id="chatSub">Talk to the Main Agent</span></div>
     <div class="delegation-strip"><span>Delegation Status</span><span class="delegation-val" id="delegationVal">Leader coordinating employees</span></div>
     <p class="lead">This is your chat window with the Main Agent. Type in the Ask anything card below — it replies here, and it can hand work to your employees and bring the result back.</p>
-    <button type="button" id="controlsToggle" aria-expanded="false" aria-controls="chatControls"><span class="lead-ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg></span><span class="sum" id="controlsSummary">Chat settings</span><span class="chev"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></button>
-    <section class="controls" id="chatControls" aria-label="Chat controls">
-      <label class="ctl ctl-agent"><span>Agent</span>
-        <select id="agentSel" aria-label="Select agent"></select></label>
-      <label class="ctl ctl-model"><span>Model</span>
-        <select id="modelSel" aria-label="Select model"></select></label>
-      <div class="ctl ctl-effort"><span>Effort</span>
-        <div class="seg" id="effortSeg" role="group" aria-label="Reasoning effort">
-          <button type="button" data-effort-seg="Low">Low</button><button type="button" data-effort-seg="Medium">Medium</button><button type="button" data-effort-seg="High">High</button><button type="button" data-effort-seg="Max">Max</button>
-        </div></div>
-      <span class="ctl-status" id="targetStatus"></span><a id="chatLinkBtn" href="#" hidden></a>
-      <div class="ctl-actions">
-        
-        
-        
-        
-        
-      </div>
-    </section>
     <div class="chat-box" id="chatBox" aria-live="polite"></div>
 <div class="composer-wrap">
   <form class="as-ask" id="composer">
@@ -1754,20 +1746,12 @@ main.view-in #mainAgent{animation:none} /* panel transform would move fixed comp
     <button type="button" class="composer-orb" id="composerOrb" aria-label="Open menu — chats, new chat and settings" aria-expanded="false" aria-controls="drawer" title="Menu"></button>
   </form>
   <div class="as-shelf">
-    <button type="button" class="as-shelf__chip" id="shelfAgent" title="Main Agent" aria-label="Agent: Main Agent. Open settings"></button>
+    <span class="agent-switch-wrap" style="position:relative;display:inline-flex"><button type="button" class="as-shelf__chip" id="shelfAgent" title="Switch agent" aria-label="Switch agent" aria-haspopup="true" aria-expanded="false"></button><div class="model-menu agent-menu" id="agentMenu" hidden></div></span>
     <button type="button" class="as-shelf__chip" id="shelfProject" title="Project" aria-label="Project"></button>
     <span class="as-shelf__sp"></span>
-    <span class="as-ctx" title="Context used (estimate)"><span class="as-ctx__bar"><i id="ctxBar"></i></span><span id="ctxPct">0%</span></span>
     <div class="as-pick" style="position:relative">
       <button type="button" class="as-mbtn" id="modelBtn" aria-haspopup="true" aria-expanded="false"></button>
       <div class="model-menu" id="modelMenu" hidden></div>
-      <div class="as-effort-chip">
-        <button type="button" class="kc-effort-trigger" id="effortBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Reasoning effort: Low"></button>
-        <div class="kc-effort-menu" id="effortMenu" role="listbox" aria-label="Reasoning effort" hidden>
-          <div class="kc-menu-heading">Reasoning effort</div>
-          <div class="kc-menu-caption">Faster to deeper reasoning</div>
-        </div>
-      </div>
     </div>
   </div>
 </div>
@@ -2030,11 +2014,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.topnav a,.bottom-nav a'
     e.preventDefault();setView(a.dataset.view);
   });
 });
-$('controlsToggle').onclick=function(){
-  var c=$('chatControls'),open=!c.classList.contains('open');
-  c.classList.toggle('open',open);
-  this.setAttribute('aria-expanded',String(open));
-};
+/* top agent-switch card removed; agent switcher is the TV icon in the shelf */
 
 /* ---------- organized UI (React): instructions, Main Agent, agents, test ----------
    React renders the shell sections; the chat window, settings sheet and the
@@ -2502,13 +2482,12 @@ function bottomHTML(){
     var last=a.lastTest?(a.lastTest.ok?'Last: Passed · '+fmtMs(a.lastTest.ms).replace(' ',''):'Last: Failed'+(a.lastTest.status?' · '+a.lastTest.status:'')):'Last: not tested yet';
     var ready=agentReady(a);
     return '<article class="agent'+(a.leader?' is-leader':'')+'"><div class="row">'
-      +'<div class="agent-id"><h3><span class="agent-name">'+esc(a.name)+'</span>'
+      +'<div class="agent-id"><h3>'+providerIcon(a)+'<span class="agent-name">'+esc(a.name)+'</span>'
       +'<span class="ready-dot '+(ready?'is-ready':'is-not')+'" role="img" aria-label="'+(ready?'Ready':'Not ready')+'" title="'+(ready?'Ready':'Not ready')+'"></span></h3>'
       +'<div class="role">'+esc(a.leader?'Leader — Main Agent':(a.role||'Employee'))+'</div></div>'
       +'<button type="button" class="gear-btn" data-act="agent-settings" data-id="'+a.id+'" title="'+esc(a.name)+' settings" aria-label="'+esc(a.name)+' settings">'+icon('gear')+'</button></div>'
-      +'<div class="card-model"><span class="card-prov">'+providerIcon(a)
-      +(modelPass(a)?'<span class="tick-circle" role="img" aria-label="Model passed" title="Model passed">'+icon('tick')+'</span>':'')+'</span>'
-      +'<span class="card-model-name">'+esc(a.model||'No model selected')+'</span></div>'
+      +'<div class="card-model"><span class="card-model-name">'+esc(a.model||'No model selected')+'</span>'
+      +(modelPass(a)?'<span class="tick-circle" role="img" aria-label="Model passed" title="Model passed">'+icon('tick')+'</span>':'')+'</div>'
       +(!a.leader?'<div class="card-bot"><span>'+icon('link')+esc(hasLink?linkHost(a):'No chatbot link')+'</span>'
         +(botVerified(a)?'<span class="tick-circle" role="img" aria-label="Chatbot verified" title="Chatbot verified">'+icon('tick')+'</span>':'')+'</div>':'')
       +'<div class="card-last">'+esc(last)+'</div>'
@@ -2622,15 +2601,13 @@ function renderReact(){
     var ready=agentReady(a);
     return h('article',{className:'agent'+(a.leader?' is-leader':'')},
       h('div',{className:'row'},
-        h('div',{className:'agent-id'},h('h3',null,h('span',{className:'agent-name'},a.name),
+        h('div',{className:'agent-id'},h('h3',null,h('span',{dangerouslySetInnerHTML:{__html:providerIcon(a)}}),h('span',{className:'agent-name'},a.name),
           h('span',{className:'ready-dot '+(ready?'is-ready':'is-not'),role:'img','aria-label':ready?'Ready':'Not ready',title:ready?'Ready':'Not ready'})),
           h('div',{className:'role'},a.leader?'Leader — Main Agent':(a.role||'Employee'))),
         h(GearBtn,{act:'agent-settings',id:a.id,name:a.name})),
       h('div',{className:'card-model'},
-        h('span',{className:'card-prov'},
-          h('span',{dangerouslySetInnerHTML:{__html:providerIcon(a)}}),
-          modelPass(a)?h('span',{className:'tick-circle',role:'img','aria-label':'Model passed',title:'Model passed',dangerouslySetInnerHTML:{__html:icon('tick')}}):null),
-        h('span',{className:'card-model-name'},a.model||'No model selected')),
+        h('span',{className:'card-model-name'},a.model||'No model selected'),
+        modelPass(a)?h('span',{className:'tick-circle',role:'img','aria-label':'Model passed',title:'Model passed',dangerouslySetInnerHTML:{__html:icon('tick')}}):null),
       !a.leader?h('div',{className:'card-bot'},
         h('span',null,h('span',{className:'btn-ico',dangerouslySetInnerHTML:{__html:icon('link')}}),hasLink?linkHost(a):'No chatbot link'),
         botVerified(a)?h('span',{className:'tick-circle',role:'img','aria-label':'Chatbot verified',title:'Chatbot verified',dangerouslySetInnerHTML:{__html:icon('tick')}}):null):null,
@@ -3107,7 +3084,13 @@ document.querySelector('[data-act="mic"]').innerHTML=cicon('mic');
 send.innerHTML=cicon('up');
 $('composerOrb').onclick=function(){openDrawer();};
 $('shelfAgent').innerHTML=cicon('monitor')+'<span>Main Agent</span>';
-$('shelfAgent').onclick=function(){openSheet(agents[0],'all');};
+$('shelfAgent').onclick=function(e){e.stopPropagation();var open=$('agentMenu').hidden;closeMenus();$('agentMenu').hidden=!open;$('shelfAgent').setAttribute('aria-expanded',String(open));};
+$('agentMenu').addEventListener('click',function(e){
+  var b=e.target.closest('[data-switch-agent]');if(!b)return;
+  targetId=Number(b.dataset.switchAgent);closeMenus();controlsSig='';shelfSig='';
+  renderControls();renderShelf();saveState();
+  toast('Talking to '+targetAgent().name+'.');
+});
 $('shelfProject').innerHTML=cicon('folder')+'<span class="as-shelf__proj">Project</span>';
 $('shelfProject').onclick=function(){toast('Project linking comes with the real build.');};
 
@@ -3117,8 +3100,8 @@ menuBtns[1].innerHTML=cicon('wand')+'Refine prompt';
 menuBtns[2].innerHTML='<span aria-hidden="true" style="width:16px;text-align:center">/</span>Slash commands';
 var plusBtn=document.querySelector('[data-act="plus"]'),plusMenu=$('plusMenu');
 function closeMenus(){plusMenu.hidden=true;plusBtn.setAttribute('aria-expanded','false');
-  $('effortMenu').hidden=true;$('effortBtn').setAttribute('aria-expanded','false');
-  $('modelMenu').hidden=true;$('modelBtn').setAttribute('aria-expanded','false');}
+  $('modelMenu').hidden=true;$('modelBtn').setAttribute('aria-expanded','false');
+  var am=$('agentMenu');if(am){am.hidden=true;$('shelfAgent').setAttribute('aria-expanded','false');}}
 plusBtn.onclick=function(e){e.stopPropagation();var open=plusMenu.hidden;closeMenus();plusMenu.hidden=!open;plusBtn.setAttribute('aria-expanded',String(open));};
 Array.prototype.forEach.call(menuBtns,function(b){b.onclick=function(){closeMenus();
   if(b.dataset.menu==='slash'){ask.value='/';ask.focus();syncComposer();}
@@ -3127,7 +3110,7 @@ var micBtn=document.querySelector('[data-act="mic"]');
 micBtn.onclick=function(){micBtn.classList.toggle('is-live');
   toast(micBtn.classList.contains('is-live')?'Listening… (prototype)':'Voice off.');};
 
-var ctxBarEl=$('ctxBar'),ctxPctEl=$('ctxPct');
+/* context % shown as ring around send button */
 var syncQueued=false,lastPct=-1,lastExpanded=false,lastHeight=44;
 var wrapAt=42;
 function measureWrapAt(){wrapAt=Math.max(24,Math.floor((form.clientWidth-150)/7.2));}
@@ -3141,7 +3124,7 @@ function syncComposer(){
     var dis=chatBusy||!v.trim();
     if(send.disabled!==dis)send.disabled=dis;
     var pct=Math.min(100,Math.round(len/40));
-    if(pct!==lastPct){lastPct=pct;ctxBarEl.style.width=pct+'%';ctxPctEl.textContent=pct+'%';}
+    if(pct!==lastPct){lastPct=pct;send.style.setProperty('--ctx',pct);send.title='Send (Enter) · Context '+pct+'%';}
     /* Normal typing stays on one line: skip the height measurement
        entirely (it forced a full layout on every keystroke). Only
        measure when the text can actually wrap or shrink back. */
@@ -3167,43 +3150,47 @@ form.addEventListener('submit',function(e){
   var req=ask.value.trim();if(!req||chatBusy)return;
   ask.value='';syncComposer();closeMenus();saveState();
   setView('chat',true); /* sending from any tab lands in the chat */
-  if(isPhone()){$('chatControls').classList.remove('open');
-    $('controlsToggle').setAttribute('aria-expanded','false');}
+
   askMainAgent(req,false);
 });
 
 /* shelf: model (only models whose API is set up) + effort */
 var shelfSig='';
 function renderShelf(){
-  var sig=effort+'|'+agents.map(function(a){return a.id+':'+a.name+':'+a.provider+':'+a.model+':'+(a.apiKey?1:0);}).join('|');
+  var sig=effort+'|'+targetId+'|'+agents.map(function(a){return a.id+':'+a.name+':'+a.provider+':'+a.model+':'+(a.apiKey?1:0);}).join('|');
   if(sig===shelfSig)return;shelfSig=sig;
   var ready=agents.filter(function(a){return a.apiKey&&a.model;});
   var leader=agents[0];
-  $('modelBtn').innerHTML='<span class="as-mbtn__t">'+esc(ready.length?(leader.model||ready[0].model):'Auto')+'</span>'+cicon('down');
-  $('modelBtn').title=ready.length?'Model: '+(leader.model||ready[0].model):'Please enter your API in settings';
-  $('effortBtn').innerHTML=cicon('spark')+'<span>Effort · '+esc(effort)+'</span>'+cicon('down');
-  $('effortBtn').setAttribute('aria-label','Reasoning effort: '+effort);
-  $('effortMenu').innerHTML='<div class="kc-menu-heading">Reasoning effort</div><div class="kc-menu-caption">Faster to deeper reasoning</div>'
+  var cur=targetAgent();
+  $('shelfAgent').innerHTML=cicon('monitor')+'<span>'+esc(cur.name)+'</span>';
+  $('shelfAgent').title='Switch agent — now '+cur.name;
+  $('agentMenu').innerHTML=agents.map(function(a){
+    return '<button type="button" data-switch-agent="'+a.id+'" class="'+(a.id===targetId?'is-on':'')+'">'
+      +providerIcon(a)+'<span>'+esc(a.name)+'</span><small>'+esc(a.leader?'Leader':(a.role||'Employee'))+(a.model?' · '+esc(a.model):'')+'</small>'
+      +(a.id===targetId?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('');
+  var provAgent=leader.provider?leader:(ready[0]||leader);
+  $('modelBtn').innerHTML=(providerIcon(provAgent)||cicon('spark'))+cicon('down');
+  $('modelBtn').title=ready.length?'Model: '+(leader.model||ready[0].model)+' · Effort '+effort:'Please enter your API in settings';
+  $('modelBtn').setAttribute('aria-label',$('modelBtn').title);
+  var effortHTML='<div class="kc-menu-heading">Reasoning effort</div><div class="kc-menu-caption">Faster to deeper reasoning</div>'
     +EFFORTS.map(function(v){return '<button type="button" role="option" aria-selected="'+(v===effort)+'" class="kc-effort-option'+(v===effort?' is-on':'')+'" data-effort="'+v+'"><span>'+v+'</span>'+(v===effort?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('');
-
-  $('modelMenu').innerHTML=ready.length
+  $('modelMenu').innerHTML=(ready.length
     ? ready.map(function(a){return '<button type="button" data-model-agent="'+a.id+'"><span>'+esc(a.model)+'</span><small>'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</small></button>';}).join('')
-    : '<div class="none">Please enter your API in settings</div>';
+    : '<div class="none">Please enter your API in settings</div>')+effortHTML;
 
 }
 $('modelBtn').onclick=function(e){e.stopPropagation();var open=$('modelMenu').hidden;closeMenus();$('modelMenu').hidden=!open;$('modelBtn').setAttribute('aria-expanded',String(open));};
-$('effortBtn').onclick=function(e){e.stopPropagation();var open=$('effortMenu').hidden;closeMenus();$('effortMenu').hidden=!open;$('effortBtn').setAttribute('aria-expanded',String(open));};
-$('effortMenu').addEventListener('click',function(e){
-  var b=e.target.closest('[data-effort]');if(!b)return;
-  effort=b.dataset.effort;agents[0].effort=effort;closeMenus();renderShelf();renderAgents();
-});
+/* effort lives inside the model picker menu now */
 $('modelMenu').addEventListener('click',function(e){
+  var eb=e.target.closest('[data-effort]');
+  if(eb){effort=eb.dataset.effort;agents[0].effort=effort;shelfSig='';renderShelf();renderAgents();
+    $('modelMenu').hidden=false;$('modelBtn').setAttribute('aria-expanded','true');return;}
   var b=e.target.closest('[data-model-agent]');if(!b)return;
   closeMenus();openSheet(agents.filter(function(a){return a.id==b.dataset.modelAgent;})[0],'api');
 });
 document.addEventListener('pointerdown',function(e){
-  if(plusMenu.hidden&&$('effortMenu').hidden&&$('modelMenu').hidden)return;
-  if(!e.target.closest('#plusMenu,[data-act="plus"],.as-pick'))closeMenus();
+  if(plusMenu.hidden&&$('modelMenu').hidden&&$('agentMenu').hidden)return;
+  if(!e.target.closest('#plusMenu,[data-act="plus"],.as-pick,.agent-switch-wrap'))closeMenus();
 },{passive:true});
 document.addEventListener('keydown',function(e){
   if(e.key==='Escape'){closeMenus();closeSheet();closeDrawer();}
@@ -3211,6 +3198,7 @@ document.addEventListener('keydown',function(e){
 /* ---------- chat controls: every needed selector in one place ---------- */
 var controlsSig='',controlsTargetShown=0;
 function renderControls(){
+  if(!$('agentSel')){if(controlsTargetShown!==targetId){controlsTargetShown=targetId;renderChatForTarget();}return;}
   if(!agents.some(function(a){return a.id===targetId;}))targetId=agents[0].id;
   var a=targetAgent();
   var sig=targetId+'|'+agents.map(function(x){
@@ -3252,16 +3240,16 @@ function renderControls(){
   }
   if(controlsTargetShown!==targetId){controlsTargetShown=targetId;renderChatForTarget();}
 }
-$('agentSel').addEventListener('change',function(){
+if($('agentSel'))$('agentSel').addEventListener('change',function(){
   targetId=Number(this.value);renderControls();saveState();
 });
-$('modelSel').addEventListener('change',function(){
+if($('modelSel'))$('modelSel').addEventListener('change',function(){
   if(!this.value)return;
   var a=targetAgent();a.model=this.value;
   renderAgents();renderShelf();
   toast(a.name+' model: '+a.model);
 });
-$('effortSeg').addEventListener('click',function(e){
+if($('effortSeg'))$('effortSeg').addEventListener('click',function(e){
   var b=e.target.closest('[data-effort-seg]');if(!b)return;
   var a=targetAgent();a.effort=b.dataset.effortSeg;
   if(a.leader)effort=a.effort;
