@@ -67,7 +67,7 @@ check('composer static anchored', html.includes('Composer STATIC') && html.inclu
 check('context ring around send', html.includes('Context ring around send') && html.includes("setProperty('--ctx'") && !html.includes('id="ctxPct"'));
 check('effort in model menu no chip', !html.includes('id="effortBtn"') && html.includes('data-effort') && readFileSync('UI.env','utf8').includes('EFFORT_IN_MODEL_MENU'));
 check('model btn provider icon only', html.includes('providerIcon(provAgent)') && !html.includes('as-mbtn__t'));
-check('tv agent switcher', html.includes('data-switch-agent') && html.includes("cicon('monitor')"));
+check('tv agent switcher', html.includes('data-switch-agent') && html.includes("cicon('bot')"));
 check('top agent card removed', !html.includes('id="controlsToggle"') && !html.includes('id="chatControls"'));
 check('settings all open', !html.includes('<details class="setup-card"') && html.includes('setup-head'));
 check('lucide funnel bigger tick', html.includes('Lucide funnel') && html.includes('.working-circle .ico{width:26px'));
