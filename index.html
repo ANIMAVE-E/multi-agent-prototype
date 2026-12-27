@@ -1505,6 +1505,25 @@ html[data-design="1"] .link-row .link-test-btn{flex:none;width:auto;min-height:5
   padding:0 16px;border-radius:16px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;
   background:#FFFFFF;border:1px solid #FFFFFF;color:#000000;font-weight:600}
 html[data-design="1"] .link-row .link-test-btn .ico{width:16px;height:16px}
+
+/* timer + Working/Failed/Timeout total bar scrolls normally, never sticks */
+html[data-design="1"] .times-summary{position:static;top:auto;z-index:auto;background:transparent;padding:0}
+html[data-design="1"] .model-tabs{position:static}
+/* Fast/Light/Research first dropdown inside the table */
+html[data-design="1"] details.flr-group>summary{min-height:52px}
+html[data-design="1"] details.flr-group>details.mgroup{border-top:1px solid #27272A;margin:0;padding:0 4px}
+html[data-design="1"] details.flr-group>details.mgroup>summary{min-height:48px}
+html[data-design="1"] .mgroup-h{align-items:center}
+html[data-design="1"] .mgroup-h .gt{flex:1 1 auto;min-width:0}
+html[data-design="1"] .mgroup-h .gt b{white-space:normal;overflow-wrap:anywhere}
+html[data-design="1"] .mgroup-h .gc{flex:none;white-space:nowrap}
+html[data-design="1"] .times-list .mgroup-h .gt span,
+html[data-design="1"] #test details.mgroup details.mgroup .mgroup-h .gt span{display:none}
+html[data-design="1"] #test details.mgroup details.mgroup{background:#0A0A0D;border:1px solid #27272A;border-radius:16px;padding:0 12px;margin-top:8px}
+
+html[data-design="1"] .mgroup-h .gt{flex:1 1 0;min-width:0}
+html[data-design="1"] .mgroup-h .gt b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-design="1"] .mgroup-h .gc{font-size:11px;padding:3px 8px}
 </style>
 </head>
 <body data-view="chat">
@@ -2179,7 +2198,7 @@ function savedCatDetailsHTML(a,results,list,tabKey,capKey){
   return groupModelsByCategory(list).map(function(g){
     var gOk=g.models.filter(function(m){return results[m].status==='ok';}).length;
     var gFail=g.models.filter(function(m){return results[m].status==='fail';}).length;
-    var count=gOk+' passed · '+gFail+' failed';
+    var count='✓ '+gOk+' · ✕ '+gFail;
     /* fastest first — passed by reply ms, then failed by time taken */
     var inGroup=g.models.slice().sort(function(x,y){
       var rank=function(m){return results[m].status==='ok'?0:1;};
@@ -2495,6 +2514,7 @@ function renderReact(){
       })());
   }
   if(!reactRoots)reactRoots={top:ReactDOM.createRoot(top),bottom:ReactDOM.createRoot(bottom)};
+  requestAnimationFrame(function(){nestFastLightResearch(document.getElementById('test'));});
   reactRoots.top.render(h(Instructions));
   reactRoots.bottom.render(h(React.Fragment,null,h(AgentsPanel),h(TestPanel)));
 }
@@ -3453,6 +3473,34 @@ var activeModelTest=null; /* {agentId,startedAt} while a run is live */
 
 /* ---------- agent settings sheet ---------- */
 var sheetAgent=null,sheetIsNew=false;
+
+/* Fast / Light / Research live inside the first dropdown of the
+   category table; tapping it shows those three sections in the
+   same table instead of three separate cards. */
+function nestFastLightResearch(root){
+  if(!root)return;
+  var keys={balanced:1,light:1,specialist:1};
+  var parents=[];
+  Array.prototype.forEach.call(root.querySelectorAll('details.mgroup'),function(d){
+    var cat=d.dataset.cat||String(d.dataset.groupKey||'').split(':').pop();
+    if(keys[cat]&&d.parentElement&&parents.indexOf(d.parentElement)<0)parents.push(d.parentElement);
+  });
+  parents.forEach(function(parent){
+    if(parent.querySelector(':scope > details.flr-group'))return;
+    var kids=Array.prototype.filter.call(parent.querySelectorAll(':scope > details.mgroup'),function(d){
+      var cat=d.dataset.cat||String(d.dataset.groupKey||'').split(':').pop();return keys[cat];
+    });
+    if(kids.length<2)return;
+    var total=0;kids.forEach(function(d){var m=/\d+/.exec((d.querySelector('.gc')||{}).textContent||'');total+=m?Number(m[0]):0;});
+    var wrap=document.createElement('details');wrap.className='mgroup flr-group';
+    wrap.innerHTML='<summary class="mgroup-h"><span class="gic">'+icon('zap')+'</span>'
+      +'<span class="gt"><b>Fast · Light · Research</b><span>Fast everyday, Light &amp; cheapest, Research &amp; agents</span></span>'
+      +'<span class="gc">'+total+' models</span><span class="chev">'+icon('down')+'</span></summary>';
+    var first=parent.querySelector(':scope > details.mgroup');
+    parent.insertBefore(wrap,first);
+    kids.forEach(function(d){wrap.appendChild(d);});
+  });
+}
 function openSheet(a,focus,isNew){
   sheetAgent=a;sheetIsNew=!!isNew;
   $('sheet').innerHTML=
@@ -3807,7 +3855,7 @@ function openSheet(a,focus,isNew){
       +capFilterHTML(loadedModels,null,capFilter,'data-cap-opt-settings')
       +searchHTML()+'</div>'
       +'<div class="times-list">'+body+'</div>';
-    box.hidden=false;
+    box.hidden=false;nestFastLightResearch(box);
     bindCapFilter(box,renderCatalog);
     bindModelSearch(box,renderCatalog);
     bindModelRows(box,renderCatalog);
@@ -3889,7 +3937,7 @@ function openSheet(a,focus,isNew){
         var all=models.filter(function(m){return modelCategory(m).key===g.cat.key;});
         var gOk=all.filter(function(m){return results[m].status==='ok';}).length;
         var gFail=all.filter(function(m){return results[m].status==='fail';}).length;
-        var count=gOk+' passed · '+gFail+' failed';
+        var count='✓ '+gOk+' · ✕ '+gFail;
         var inGroup=g.models.slice().sort(function(x,y){
           var rank={ok:0,running:1,waiting:2,untested:3,fail:4};
           return rank[results[x].status]-rank[results[y].status]
@@ -3919,7 +3967,7 @@ function openSheet(a,focus,isNew){
       +capFilterHTML(models,results,capFilter,'data-cap-opt-settings')
       +searchHTML()+'</div>'
       +'<div class="times-list">'+body+'</div>';
-    box.hidden=false;
+    box.hidden=false;nestFastLightResearch(box);
     Array.prototype.forEach.call(box.querySelectorAll('[data-times-tab]'),function(btn){
       btn.onclick=function(){timesTab=btn.dataset.timesTab;rerender();};
     });
