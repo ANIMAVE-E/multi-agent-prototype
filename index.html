@@ -955,7 +955,7 @@ details.step>p{padding:0 14px 14px 49px}
   .composer-orb::before{content:"";display:block;width:11px;height:11px;margin:5px 5px 0 0;
     border-radius:50%;background:radial-gradient(circle at 31% 22%,#7d879c,#374359 45%,#1b2535 96%);
     border:.5px solid #9590b5;box-shadow:inset 0 1px 1px #ffffff2b,0 2px 3px #0006}
-  .as-shelf{margin-right:42px;padding-bottom:7px}
+  .as-shelf{margin-right:8px;margin-left:8px;padding-bottom:7px}
   .as-shelf .shelf-dots{position:absolute;right:-35px;top:50%;transform:translateY(-50%);
     width:30px;height:32px;min-height:32px;padding:5px;display:grid;place-items:center;
     border-radius:50%;background:transparent;border:0;box-shadow:none;color:#d1dbee;
@@ -1536,8 +1536,7 @@ html[data-design="1"] .agent h3{display:flex;align-items:center;gap:8px;min-widt
 /* Composer shelf: original full width/right alignment, tucked behind
    below the composer card, vertical dots outside the shelf right. */
 @media(max-width:899.98px){
-  html[data-design="1"] .as-shelf{margin:-3px 12px 0 8px}
-  html[data-design="1"] .as-shelf .shelf-dots{right:-26px;width:24px}
+  html[data-design="1"] .as-shelf{margin:-3px 8px 0 8px}
 }
 /* NAV C Floating Pill — polished: balanced, aligned, safe-area */
 @media(max-width:1023px){
@@ -1562,6 +1561,37 @@ a,button,[role="button"],input,select,textarea,label{-webkit-tap-highlight-color
 .bottom-nav a:focus-visible,.topnav a:focus-visible,button:focus-visible{outline:2px solid #FFFFFF;outline-offset:2px}
 html[data-design="1"] .bottom-nav a.is-on{background:#FFFFFF!important;color:#000000!important;border-radius:999px}
 ::selection{background:#FFFFFF;color:#000000}
+
+/* Fix list 2026-12-28: setup card contains all, declutter, alignment */
+html[data-design="1"] .setup-body{padding:12px 14px 16px}
+html[data-design="1"] .setup-body .field{margin-bottom:12px}
+html[data-design="1"] .sheet-actions-fixed{background:#111116;top:0;padding:8px 0}
+html[data-design="1"] .picks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+html[data-design="1"] .pick{min-width:0;overflow:hidden;padding:10px}
+html[data-design="1"] .pick .pick-main{min-width:0;max-width:100%}
+html[data-design="1"] .pick .pl{overflow-wrap:anywhere}
+html[data-design="1"] .pick .pm{white-space:normal;overflow-wrap:anywhere;word-break:break-word;max-width:100%}
+html[data-design="1"] .tabs-card{background:#0A0A0D;border:1px solid #27272A;border-radius:16px;margin-top:10px;overflow:hidden}
+html[data-design="1"] .tabs-card>summary{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 12px;cursor:pointer;list-style:none;color:#F5F5F7;font:600 13px/16px Inter,sans-serif}
+html[data-design="1"] .tabs-card>summary::-webkit-details-marker{display:none}
+html[data-design="1"] .tabs-card>summary .chev{margin-left:auto;display:grid;place-items:center;color:#A1A1AA;transition:transform .2s}
+html[data-design="1"] .tabs-card[open]>summary .chev{transform:rotate(180deg)}
+html[data-design="1"] .tabs-card .model-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;overflow:visible;background:transparent;border:0;border-top:1px solid #27272A;border-radius:0;padding:10px;margin:0}
+html[data-design="1"] .tabs-card .model-tabs button{display:flex;align-items:center;gap:8px;justify-content:flex-start;min-height:44px;padding:8px 12px;border:1px solid #27272A;border-radius:12px;background:#111116;text-align:left}
+html[data-design="1"] .tabs-card .model-tabs button .ico{width:16px;height:16px;flex:none}
+html[data-design="1"] .tabs-card .model-tabs button b{margin-left:auto}
+html[data-design="1"] .tabs-card .model-tabs button.is-on{background:#FFFFFF;color:#000000;border-color:#FFFFFF}
+html[data-design="1"] .more-settings{padding:2px 12px;margin-bottom:10px}
+html[data-design="1"] .more-settings>summary{min-height:42px;padding:4px 0}
+html[data-design="1"] .agent .gear-btn{width:44px;height:44px;background:transparent;border:0;border-radius:0;color:#D4D4D8}
+html[data-design="1"] .agent .gear-btn:hover{background:transparent;border:0;color:#FFFFFF}
+html[data-design="1"] .agent .gear-btn .ico{width:26px;height:26px}
+html[data-design="1"] .agent h3{align-items:center;line-height:20px}
+html[data-design="1"] .agent h3>span:first-child{display:inline-flex;align-items:center;flex:none;line-height:0}
+html[data-design="1"] .agent .prov-ico{width:20px;height:20px}
+html[data-design="1"] .add-employee-row{margin-top:12px}
+html[data-design="1"] .add-employee-btn{width:100%;min-height:48px;border-radius:999px;border:1px solid #FFFFFF;background:#FFFFFF;color:#000000;font:600 14px/18px Inter,sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+html[data-design="1"] .add-employee-btn .ico{width:16px;height:16px}
 </style>
 </head>
 <body data-view="chat">
@@ -1585,11 +1615,6 @@ html[data-design="1"] .bottom-nav a.is-on{background:#FFFFFF!important;color:#00
 </aside>
 <div class="drawer-scrim" id="drawerScrim"></div>
 <div class="app-main">
-<header class="topbar">
-  <button class="ib" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="drawer"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-  <div class="brand-block"><div class="brand-name">Multi Agent Prototype</div><div class="view-title" id="viewTitle">Leader · Active Orchestrator</div></div><button type="button" class="top-add" id="topAddBtn" hidden>+ Add employee</button>
-  <div class="main-status" id="mainStatusPill"><span class="dot"></span><span id="mainStatusIcon"></span><span id="mainStatusText">Main Agent</span></div>
-</header>
 
 <main id="main">
   <div id="reactTop"></div>
@@ -1635,7 +1660,7 @@ html[data-design="1"] .bottom-nav a.is-on{background:#FFFFFF!important;color:#00
         <button type="submit" class="as-send" id="sendBtn" disabled aria-label="Send" title="Send (Enter)"></button>
       </span>
     </div>
-    <button type="button" class="composer-orb" id="composerOrb" aria-label="Show chats and history" title="Chats"></button>
+    <button type="button" class="composer-orb" id="composerOrb" aria-label="Open menu — chats, new chat and settings" aria-expanded="false" aria-controls="drawer" title="Menu"></button>
   </form>
   <div class="as-shelf">
     <button type="button" class="as-shelf__chip" id="shelfAgent" title="Main Agent" aria-label="Agent: Main Agent. Open settings"></button>
@@ -1653,7 +1678,6 @@ html[data-design="1"] .bottom-nav a.is-on{background:#FFFFFF!important;color:#00
         </div>
       </div>
     </div>
-    <button type="button" class="shelf-dots" id="shelfDots" aria-label="More options — Main Agent settings" title="More options"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="12" cy="5" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="12" cy="19" r="2.4"/></svg></button>
   </div>
 </div>
   </section>
@@ -1708,7 +1732,15 @@ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.
 clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
 x:'<path d="M5 5l14 14M19 5L5 19"/>',
 filter:'<path d="M4 5h16l-6.2 7.2V19l-3.6-2v-4.8Z"/>',
-link:'<path d="M10 14a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1L11 5.9"/><path d="M14 10a5 5 0 0 0-7.1 0L4.5 12.4a5 5 0 0 0 7.1 7.1L13 18.1"/>'};
+link:'<path d="M10 14a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1L11 5.9"/><path d="M14 10a5 5 0 0 0-7.1 0L4.5 12.4a5 5 0 0 0 7.1 7.1L13 18.1"/>',
+/* downloaded Lucide icons (lucide-static, ISC), monochrome */
+rcheck:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+rx:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+rclock:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+r404:'<path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+r429:'<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+r503:'<path d="M7 2h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-5"/><path d="M10 10 2.5 2.5C2 2 2 2.5 2 5v3a2 2 0 0 0 2 2h6z"/><path d="M22 17v-1a2 2 0 0 0-2-2h-1"/><path d="M4 14a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16.5l1-.5.5.5-8-8H4z"/><path d="M6 18h.01"/><path d="m2 2 20 20"/>',
+rlayers:'<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>'};
 function icon(n,cls){return '<svg class="'+(cls||'ico')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+P[n]+'</svg>';}
 function cicon(n){return icon(n,'kiro-composer-icon'+(n==='down'?' kiro-composer-chevron':''));}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
@@ -1823,14 +1855,14 @@ function toast(msg){var t=$('toast');t.textContent=msg;t.classList.add('show');c
 /* ---------- left pane ---------- */
 function openDrawer(){
   $('drawer').classList.add('open');$('drawerScrim').classList.add('open');
-  $('menuBtn').setAttribute('aria-expanded','true');
+  var mb=$('menuBtn');if(mb)mb.setAttribute('aria-expanded','true');var orb=$('composerOrb');if(orb)orb.setAttribute('aria-expanded','true');
 }
 function closeDrawer(){
   var d=$('drawer');if(!d)return;
   d.classList.remove('open');$('drawerScrim').classList.remove('open');
-  $('menuBtn').setAttribute('aria-expanded','false');
+  var mb=$('menuBtn');if(mb)mb.setAttribute('aria-expanded','false');var orb=$('composerOrb');if(orb)orb.setAttribute('aria-expanded','false');
 }
-$('menuBtn').onclick=openDrawer;
+var _mb=$('menuBtn');if(_mb)_mb.onclick=openDrawer;
 var _tab=$('topAddBtn');if(_tab)_tab.onclick=function(){handleAction('add-agent',0);};
 $('drawerScrim').onclick=closeDrawer;
 /* Chat history in the left pane: one row per agent that has messages. */
@@ -2406,7 +2438,8 @@ function bottomHTML(){
     +'<div class="panel-h"><h2>Employees</h2><span class="sub">'
     +(agents.length===1?'Main Agent only — add your first employee when you need one':(agents.length-1)+' employee'+(agents.length===2?'':'s')+' under the Main Agent')
     +'</span></div>'
-    +'<div class="grid">'+cards+'</div></section>'
+    +'<div class="grid">'+cards+'</div>'
+    +'<div class="add-employee-row"><button type="button" class="add-employee-btn" data-act="add-agent">'+icon('plus')+'Add employee</button></div></section>'
     +'<section class="panel" id="test" style="margin-top:16px"><div class="eyebrow">Proof</div>'
     +'<div class="panel-h"><h2>End-to-end test</h2><span class="sub">Live checks, nothing faked</span><span class="sp"></span>'
     +'<button type="button" class="btn2 primary" data-act="run-test"'+(testState.running?' disabled':'')+'>'
@@ -2519,7 +2552,8 @@ function renderReact(){
       h('div',{className:'panel-h'},h('h2',null,'Employees'),
         h('span',{className:'sub'},(agents.length===1
           ?'Main Agent only — add your first employee when you need one':(agents.length-1)+' employee'+(agents.length===2?'':'s')+' under the Main Agent'))),
-      h('div',{className:'grid'},agents.map(function(a){return h(AgentCard,{key:a.id,agent:a});})));
+      h('div',{className:'grid'},agents.map(function(a){return h(AgentCard,{key:a.id,agent:a});})),
+      h('div',{className:'add-employee-row'},h('button',{type:'button',className:'add-employee-btn',onClick:function(){handleAction('add-agent',0);}},h('span',{dangerouslySetInnerHTML:{__html:icon('plus')}}),'Add employee')));
   }
   function TestPanel(){
     var pass=testState.steps.filter(function(s){return s.status==='pass';}).length;
@@ -2967,7 +3001,6 @@ document.querySelector('[data-act="plus"]').innerHTML=cicon('plus')
 document.querySelector('[data-act="mic"]').innerHTML=cicon('mic');
 send.innerHTML=cicon('up');
 $('composerOrb').onclick=function(){openDrawer();};
-$('shelfDots').onclick=function(){openSheet(agents[0],'all');};
 $('shelfAgent').innerHTML=cicon('monitor')+'<span>Main Agent</span>';
 $('shelfAgent').onclick=function(){openSheet(agents[0],'all');};
 $('shelfProject').innerHTML=cicon('folder')+'<span class="as-shelf__proj">Project</span>';
@@ -3563,7 +3596,7 @@ function openSheet(a,focus,isNew){
     '<div class="head"><div><h2 id="sheetTitle">'+esc(a.name)+' — Settings</h2>'
     +'<p class="sub">FINAL Design 1 · '+(a.leader?'Leader Sheet · No chatbot link':'Employee Sheet')+'</p></div>'
     +'<button type="button" class="ib" id="sheetClose" aria-label="Close">'+icon('x')+'</button></div>'
-    +'<details class="setup-card"'+(isConnected(a)?'':' open')+'><summary><span class="setup-title">Agent setup</span>'
+    +'<details class="setup-card" open><summary><span class="setup-title">Agent setup</span>'
     +'<span class="setup-sub">'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</span><span class="chev">'+icon('down')+'</span></summary>'
     +'<div class="setup-body"><div class="two"><div class="field"><label for="fName">Name</label><input id="fName" value="'+esc(a.name)+'"></div>'
     +'<div class="field"><label for="fRole">Role</label><input id="fRole" value="'+esc(a.role)+'" placeholder="e.g. Coder, Reviewer, Researcher"></div></div>'
@@ -3575,7 +3608,7 @@ function openSheet(a,focus,isNew){
     +'</div>'
     +'<div class="field"><label for="fKey">API key</label><input id="fKey" type="password" value="'+esc(a.apiKey)+'" placeholder="Paste API key" autocomplete="off">'
     +'<div class="hint" id="keyHint">Models load below automatically.</div></div></div>'
-    +'<div class="auto-note" id="autoNote" role="status"></div></div></details>'
+    +'<div class="auto-note" id="autoNote" role="status"></div>'
     +'<div class="field"><label for="fModel">Model</label><div class="model-row">'
     +'<input id="fModel" value="'+esc(a.model)+'" placeholder="Loads automatically after the API key…" autocomplete="off">'
     +'<select id="fModelSel" hidden aria-label="Choose a model"></select>'
@@ -3599,7 +3632,7 @@ function openSheet(a,focus,isNew){
         +'<div class="field"><label for="fChat">Own chatbot link</label><div class="link-row"><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot">'
         +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button></div>'
         +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div>')
-    +'';
+    +'</div></details>';
   $('scrim').classList.add('open');$('sheet').classList.add('open');
   $('sheetClose').onclick=closeSheet;$('sheetCancel').onclick=closeSheet;
 
@@ -3608,7 +3641,7 @@ function openSheet(a,focus,isNew){
   var loadedModels=[],timesRunning=false,timesStop=false,timesDone=false,timesSeq=0,lastTimes=null;
   var timesTimer=null,timesStartedAt=0,timesElapsedMs=0; /* live elapsed clocks while a run is going */
   var timesView='status',modelQuery='',failedOpen=false,failedTouched=false,catalogOpen=false;
-  var timesTab='working',openGroups={},capFilter='';
+  var timesTab='working',openGroups={},capFilter='',tabsOpen=false;
   var timesBox=$('timesResults'); /* this sheet's own results box — a test
     still running after going back must never paint into a reopened sheet */
   function setStatus(msg,cls){var s=$('modelStatus');s.className='model-status'+(cls?' '+cls:'');s.innerHTML=msg;}
@@ -3970,14 +4003,14 @@ function openSheet(a,focus,isNew){
     }
     var pending=running.concat(waiting).concat(untested);
     var tabs=[
-      {key:'working',label:'Working',list:ok},
-      {key:'failed',label:'Failed',list:fail},
-      {key:'timeout',label:'Timeout',list:reasonList('timeout')},
-      {key:'http-404',label:'404',list:reasonList('http-404')},
-      {key:'http-429',label:'429',list:reasonList('http-429')},
-      {key:'http-503',label:'503',list:reasonList('http-503')},
-      {key:'pending',label:timesRunning?'Checking':'Not tested',list:pending},
-      {key:'byuse',label:'By use',list:models}
+      {key:'working',label:'Working',icon:'rcheck',list:ok},
+      {key:'failed',label:'Failed',icon:'rx',list:fail},
+      {key:'timeout',label:'Timeout',icon:'rclock',list:reasonList('timeout')},
+      {key:'http-404',label:'404',icon:'r404',list:reasonList('http-404')},
+      {key:'http-429',label:'429',icon:'r429',list:reasonList('http-429')},
+      {key:'http-503',label:'503',icon:'r503',list:reasonList('http-503')},
+      {key:'pending',label:timesRunning?'Checking':'Not tested',icon:'rclock',list:pending},
+      {key:'byuse',label:'By use',icon:'rlayers',list:models}
     ].filter(function(t){return t.key!=='pending'||t.list.length;});
     if(!tabs.some(function(t){return t.key===timesTab;}))timesTab='working';
     var active=tabs.filter(function(t){return t.key===timesTab;})[0];
@@ -4013,19 +4046,23 @@ function openSheet(a,focus,isNew){
     var body=catDetails(activeShown,timesTab);
     box.innerHTML='<div class="times-summary" role="status">'+summary+'</div>'
       +bestPicksHTML(results,models,sel)
+      +'<details class="tabs-card"'+(tabsOpen?' open':'')+'><summary>'+icon(active.icon)
+      +'<span>'+active.label+' · '+active.list.length+'</span><span class="chev">'+icon('down')+'</span></summary>'
       +'<div class="model-tabs" role="tablist" aria-label="Model result groups">'
       +tabs.map(function(t){
         return '<button type="button" role="tab" data-times-tab="'+t.key+'"'
           +' aria-selected="'+(t.key===timesTab)+'" class="'+(t.key===timesTab?'is-on':'')
-          +'">'+t.label+' <b>'+t.list.length+'</b></button>';
-      }).join('')+'</div>'
+          +'">'+icon(t.icon)+'<span>'+t.label+'</span><b>'+t.list.length+'</b></button>';
+      }).join('')+'</div></details>'
       +'<div class="filter-row">'
       +capFilterHTML(models,results,capFilter,'data-cap-opt-settings')
       +searchHTML()+'</div>'
       +'<div class="times-list">'+body+'</div>';
     box.hidden=false;nestFastLightResearch(box);
+    var tabsCard=box.querySelector('.tabs-card');
+    if(tabsCard)tabsCard.addEventListener('toggle',function(){tabsOpen=tabsCard.open;});
     Array.prototype.forEach.call(box.querySelectorAll('[data-times-tab]'),function(btn){
-      btn.onclick=function(){timesTab=btn.dataset.timesTab;rerender();};
+      btn.onclick=function(){timesTab=btn.dataset.timesTab;tabsOpen=false;rerender();};
     });
     Array.prototype.forEach.call(box.querySelectorAll('details[data-group-key]'),function(det){
       det.addEventListener('toggle',function(){
