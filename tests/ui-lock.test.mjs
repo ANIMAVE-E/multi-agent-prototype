@@ -15,8 +15,11 @@ const check = (name, ok) => { console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}`); i
 check('no ?design= switcher', !/[?&]design=\d|design\s*switcher|switchDesign|setDesign\(/i.test(html));
 check('no other design names', !/Violet Soft|Teal Clean|Amber Technical|Glassy Sky|Editorial Flat|Large Type Emerald|Compact Dense|Floating Indigo|Crisp Coral/i.test(html));
 
-// 2. Default is Design 1 (white Minimal Monochrome)
+// 2. Default is Design 1 (Stitch direct code, dark AMOLED Minimal Monochrome)
 check('Design 1 present', /Design 1|Minimal Monochrome/i.test(html));
+check('Stitch dark tokens', html.includes('--bg:#000000') && html.includes('#111116') && html.includes('#27272A'));
+check('Employees Stitch card', html.includes('card-state') && html.includes('Chatbot link') && html.includes('Last: Passed'));
+check('no saved-until text', !/kept until you retest|saved kept until/i.test(html));
 
 // 3. Composer exact original: Ask anything + clip + mic + send + orb
 check('composer Ask anything', html.includes('placeholder="Ask anything"'));
