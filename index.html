@@ -706,7 +706,7 @@ function loadState(){
   if(!data||!Array.isArray(data.agents)||!data.agents.length)return;
   var loaded=data.agents.map(cleanAgent).filter(Boolean);
   if(!loaded.length)return;
-  loaded.forEach(function(a,i){a.leader=i===0;});
+  loaded.forEach(function(a,i){a.leader=i===0;if(a.leader)a.chatLink='';});
   agents=loaded;
   nextId=Math.max.apply(null,agents.map(function(a){return a.id;}))+1;
   if(Number(data.nextId)>nextId)nextId=Number(data.nextId);
@@ -833,7 +833,7 @@ function renderAgents(){
   renderReact();
   renderControls();
 }
-function validChatLink(a){return /^https?:\/\/\S+$/i.test(String(a.chatLink||'').trim());}
+function validChatLink(a){return !a.leader&&/^https?:\/\/\S+$/i.test(String(a.chatLink||'').trim());}
 function linkHost(a){try{return new URL(a.chatLink.trim()).host;}catch(e){return a.chatLink;}}
 function fmtTime(ts){
   if(!ts)return '';
@@ -865,11 +865,13 @@ function setStep(id,label,status,detail){
   renderReact();
 }
 /* Live ping: a real model call on the agent's own API. The reply text is
-   the proof a result was received. */
+   the proof a result was received. A ping is not real work, so it runs at
+   minimal thinking — at the model's default thinking a Gemini "OK" ping
+   took 46 s. Real replies follow the agent's Effort setting. */
 function pingAgent(a){
   var started=Date.now();
   return callModel(a,agentSystemPrompt(a),
-      [{role:'user',content:'Reply with exactly: OK'}],false)
+      [{role:'user',content:'Reply with exactly: OK'}],false,{effort:'minimal'})
     .then(function(out){
       var ms=Date.now()-started;
       if(!out.text)throw new Error('empty reply');
@@ -968,7 +970,7 @@ function runEndToEndTest(){
         setStep('api-'+a.id,a.name+' — API working ('+(a.provider||'API')+' · '+a.model+')','running','Sending a live ping…');
         return pingAgent(a).then(function(t){
           setStep('api-'+a.id,a.name+' — API working ('+(a.provider||'API')+' · '+a.model+')','pass',
-            'Replied in '+t.ms+' ms.');
+            'Replied in '+t.ms+' ms (fast ping at minimal thinking — real replies follow the agent Effort setting).');
           setStep('result-'+a.id,a.name+' — result received','pass','“'+t.result+'”');
         }).catch(function(err){
           setStep('api-'+a.id,a.name+' — API working ('+(a.provider||'API')+' · '+a.model+')','fail',
@@ -977,6 +979,7 @@ function runEndToEndTest(){
         });
       }
     }).then(function(){
+      if(a.leader)return; /* Main Agent needs no chatbot */
       if(!validChatLink(a)){
         setStep('bot-'+a.id,a.name+' — chatbot connected','skip',
           'No chatbot link yet. Add its link in Settings if it has its own chatbot.');
@@ -1020,7 +1023,7 @@ function handleAction(act,id){
 }
 function statusRowsHTML(a){
   var s=agentStatus(a);
-  return [['API',s.api],['Chatbot',s.bot],['Last result',s.result]].map(function(r){
+  return (a.leader?[['API',s.api],['Last result',s.result]]:[['API',s.api],['Chatbot',s.bot],['Last result',s.result]]).map(function(r){
     return '<div class="srow '+r[1].cls+'"><span class="dot"></span><span class="k">'+r[0]
       +'</span><span class="v">'+esc(r[1].v)+'</span></div>';
   }).join('');
@@ -1111,7 +1114,7 @@ function renderReact(){
   function StatusRows(props){
     var s=agentStatus(props.agent);
     return h('div',{className:'status-rows'},
-      [['API',s.api],['Chatbot',s.bot],['Last result',s.result]].map(function(r){
+      (props.agent.leader?[['API',s.api],['Last result',s.result]]:[['API',s.api],['Chatbot',s.bot],['Last result',s.result]]).map(function(r){
         return h('div',{key:r[0],className:'srow '+r[1].cls},
           h('span',{className:'dot'}),h('span',{className:'k'},r[0]),
           h('span',{className:'v'},r[1].v));
@@ -1338,7 +1341,9 @@ function chatEndpoint(agent){
       headers:{'Content-Type':'application/json','x-api-key':cleanKey(agent.apiKey),
         'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}};
   }
-  return {kind:'openai',url:/\/chat\/completions$/.test(base)?base:base+'/chat/completions',
+  return {kind:'openai',
+    gemini:!!((preset&&preset.kind==='gemini')||/generativelanguage\.googleapis\.com/.test(base)),
+    url:/\/chat\/completions$/.test(base)?base:base+'/chat/completions',
     headers:{'Content-Type':'application/json','Authorization':'Bearer '+cleanKey(agent.apiKey)}};
 }
 /* The one way the Main Agent can use its agents: hand a task to one of them
@@ -1377,7 +1382,7 @@ function fetchWithTimeout(url,init,ms){
 }
 /* One model call for any agent. Returns {text, toolCalls, assistant} where
    assistant is the raw assistant turn to append before tool results. */
-function callModel(agent,system,messages,withTool){
+function callModel(agent,system,messages,withTool,opts){
   var ep=chatEndpoint(agent),body;
   if(ep.kind==='responses'){
     /* Same wire shape the APK sends to api.meta.ai/v1/responses. */
@@ -1397,8 +1402,19 @@ function callModel(agent,system,messages,withTool){
     body={model:agent.model,messages:[{role:'system',content:system}].concat(messages)};
     if(withTool)body.tools=[{type:'function',function:{name:GIVE_TASK.name,
       description:GIVE_TASK.description,parameters:GIVE_TASK.params}}];
+    /* Gemini: the Effort setting must actually reach the model. Without
+       reasoning_effort Gemini thinks at its default (dynamic/high) level
+       on every call — that is what made a one-word ping take 46 s.
+       Low caps thinking at ~1k tokens (2.5) / low level (3+); Max is
+       Gemini's high, its deepest standard level. */
+    if(ep.gemini){
+      var gemEffort={low:'low',medium:'medium',high:'high',max:'high'};
+      body.reasoning_effort=(opts&&opts.effort)
+        ||gemEffort[String(agent.effort||'Low').toLowerCase()]||'low';
+    }
   }
-  return fetchWithTimeout(ep.url,{method:'POST',headers:ep.headers,body:JSON.stringify(body)},90000)
+  function attempt(){
+    return fetchWithTimeout(ep.url,{method:'POST',headers:ep.headers,body:JSON.stringify(body)},90000)
     .then(function(r){
       return r.text().then(function(text){
         var json=null;try{json=JSON.parse(text);}catch(e){}
@@ -1435,6 +1451,25 @@ function callModel(agent,system,messages,withTool){
           assistant:msg};
       });
     });
+  }
+  return attempt().catch(function(err){
+    /* A model that rejects reasoning_effort (older / non-thinking Gemini,
+       or one with no "minimal") must not break chat: step down to low,
+       then drop the field and send exactly as before this change. */
+    var rejected=body.reasoning_effort&&err&&(err.status===400||err.status===422);
+    if(!rejected)throw err;
+    if(body.reasoning_effort==='minimal'){
+      body.reasoning_effort='low';
+      return attempt().catch(function(err2){
+        if(err2&&(err2.status===400||err2.status===422)){
+          delete body.reasoning_effort;return attempt();
+        }
+        throw err2;
+      });
+    }
+    delete body.reasoning_effort;
+    return attempt();
+  });
 }
 function addActivity(agentName,task,thinkingEl){
   var d=document.createElement('div');d.className='activity';
@@ -1713,7 +1748,7 @@ function renderControls(){
       ? esc(a.provider||'API')+' connected'
       : 'API not set up');
     var link=$('chatLinkBtn'),href=String(a.chatLink||'').trim();
-    if(/^https?:\/\//i.test(href)){link.href=href;link.hidden=false;}
+    if(validChatLink(a)){link.href=href;link.hidden=false;}
     else{link.removeAttribute('href');link.hidden=true;}
     $('controlsSummary').textContent=a.name+(a.model?' · '+a.model:'')
       +' · Effort '+(a.effort||'Low')+(isConnected(a)?'':' · API not set up');
@@ -1903,9 +1938,12 @@ function openSheet(a,focus,isNew){
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div></div>'
     +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
     +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
-    +'<div class="two"><div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
-    +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
-    +'<div class="field"><label for="fChat">Own chatbot link</label><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot"></div></div>'
+    +(a.leader
+      ?'<div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
+        +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
+      :'<div class="two"><div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
+        +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
+        +'<div class="field"><label for="fChat">Own chatbot link</label><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot"></div></div>')
     +'<div class="actions">'
     +(a.leader?'':'<button type="button" class="btn danger" id="sheetRemove">'+icon('trash')+'Remove</button>')
     +'<button type="button" class="btn" id="sheetCancel">Cancel</button>'
@@ -2032,7 +2070,7 @@ function openSheet(a,focus,isNew){
     a.name=$('fName').value.trim()||a.name;a.role=$('fRole').value.trim();a.persona=$('fPersona').value;
     a.provider=preset?preset.name:$('fProvider').value.trim();
     a.model=(!$('fModelSel').hidden?$('fModelSel').value:$('fModel').value).trim();a.apiKey=cleanKey($('fKey').value);
-    a.baseUrl=$('fBase').value.trim();a.effort=$('fEffort').value;a.chatLink=$('fChat').value.trim();
+    a.baseUrl=$('fBase').value.trim();a.effort=$('fEffort').value;a.chatLink=a.leader?'':$('fChat').value.trim();
     if(a.leader)effort=a.effort;
     sheetIsNew=false;closeSheet();renderAgents();renderShelf();
     toast(a.name+' saved'+(a.apiKey&&a.model?' — API ready.':' — add API key + model to activate.'));
