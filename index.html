@@ -696,8 +696,10 @@ function cleanAgent(a,i){
     chatLink:str(a.chatLink),leader:!!a.leader,
     lastTest:(a.lastTest&&typeof a.lastTest==='object')?{ok:!!a.lastTest.ok,
       ms:Number(a.lastTest.ms)||0,at:Number(a.lastTest.at)||0,
-      result:str(a.lastTest.result).slice(0,80),error:str(a.lastTest.error).slice(0,140)}:null,
-    botTest:(a.botTest&&typeof a.botTest==='object')?{ok:!!a.botTest.ok,at:Number(a.botTest.at)||0}:null};
+      result:str(a.lastTest.result).slice(0,80),error:str(a.lastTest.error).slice(0,340),
+      status:Number(a.lastTest.status)||0}:null,
+    botTest:(a.botTest&&typeof a.botTest==='object')?{ok:!!a.botTest.ok,at:Number(a.botTest.at)||0,
+      error:str(a.botTest.error).slice(0,300)}:null};
 }
 function loadState(){
   var raw=null;
@@ -758,7 +760,7 @@ function histFor(a){if(!histories[a.id])histories[a.id]=[];return histories[a.id
 var EFFORTS=['Low','Medium','High','Max'];
 loadState();
 
-function toast(msg){var t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},2600);}
+function toast(msg){var t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},Math.max(2600,Math.min(8000,msg.length*45)));}
 
 /* ---------- top bar ---------- */
 $('addKeyBtn').innerHTML=icon('key')+'Add API Key';
@@ -834,8 +836,21 @@ function renderAgents(){
   renderReact();
   renderControls();
 }
-function validChatLink(a){return !a.leader&&/^https?:\/\/\S+$/i.test(String(a.chatLink||'').trim());}
-function linkHost(a){try{return new URL(a.chatLink.trim()).host;}catch(e){return a.chatLink;}}
+/* A pasted link often has no scheme ("chatgpt.com", "www.…") — that used to
+   read as "Not linked" and could never verify. Add https:// for the user. */
+function normalizeChatLink(v){
+  v=String(v||'').trim().replace(/\s+/g,'');
+  if(v&&!/^[a-z][a-z0-9+.-]*:\/\//i.test(v))v='https://'+v;
+  return v;
+}
+function validChatLink(a){
+  if(a.leader)return false;
+  try{var u=new URL(normalizeChatLink(a.chatLink));
+    return (u.protocol==='http:'||u.protocol==='https:')&&u.hostname.indexOf('.')>0;}
+  catch(e){return false;}
+}
+var botChecking={}; /* agent id -> true while its link check is running */
+function linkHost(a){try{return new URL(normalizeChatLink(a.chatLink)).host;}catch(e){return a.chatLink;}}
 /* Reply times in plain seconds — 54,271 ms means nothing at a glance,
    54.3 s does. Sub-second replies stay in ms. */
 function fmtMs(ms){
@@ -852,12 +867,15 @@ function agentStatus(a){
   var configured=isConnected(a),t=a.lastTest;
   var api=!configured?{cls:'warn',v:'Not set up — add API key + model'}
     :t&&t.ok?{cls:'ok',v:'Working — replied in '+fmtMs(t.ms)}
+    :t&&(t.status===429||/HTTP 429/.test(t.error||''))?{cls:'warn',v:'Rate-limited (429) — '+t.error}
     :t?{cls:'bad',v:'Not working — '+t.error}
     :{cls:'warn',v:'Configured — not tested yet'};
-  var bot=!validChatLink(a)?{cls:'idle',v:'Not linked'}
-    :a.botTest&&a.botTest.ok?{cls:'ok',v:'Reachable — '+linkHost(a)+' · '+fmtTime(a.botTest.at)}
-    :a.botTest?{cls:'bad',v:'Link unreachable — '+linkHost(a)+' · '+fmtTime(a.botTest.at)}
-    :{cls:'warn',v:'Link added — '+linkHost(a)+' (not verified yet)'};
+  var bot=a.leader||!String(a.chatLink||'').trim()?{cls:'idle',v:'Not linked'}
+    :!validChatLink(a)?{cls:'bad',v:'Link not valid — “'+String(a.chatLink).trim()+'” is not a full web address. Fix it in Settings (e.g. https://… ).'}
+    :botChecking[a.id]?{cls:'warn',v:'Verifying link — checking '+linkHost(a)+'…'}
+    :a.botTest&&a.botTest.ok?{cls:'ok',v:'Verified — '+linkHost(a)+' answered · '+fmtTime(a.botTest.at)}
+    :a.botTest?{cls:'bad',v:'Could not verify — '+(a.botTest.error||linkHost(a)+' did not answer')+' · '+fmtTime(a.botTest.at)}
+    :{cls:'warn',v:'Link added — '+linkHost(a)+' (not verified yet — tap Verify link)'};
   var result=t&&t.ok?{cls:'ok',v:'“'+t.result+'” · '+fmtTime(t.at)}
     :t?{cls:'bad',v:'No result — last test failed · '+fmtTime(t.at)}
     :{cls:'idle',v:'No result yet — run the test'};
@@ -890,21 +908,30 @@ function pingAgent(a){
       return a.lastTest;
     })
     .catch(function(err){
-      a.lastTest={ok:false,ms:Date.now()-started,at:Date.now(),
-        error:String(err&&err.message?err.message:'network error').slice(0,140)};
+      a.lastTest={ok:false,ms:Date.now()-started,at:Date.now(),status:(err&&err.status)||0,
+        error:String(err&&err.message?err.message:'network error').slice(0,340)};
       throw err;
     })
     .then(function(t){saveState();renderReact();return t;},
           function(err){saveState();renderReact();throw err;});
 }
 function testOneAgent(a){
-  if(!isConnected(a)){toast(a.name+' has no API set up yet — add its key and model first.');openSheet(a,'api');return;}
+  /* The card Test checks BOTH: the API ping and the chatbot link.
+     Before, it only pinged the API, so the chatbot line stayed
+     "not verified yet" no matter how often Test was tapped. */
+  if(validChatLink(a))verifyChatbot(a,false);
+  if(!isConnected(a)){
+    if(validChatLink(a))return;
+    toast(a.name+' has no API set up yet — add its key and model first.');openSheet(a,'api');return;
+  }
   toast('Testing '+a.name+'…');
   pingAgent(a).then(function(t){
     toast(a.name+' is working — replied “'+t.result+'” in '+fmtMs(t.ms)+'.'
       +(t.ms>15000?' That is slow for a ping — a Flash model replies far faster than a Pro model; real replies also follow the Effort setting (Low is fastest).':''));
-  }).catch(function(){
-    toast(a.name+' did not reply — see its card for the reason.');
+  }).catch(function(err){
+    toast(err&&err.status===429
+      ? a.name+': HTTP 429 — rate limit / quota reached for '+a.model+' on this key. Wait, or switch model in Settings. Detail on its card.'
+      : a.name+' did not reply — see its card for the reason.');
   });
 }
 /* Delegation proof: the Main Agent must actually call give_task_to_agent,
@@ -952,18 +979,45 @@ function delegationTest(){
       String(err&&err.message?err.message:'network error'));
   });
 }
-/* Chatbot reachability: a no-cors request proves the chatbot host answers
-   from this browser. It cannot prove sign-in inside the chatbot (that is
-   behind its own login), so the wording says exactly what was checked. */
+/* Chatbot reachability: ONE no-cors request (no fallback, no retry — the
+   exact result is shown instead). It proves the chatbot host answers from
+   this browser; it cannot prove sign-in inside the chatbot (behind its own
+   login), and some chatbot sites block cross-site checks entirely, so a
+   failure says precisely that rather than claiming the link is dead. */
 function checkChatbot(a){
+  if(botChecking[a.id])return Promise.resolve(a.botTest);
+  botChecking[a.id]=true;renderReact();
+  var url=normalizeChatLink(a.chatLink),ctrl=null,timer=null,timedOut=false;
+  var opts={mode:'no-cors',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'};
+  if(window.AbortController){ctrl=new AbortController();opts.signal=ctrl.signal;
+    timer=setTimeout(function(){timedOut=true;ctrl.abort();},12000);}
   var work;
-  try{work=fetch(a.chatLink.trim(),{mode:'no-cors',cache:'no-store'});}
-  catch(e){work=Promise.reject(e);}
-  return Promise.race([work,new Promise(function(resolve,reject){
-      setTimeout(function(){reject(new Error('timed out'));},12000);
-    })])
-    .then(function(){a.botTest={ok:true,at:Date.now()};saveState();renderReact();})
-    .catch(function(err){a.botTest={ok:false,at:Date.now()};saveState();renderReact();throw err;});
+  try{work=fetch(url,opts);}catch(e){work=Promise.reject(e);}
+  return work.then(function(){
+      a.botTest={ok:true,at:Date.now(),error:''};
+    }).catch(function(err){
+      var host=linkHost(a);
+      var reason=timedOut
+        ? host+' did not answer within 12 s — slow network, or the site is blocking this check. Tap Open chatbot: if it opens there, the link itself is fine.'
+        : host+' blocked the check from this browser (many chatbot sites refuse cross-site requests / bot checks, so this page cannot confirm them). Tap Open chatbot: if it opens there, the link itself is fine.';
+      a.botTest={ok:false,at:Date.now(),error:reason};
+      throw new Error(reason);
+    }).then(function(){clearTimeout(timer);delete botChecking[a.id];saveState();renderReact();return a.botTest;},
+            function(err){clearTimeout(timer);delete botChecking[a.id];saveState();renderReact();throw err;});
+}
+/* Verify now and tell the user the outcome — used on save, on the card
+   Test / Verify link buttons, and once on load for unverified links. */
+function verifyChatbot(a,announce){
+  if(!validChatLink(a)){
+    if(announce)toast(a.name+': that chatbot link is not a full web address — fix it in Settings.');
+    return Promise.resolve(null);
+  }
+  if(announce)toast('Verifying '+a.name+' chatbot link — '+linkHost(a)+'…');
+  return checkChatbot(a).then(function(){
+    toast(a.name+' chatbot link verified — '+linkHost(a)+' answered.');
+  }).catch(function(err){
+    toast(a.name+' chatbot link could not be verified. '+(err&&err.message?err.message:''));
+  });
 }
 /* Full end-to-end test, one agent at a time so every result is clear:
    API set up → live reply received → chatbot linked → delegation. */
@@ -999,13 +1053,13 @@ function runEndToEndTest(){
         return;
       }
       setStep('bot-'+a.id,a.name+' — chatbot connected','running',
-        'Checking '+linkHost(a)+' is reachable…');
+        'Checking '+linkHost(a)+' answers from this browser…');
       return checkChatbot(a).then(function(){
         setStep('bot-'+a.id,a.name+' — chatbot connected','pass',
-          linkHost(a)+' answered — the chatbot is reachable. Open it from the agent card to confirm you are signed in there.');
-      }).catch(function(){
+          linkHost(a)+' answered — link verified. Open it from the agent card to confirm you are signed in there.');
+      }).catch(function(err){
         setStep('bot-'+a.id,a.name+' — chatbot connected','fail',
-          linkHost(a)+' did not answer from this browser — check the link in Settings.');
+          String(err&&err.message?err.message:linkHost(a)+' did not answer from this browser.'));
       });
     });
   });
@@ -1022,6 +1076,7 @@ function handleAction(act,id){
   else if(act==='settings-main')openSheet(agents[0],'all');
   else if(act==='agent-settings'&&a)openSheet(a,'all');
   else if(act==='agent-test'&&a)testOneAgent(a);
+  else if(act==='agent-verify'&&a)verifyChatbot(a,true);
   else if(act==='run-test')runEndToEndTest();
   else if(act==='add-agent'){
     var n={id:nextId++,name:'Agent '+agents.length,role:'',persona:'',provider:'',
@@ -1082,7 +1137,8 @@ function bottomHTML(){
       +'<div class="status-rows">'+statusRowsHTML(a)+'</div>'
       +'<div class="actions"><button type="button" class="btn2" data-act="agent-test" data-id="'+a.id+'">'+icon('check')+'Test</button>'
       +'<button type="button" class="btn2" data-act="agent-settings" data-id="'+a.id+'">'+icon('gear')+'Settings</button>'
-      +(validChatLink(a)?'<a class="btn2" href="'+esc(a.chatLink.trim())+'" target="_blank" rel="noopener noreferrer">'+icon('ext')+'Open chatbot</a>':'')
+      +(!a.leader&&String(a.chatLink||'').trim()?'<button type="button" class="btn2" data-act="agent-verify" data-id="'+a.id+'">'+icon('check')+(botChecking[a.id]?'Verifying…':'Verify link')+'</button>':'')
+      +(validChatLink(a)?'<a class="btn2" href="'+esc(normalizeChatLink(a.chatLink))+'" target="_blank" rel="noopener noreferrer">'+icon('ext')+'Open chatbot</a>':'')
       +'</div></article>';
   }).join('');
   var pass=testState.steps.filter(function(s){return s.status==='pass';}).length;
@@ -1198,7 +1254,10 @@ function renderReact(){
       h('div',{className:'actions'},
         h(Btn,{act:'agent-test',id:a.id,icon:'check'},'Test'),
         h(Btn,{act:'agent-settings',id:a.id,icon:'gear'},'Settings'),
-        validChatLink(a)?h('a',{className:'btn2',href:a.chatLink.trim(),
+        (!a.leader&&String(a.chatLink||'').trim())
+          ?h(Btn,{act:'agent-verify',id:a.id,icon:'check',disabled:!!botChecking[a.id]},
+              botChecking[a.id]?'Verifying…':'Verify link'):null,
+        validChatLink(a)?h('a',{className:'btn2',href:normalizeChatLink(a.chatLink),
           target:'_blank',rel:'noopener noreferrer'},
           h('span',{className:'btn-ico',dangerouslySetInnerHTML:{__html:icon('ext')}}),
           'Open chatbot'):null));
@@ -1431,7 +1490,7 @@ function callModel(agent,system,messages,withTool,opts){
     .then(function(r){
       return r.text().then(function(text){
         var json=null;try{json=JSON.parse(text);}catch(e){}
-        if(!r.ok){var err=new Error(providerError(json,r.status));err.status=r.status;err.host=ep.url;throw err;}
+        if(!r.ok){var err=makeProviderError(json,r.status,r.headers);err.host=ep.url;throw err;}
         if(ep.kind==='responses'){
           var items=(json&&json.output)||[];
           var text=(json&&json.output_text)||'';
@@ -1466,6 +1525,10 @@ function callModel(agent,system,messages,withTool,opts){
     });
   }
   return attempt().catch(function retry(err){
+    /* HTTP 429 = rate limit / quota, not a bad key. No automatic retry,
+       no fallback — the error below tells the user exactly what happened
+       (per-minute vs daily vs limit-0, and how long the provider named),
+       and the user decides when to try again. */
     /* A model that rejects a reasoning_effort value must not break chat,
        and must never fall back to NO effort — that means Gemini's default
        (dynamic/high) thinking, the slowest setting of all. Step down to
@@ -1601,6 +1664,8 @@ function askMainAgent(userText,isRetry,agent){
          pasted key, not the network and not Meta being unreachable. */
       detail='the API key contains a character that cannot be sent in a request header (usually a smart quote, bullet or hidden character from copying)';
       hint='Open settings and re-paste the plain key itself, then retry.';
+    }else if(err&&err.status===429){
+      hint='This is a rate limit / quota limit on this model + key, not a wrong key. Wait for the time above and tap Retry, or open settings and switch to a Flash model (much higher free quota) and retry.';
     }else hint=(err&&err.status)
       ? 'That answer came from '+(leader.provider||'the provider')+' itself — check my API key and model in settings, then retry.'
       : 'The browser could not reach '+(leader.provider||'the provider')+' at all (network or CORS block) — that does not mean your key is wrong; the same key can still work in the APK. Retry, or check the Base URL in settings.';
@@ -1608,7 +1673,7 @@ function askMainAgent(userText,isRetry,agent){
       error:true,
       actions:[
         {label:'Retry',fn:function(){askMainAgent(userText,true,leader);}},
-        {label:'Open settings',fn:function(){openSheet(leader,'api');}}
+        {label:(err&&err.status===429?'Switch model':'Open settings'),fn:function(){openSheet(leader,'api');}}
       ]},leader);
   }).then(function(){chatBusy=false;syncComposer();});
 }
@@ -1758,7 +1823,7 @@ function renderControls(){
     st.innerHTML='<span class="dot"></span>'+(set
       ? esc(a.provider||'API')+' connected'
       : 'API not set up');
-    var link=$('chatLinkBtn'),href=String(a.chatLink||'').trim();
+    var link=$('chatLinkBtn'),href=validChatLink(a)?normalizeChatLink(a.chatLink):'';
     if(validChatLink(a)){link.href=href;link.hidden=false;}
     else{link.removeAttribute('href');link.hidden=true;}
     $('controlsSummary').textContent=a.name+(a.model?' · '+a.model:'')
@@ -1803,7 +1868,12 @@ $('clearDataBtn').onclick=function(){
   agents=[defaultAgent()];nextId=2;effort='Low';targetId=1;
   histories={1:[]};chatHistory=histories[1];loadedDraft='';
   ask.value='';controlsSig='';controlsTargetShown=0;shelfSig='';
-  renderAgents();renderShelf();syncComposer();flushState();
+  agents.forEach(function(a){if(!a.leader)a.chatLink=normalizeChatLink(a.chatLink);});
+renderAgents();renderShelf();syncComposer();
+/* Links saved before verification existed sat at "not verified yet"
+   forever — check each unverified one once, right now, and show the
+   exact outcome on its card. */
+agents.forEach(function(a){if(validChatLink(a)&&!a.botTest)verifyChatbot(a,false);});flushState();
   toast('Saved data cleared — agents, keys and chat removed from this browser.');
 };
 
@@ -1921,6 +1991,49 @@ function providerError(json,status){
   }
   return 'HTTP '+status+(msg?' — '+String(msg).slice(0,160):'');
 }
+/* Rich provider error. HTTP 429 (Gemini: RESOURCE_EXHAUSTED) means the
+   rate limit / quota for THIS model on THIS key/project is used up — the
+   key itself is usually fine. Gemini's body says which quota and how long
+   to wait (error.details: QuotaFailure + RetryInfo.retryDelay, e.g.
+   "38s"); read both so the page can explain it in plain words and, for a
+   short per-minute wait the user can wait out. A daily quota or a
+   limit: 0 model (no free quota at all) cannot be waited out in seconds. */
+function makeProviderError(json,status,headers){
+  var err=new Error(providerError(json,status));
+  err.status=status;err.retryAfterMs=0;err.noRetry=false;
+  try{
+    var ra=headers&&headers.get?headers.get('Retry-After'):null;
+    if(ra&&/^\d+$/.test(String(ra).trim()))err.retryAfterMs=Number(ra)*1000;
+  }catch(e){}
+  if(status!==429)return err;
+  var msg=(json&&json.error&&json.error.message)||'';
+  var details=(json&&json.error&&json.error.details)||[];
+  var quotaId='';
+  details.forEach(function(d){
+    if(!d)return;
+    if(d.retryDelay){
+      var m=String(d.retryDelay).match(/([\d.]+)s/);
+      if(m)err.retryAfterMs=Math.max(err.retryAfterMs,Math.round(parseFloat(m[1])*1000));
+    }
+    (d.violations||[]).forEach(function(v){if(v&&v.quotaId)quotaId=String(v.quotaId);});
+  });
+  if(!err.retryAfterMs){
+    var rm=String(msg).match(/retry in ([\d.]+)s/i);
+    if(rm)err.retryAfterMs=Math.round(parseFloat(rm[1])*1000);
+  }
+  var perDay=/PerDay/i.test(quotaId),perMinute=/PerMinute/i.test(quotaId);
+  var zeroLimit=/limit:\s*0\b/.test(msg);
+  if(perDay||zeroLimit)err.noRetry=true;
+  var wait=err.retryAfterMs?Math.ceil(err.retryAfterMs/1000):0;
+  err.message='HTTP 429 — rate limit / quota reached for this model on this API key'
+    +(zeroLimit?' (this model has limit: 0 free quota for this key/project — waiting will not help; switch to a Flash model like gemini-2.5-flash, or enable billing / use a key from a project with quota in Google AI Studio)'
+      :perDay?' (daily free quota used up — it resets the next day; switch to a Flash model like gemini-2.5-flash, use another key/project, or enable billing in Google AI Studio)'
+      :perMinute?' (per-minute limit hit'+(wait?' — provider says retry in about '+wait+' s':'')+'; wait a minute, or switch to a Flash model which allows far more requests)'
+      :(wait?' (provider says retry in about '+wait+' s; if it keeps happening, switch to a Flash model like gemini-2.5-flash or check quota in Google AI Studio)'
+             :' (wait a minute and retry; if it keeps happening, this model\'s free quota is likely used up — switch to a Flash model like gemini-2.5-flash or check quota in Google AI Studio)'))
+    +'. The key is not necessarily wrong.';
+  return err;
+}
 
 /* ---------- agent settings sheet ---------- */
 var sheetAgent=null,sheetIsNew=false;
@@ -2030,9 +2143,7 @@ function openSheet(a,focus,isNew){
       fetchWithTimeout(attempts[i].url,{headers:attempts[i].headers},20000).then(function(r){
         return r.text().then(function(text){
           var json=null;try{json=JSON.parse(text);}catch(e){}
-          if(!r.ok){
-            var err=new Error(providerError(json,r.status));err.status=r.status;throw err;
-          }
+          if(!r.ok){throw makeProviderError(json,r.status,r.headers);}
           var models=parseModels(json);
           if(!models.length){var e2=new Error('provider returned an empty model list');e2.status=404;throw e2;}
           return models;
@@ -2081,10 +2192,14 @@ function openSheet(a,focus,isNew){
     a.name=$('fName').value.trim()||a.name;a.role=$('fRole').value.trim();a.persona=$('fPersona').value;
     a.provider=preset?preset.name:$('fProvider').value.trim();
     a.model=(!$('fModelSel').hidden?$('fModelSel').value:$('fModel').value).trim();a.apiKey=cleanKey($('fKey').value);
-    a.baseUrl=$('fBase').value.trim();a.effort=$('fEffort').value;a.chatLink=a.leader?'':$('fChat').value.trim();
+    a.baseUrl=$('fBase').value.trim();a.effort=$('fEffort').value;
+    var newLink=a.leader?'':normalizeChatLink($('fChat').value);
+    if(newLink!==normalizeChatLink(a.chatLink))a.botTest=null; /* old result was for the old link */
+    a.chatLink=newLink;
     if(a.leader)effort=a.effort;
     sheetIsNew=false;closeSheet();renderAgents();renderShelf();
     toast(a.name+' saved'+(a.apiKey&&a.model?' — API ready.':' — add API key + model to activate.'));
+    if(validChatLink(a)&&!a.botTest)verifyChatbot(a,true);
   };
   var rm=$('sheetRemove');
   if(rm)rm.onclick=function(){agents=agents.filter(function(x){return x!==a;});sheetIsNew=false;closeSheet();renderAgents();renderShelf();toast(a.name+' removed.');};
