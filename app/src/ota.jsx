@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPortal} from 'react-dom';
 
@@ -7,68 +7,102 @@ const cur = window.__APP_VERSION__ || {code: 1, name: '1.0.0'};
 
 function plugin() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Update; }
 
-async function checkUpdate() {
-  const r = await fetch(MANIFEST + '?t=' + Date.now(), {cache: 'no-store'});
-  if (!r.ok) throw new Error('Update check failed (' + r.status + ')');
-  const m = await r.json();
-  return (m.versionCode > cur.code) ? m : null;
+/* Fast, never-stuck check: hard 8s timeout, no-store, single flight. */
+let inflight = null;
+function checkUpdate() {
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const r = await fetch(MANIFEST + '?t=' + Date.now(), {cache: 'no-store', signal: ctl.signal});
+      if (!r.ok) throw new Error('check failed');
+      const m = await r.json();
+      return (m.versionCode > cur.code) ? m : null;
+    } finally { clearTimeout(t); inflight = null; }
+  })();
+  return inflight;
 }
 
+const Tick = () => (
+  <span aria-hidden="true" style={{display:'inline-grid',placeItems:'center',width:18,height:18,borderRadius:'50%',background:'#fff',color:'#16A34A',flex:'none'}}>
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><path d="m4.5 12.5 5 5 10-11"/></svg>
+  </span>
+);
+
 function Ota() {
+  /* One field only (drawer pill). No separate card/banner ever.
+     state: idle | checking | uptodate | available | downloading | error */
+  const [state, setState] = useState('idle');
   const [upd, setUpd] = useState(null);
-  const [state, setState] = useState('');
   const [drawer, setDrawer] = useState(null);
+  const busy = useRef(false);
 
   useEffect(() => {
     if (!plugin()) return;
-    checkUpdate().then(m => { if (m) setUpd(m); }).catch(() => {});
-    const t = setInterval(() => {
-      const d = document.getElementById('drawer');
-      if (d && d !== drawer) setDrawer(d);
-    }, 800);
-    return () => clearInterval(t);
+    const d = document.getElementById('drawer');
+    if (d) setDrawer(d);
+    else {
+      const mo = new MutationObserver(() => {
+        const el = document.getElementById('drawer');
+        if (el) { setDrawer(el); mo.disconnect(); }
+      });
+      mo.observe(document.body, {childList: true, subtree: true});
+      setTimeout(() => mo.disconnect(), 10000);
+    }
+    checkUpdate().then(m => {
+      if (m) { setUpd(m); setState('available'); }
+      else setState('uptodate');
+    }).catch(() => {});
   }, []);
 
-  if (!plugin()) return null;
+  if (!plugin() || !drawer) return null;
 
-  const manual = async () => {
-    setState('Checking…');
+  const run = async () => {
+    if (busy.current) return;
+    if (state === 'available' && upd) {
+      busy.current = true; setState('downloading');
+      try {
+        await plugin().downloadAndInstall({url: upd.apkUrl});
+        setState('available');
+      } catch (e) { setState('error'); }
+      busy.current = false;
+      return;
+    }
+    busy.current = true; setState('checking');
     try {
       const m = await checkUpdate();
-      if (m) { setUpd(m); setState(''); }
-      else setState('You are on the latest version (v' + cur.name + ')');
-    } catch (e) { setState('Could not check for updates. Try again later.'); }
-    setTimeout(() => setState(''), 4000);
+      if (m) { setUpd(m); setState('available'); }
+      else setState('uptodate');
+    } catch (e) { setState('error'); }
+    busy.current = false;
   };
 
-  const install = async () => {
-    setState('Downloading update…');
-    try {
-      await plugin().downloadAndInstall({url: upd.apkUrl});
-      setState('Downloaded. Tap Install in the system prompt.');
-    } catch (e) {
-      setState((e && e.message) || 'Update failed.');
-    }
+  const green = state === 'uptodate';
+  const btn = {
+    display:'inline-flex', alignItems:'center', gap:7, width:'fit-content', alignSelf:'flex-start',
+    margin:'8px 0 2px', padding:'7px 12px', minHeight:34, borderRadius:999,
+    border:'1px solid ' + (green ? '#22C55E' : 'rgba(255,255,255,.14)'),
+    background: green ? '#22C55E' : 'rgba(255,255,255,.05)',
+    color: green ? '#052e12' : '#fff',
+    fontSize:12.5, fontWeight:700, fontFamily:'inherit', cursor:'pointer', textAlign:'left',
+    transition:'background .25s ease,border-color .25s ease,color .25s ease',
+    WebkitTapHighlightColor:'transparent'
   };
 
-  const btn = {display:'inline-flex',alignItems:'center',gap:7,width:'fit-content',alignSelf:'flex-start',margin:'8px 0 2px',padding:'7px 12px',minHeight:34,borderRadius:999,border:'1px solid rgba(255,255,255,.14)',background:'rgba(255,255,255,.05)',color:'#fff',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer',textAlign:'left'};
+  const label =
+    state === 'checking' ? 'Checking…' :
+    state === 'uptodate' ? 'Up to date' :
+    state === 'available' ? 'Update available' :
+    state === 'downloading' ? 'Downloading…' :
+    state === 'error' ? 'Tap to retry' :
+    'Check for updates';
 
-  return (<>
-    {drawer && createPortal(
-      <button style={btn} onClick={manual} aria-label="Check for updates">
-        <span style={{fontSize:13,lineHeight:1}}>⬇</span>
-        <span>Check for updates <span style={{fontSize:11,opacity:.55,fontWeight:500}}>v{cur.name}</span></span>
-      </button>, drawer)}
-    {state && <div style={{position:'fixed',left:16,right:16,bottom:170,zIndex:9999,background:'rgba(20,20,22,.94)',color:'#fff',border:'1px solid rgba(255,255,255,.16)',borderRadius:16,padding:'12px 16px',fontSize:14,backdropFilter:'blur(14px)'}}>{state}</div>}
-    {upd && <div style={{position:'fixed',left:16,right:16,bottom:170,zIndex:9999,background:'rgba(20,20,22,.96)',color:'#fff',border:'1px solid rgba(255,255,255,.18)',borderRadius:20,padding:18,backdropFilter:'blur(16px)',boxShadow:'0 18px 50px rgba(0,0,0,.6)'}}>
-      <div style={{fontWeight:700,fontSize:16}}>Update available — v{upd.versionName}</div>
-      {upd.notes && <div style={{fontSize:13,opacity:.7,marginTop:6}}>{upd.notes}</div>}
-      <div style={{display:'flex',gap:10,marginTop:14}}>
-        <button onClick={install} style={{flex:1,padding:'12px',borderRadius:14,border:0,background:'#fff',color:'#000',fontWeight:700,fontSize:14,cursor:'pointer'}}>Update now</button>
-        <button onClick={() => setUpd(null)} style={{padding:'12px 18px',borderRadius:14,border:'1px solid rgba(255,255,255,.2)',background:'transparent',color:'#fff',fontSize:14,cursor:'pointer'}}>Later</button>
-      </div>
-    </div>}
-  </>);
+  return createPortal(
+    <button style={btn} onClick={run} aria-label={label} aria-live="polite">
+      {green ? <Tick/> : <span aria-hidden="true" style={{fontSize:13,lineHeight:1}}>⬇</span>}
+      <span>{label}{state === 'idle' && <span style={{fontSize:11,opacity:.55,fontWeight:500}}> v{cur.name}</span>}</span>
+    </button>, drawer);
 }
 
 const el = document.getElementById('ota-root');

@@ -116,6 +116,9 @@ check('delegation in monitor not chat', html.indexOf('id="delegationVal"')>html.
 check('call pill slides right transition not overwritten', html.includes('transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s ease,width .32s'));
 check('settings title below buttons', html.includes('Settings title below top buttons') && html.includes('margin-top:56px'));
 check('picker no duplicate model full names tick right', html.includes('never duplicate a model') && html.includes('#modelMenu button .kc-check{position:absolute;right:14px') && html.includes('#agentMenu button small{flex:1 1 auto'));
+check('picker cards align composer edges', html.includes('#agentMenu{left:-15px}') && html.includes('#modelMenu{right:-15px}') && readFileSync('UI.env','utf8').includes('agent card left edge=composer card left edge'));
+check('model picker tick white circle black icon', html.includes('#modelMenu button .kc-check{width:22px;height:22px;border-radius:50%;background:#FFFFFF') && html.includes("icon('tick')+'</span>") && readFileSync('UI.env','utf8').includes('PICKER_TICK=model picker tick exactly Settings play/filter'));
+check('settings dropdowns custom cards no datalist', !html.includes('<datalist') && ['providerMenu','modelDDMenu','effortMenu','data-dd-provider','data-dd-model','data-dd-effort'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('SETTINGS_DROPDOWNS=Provider Model Effort'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

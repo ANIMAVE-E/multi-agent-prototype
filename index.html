@@ -1908,6 +1908,36 @@ html[data-design="1"] .sheet .head{margin-top:calc(56px + env(safe-area-inset-to
 #modelMenu .picker-add-btn{padding:4px 10px;font-size:11px;min-height:0;width:auto;flex-direction:row;border:1px solid #3F3F46;background:rgba(255,255,255,.07);border-radius:999px}
 #modelMenu .effort-slider{height:24px}
 #modelMenu .effort-ticks{padding-bottom:2px}
+
+/* Picker cards perfectly aligned with composer card edges (user):
+   agent card left edge = composer left, model card right edge = composer right.
+   Both were inset 8px (shelf margin); shift agent left 8, model right 8. */
+#agentMenu{left:-15px}
+#modelMenu{right:-15px}
+/* Model picker tick: exactly Settings play/filter button style, small size kept —
+   white circle background, black tick icon inside. */
+#modelMenu button .kc-check{width:22px;height:22px;border-radius:50%;background:#FFFFFF;border:1px solid #FFFFFF;color:#000000}
+#modelMenu button .kc-check .ico{width:12px;height:12px;stroke:#000000;stroke-width:2.6}
+/* Pickers open flawlessly smooth, never stuck: short fade-rise, GPU transform only */
+@keyframes pickerIn{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+#agentMenu:not([hidden]),#modelMenu:not([hidden]){animation:pickerIn .16s cubic-bezier(.32,.72,.24,1);transform-origin:bottom center;will-change:transform,opacity}
+@media(prefers-reduced-motion:reduce){#agentMenu:not([hidden]),#modelMenu:not([hidden]){animation:none}}
+/* Settings dropdowns: custom aligned cards (native datalist/select show nothing in APK WebView) */
+.dd-wrap{position:relative}
+.dd-wrap>input{padding-right:42px!important;cursor:pointer}
+.dd-chev{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:50%;background:transparent;color:#A1A1AA;display:grid;place-items:center;cursor:pointer;padding:0}
+.dd-chev .ico{width:18px;height:18px;transition:transform .2s ease}
+.dd-wrap.is-open .dd-chev .ico{transform:rotate(180deg)}
+.dd-menu{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:90;background:#111116;border:1px solid #27272A;border-radius:16px;padding:6px;box-shadow:0 18px 50px rgba(0,0,0,.7);max-height:340px;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;animation:pickerIn .16s cubic-bezier(.32,.72,.24,1);transform-origin:top center}
+.dd-menu[hidden]{display:none}
+.dd-item{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 10px;border:0;border-radius:11px;background:transparent;color:#F5F5F7;font:500 14px Inter,sans-serif;text-align:left;cursor:pointer;box-sizing:border-box}
+.dd-item:hover,.dd-item.is-on{background:rgba(255,255,255,.07)}
+.dd-item .prov-ico{width:20px;height:20px;flex:none}
+.dd-item>span.dd-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.dd-item .dd-tick{width:22px;height:22px;border-radius:50%;background:#FFFFFF;color:#000;display:grid;place-items:center;flex:none}
+.dd-item .dd-tick .ico{width:12px;height:12px;stroke:#000;stroke-width:2.6}
+.dd-head{padding:8px 10px 4px;font:700 10.5px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#71717A}
+.dd-empty{padding:12px 10px;color:#A1A1AA;font:500 13px Inter,sans-serif}
 </style>
 </head>
 <body data-view="chat">
@@ -4204,7 +4234,7 @@ function renderShelf(){
   var addRow='<div class="picker-add-row"><button type="button" class="picker-add-btn" data-picker-add aria-label="Add models to picker">+ Add models</button></div>';
   $('modelMenu').innerHTML=(pickerList.length
     ? '<div class="kc-menu-heading">'+esc(cur.name)+' · '+esc(cur.provider)+(userPicks.length?' — your models':' — top models')+'</div>'
-      +pickerList.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('')
+      +pickerList.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-check" aria-hidden="true">'+icon('tick')+'</span>':'')+'</button>';}).join('')
     : '<div class="none">Please enter your API in settings</div>')+addRow+effortHTML;
   var es=$('effortSlider');if(es)es.style.setProperty('--fill',(EFFORTS.indexOf(effort)/Math.max(1,EFFORTS.length-1)*100)+'%');
 
@@ -4743,26 +4773,29 @@ function openSheet(a,focus,isNew){
     +'<div class="field"><label for="fRole">Role</label><input id="fRole" value="'+esc(a.role)+'" placeholder="e.g. Coder, Reviewer, Researcher"></div></div>'
     +(a.leader?'':'<div class="field"><label for="fPersona">Persona &amp; context</label><textarea id="fPersona" placeholder="How this agent should think and work…">'+esc(a.persona)+'</textarea></div>')
     +'<div class="two"><div class="field"><label for="fProvider">Provider</label>'
-    +'<input id="fProvider" list="providerList" value="'+esc(a.provider)+'" placeholder="Meta, Gemini, OpenAI…" autocomplete="off">'
-    +'<datalist id="providerList">'+PROVIDERS.map(function(p){return '<option value="'+esc(p.name)+'"></option>';}).join('')+'</datalist>'
+    +'<div class="dd-wrap" id="providerWrap"><input id="fProvider" value="'+esc(a.provider)+'" placeholder="Choose provider" autocomplete="off" readonly aria-haspopup="listbox" aria-expanded="false">'
+    +'<button type="button" class="dd-chev" id="providerChev" aria-label="Open provider list">'+icon('down')+'</button>'
+    +'<div class="dd-menu" id="providerMenu" role="listbox" hidden></div></div>'
     +'</div>'
     +'<div class="field"><label for="fKey">API key</label><input id="fKey" type="password" value="'+esc(a.apiKey)+'" placeholder="Paste API key" autocomplete="off">'
     +'<div class="hint" id="keyHint">Models load below automatically.</div></div></div>'
     +'<div class="auto-note" id="autoNote" role="status"></div>'
-    +'<div class="field"><label for="fModel">Model</label><div class="model-row">'
-    +'<input id="fModel" value="'+esc(a.model)+'" placeholder="Loads after API key…" autocomplete="off">'
+    +'<div class="field"><label for="fModel">Model</label><div class="dd-wrap" id="modelWrap"><div class="model-row">'
+    +'<span class="dd-wrap" style="flex:1;min-width:0;display:block"><input id="fModel" value="'+esc(a.model)+'" placeholder="Choose model" autocomplete="off" readonly aria-haspopup="listbox" aria-expanded="false" style="width:100%">'
+    +'<button type="button" class="dd-chev" id="modelChev" aria-label="Open model list">'+icon('down')+'</button></span>'
     +'<select id="fModelSel" hidden aria-label="Choose a model"></select>'
     +'<button type="button" class="fetch-btn icon-btn" id="fetchModelsBtn" title="Load models" aria-label="Load models">'+icon('refresh')+'</button>'
     +'<button type="button" class="fetch-btn icon-btn times-btn" id="checkTimesBtn" disabled title="Test all models" aria-label="Test all models">'+icon('play')+'</button></div>'
+    +'<div class="dd-menu" id="modelDDMenu" role="listbox" hidden></div></div>'
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
     +'<div class="times-hint">Test icon pings every model, 6 at a time · each max <b>1:30</b> then auto-stops (timed out, separate from 404/429/503) · tap a model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
     +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Auto-filled from provider">'
     +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
     +(a.leader
-      ?'<div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
+      ?'<div class="field"><label for="fEffort">Thinking effort</label><div class="dd-wrap" id="effortWrap"><input id="fEffortText" value="'+esc(a.effort)+'" readonly aria-haspopup="listbox" aria-expanded="false"><button type="button" class="dd-chev" id="effortChev" aria-label="Open effort list">'+icon('down')+'</button><div class="dd-menu" id="effortMenu" role="listbox" hidden></div></div><select id="fEffort" hidden>'
         +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
-      :'<div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
+      :'<div class="field"><label for="fEffort">Thinking effort</label><div class="dd-wrap" id="effortWrap"><input id="fEffortText" value="'+esc(a.effort)+'" readonly aria-haspopup="listbox" aria-expanded="false"><button type="button" class="dd-chev" id="effortChev" aria-label="Open effort list">'+icon('down')+'</button><div class="dd-menu" id="effortMenu" role="listbox" hidden></div></div><select id="fEffort" hidden>'
         +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
         +'<div class="field"><label for="fChat">Own chatbot link</label><div class="link-row"><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot">'
         +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button></div>'
@@ -4788,7 +4821,7 @@ function openSheet(a,focus,isNew){
   function showManual(msg,cls){
     var sel=$('fModelSel'),inp=$('fModel');
     if(!sel.hidden&&sel.value)inp.value=sel.value;
-    sel.hidden=true;inp.hidden=false;
+    sel.hidden=true;inp.hidden=false;inp.readOnly=false;
     if(msg)setStatus(msg,cls);
   }
   /* Saved test results for exactly this provider + endpoint + key, if any.
@@ -4814,8 +4847,8 @@ function openSheet(a,focus,isNew){
           return '<option value="'+esc(m)+'"'+(m===current?' selected':'')+'>'+esc(m)+'</option>';
         }).join('')+'</optgroup>';
     }).join('');
-    if(!current&&opts.length)sel.selectedIndex=0;
-    inp.hidden=true;sel.hidden=false;
+    if(!current&&opts.length){sel.selectedIndex=0;inp.value=opts[0];}
+    inp.hidden=false;sel.hidden=true;
     /* test in grouped order too: best overall first, embeddings last */
     loadedModels=[];
     groupModelsByCategory(models).forEach(function(g){
@@ -4889,7 +4922,7 @@ function openSheet(a,focus,isNew){
   }
   function selectedModel(){
     var sel=$('fModelSel');
-    return sel&&!sel.hidden?sel.value:$('fModel').value.trim();
+    return $('fModel').value.trim();
   }
   function selectModel(m){
     var sel=$('fModelSel'),inp=$('fModel');
@@ -5471,6 +5504,90 @@ function openSheet(a,focus,isNew){
     if(preset!==before){clearTimes();if($('fKey').value.trim())queueLoad();}
   });
   $('fProvider').addEventListener('change',function(){applyProvider(true);if($('fKey').value.trim())queueLoad();});
+
+  /* --- Settings custom dropdowns: Provider / Model / Effort ---
+     Native datalist/select render nothing in the APK WebView, so every
+     Settings dropdown is an aligned card list that always opens. */
+  function ddCloseAll(except){
+    [['providerWrap','providerMenu','fProvider'],['modelWrap','modelDDMenu','fModel'],['effortWrap','effortMenu','fEffortText']].forEach(function(t){
+      if(t[1]===except)return;
+      var m=$(t[1]),w=$(t[0]),i=$(t[2]);
+      if(m)m.hidden=true;if(w)w.classList.remove('is-open');if(i)i.setAttribute('aria-expanded','false');
+    });
+  }
+  function ddToggle(wrapId,menuId,inputId,build){
+    var m=$(menuId),w=$(wrapId),i=$(inputId);
+    var open=m.hidden;
+    ddCloseAll(menuId);
+    if(open){build();m.hidden=false;w.classList.add('is-open');i.setAttribute('aria-expanded','true');
+      var on=m.querySelector('.dd-item.is-on');if(on)on.scrollIntoView({block:'center'});}
+    else{m.hidden=true;w.classList.remove('is-open');i.setAttribute('aria-expanded','false');}
+  }
+  function ddItem(value,label,iconHTML,on,attr){
+    return '<button type="button" class="dd-item'+(on?' is-on':'')+'" role="option" aria-selected="'+!!on+'" '+attr+'="'+esc(value)+'">'
+      +(iconHTML||'')+'<span class="dd-name">'+esc(label)+'</span>'
+      +(on?'<span class="dd-tick" aria-hidden="true">'+icon('tick')+'</span>':'')+'</button>';
+  }
+  function buildProviderMenu(){
+    var cur=$('fProvider').value.trim();
+    $('providerMenu').innerHTML=PROVIDERS.map(function(p){
+      return ddItem(p.name,p.name,providerIcon({provider:p.name}),p.name===cur,'data-dd-provider');
+    }).join('')+ddItem('__custom','Custom provider…','',false,'data-dd-provider');
+  }
+  function buildModelMenu(){
+    var cur=$('fModel').value.trim();
+    var models=loadedModels.length?loadedModels.slice():((preset&&preset.models)||[]).slice();
+    if(cur&&models.indexOf(cur)<0)models.unshift(cur);
+    if(!models.length){
+      $('modelDDMenu').innerHTML='<div class="dd-empty">No models yet — choose a provider and paste its API key, models load here.</div>'
+        +ddItem('__custom','Type model ID manually…','',false,'data-dd-model');
+      return;
+    }
+    $('modelDDMenu').innerHTML=groupModelsByCategory(models).map(function(g){
+      return '<div class="dd-head">'+esc(g.cat.label)+' ('+g.models.length+')</div>'
+        +g.models.map(function(m){return ddItem(m,m,'',m===cur,'data-dd-model');}).join('');
+    }).join('')+ddItem('__custom','Type model ID manually…','',false,'data-dd-model');
+  }
+  function buildEffortMenu(){
+    var cur=$('fEffort').value;
+    $('effortMenu').innerHTML=EFFORTS.map(function(v){return ddItem(v,v,'',v===cur,'data-dd-effort');}).join('');
+  }
+  $('providerChev').onclick=function(e){e.stopPropagation();ddToggle('providerWrap','providerMenu','fProvider',buildProviderMenu);};
+  $('fProvider').onclick=function(){if($('fProvider').readOnly)ddToggle('providerWrap','providerMenu','fProvider',buildProviderMenu);};
+  $('providerMenu').onclick=function(e){
+    var b=e.target.closest('[data-dd-provider]');if(!b)return;
+    ddCloseAll();
+    if(b.dataset.ddProvider==='__custom'){
+      var inp=$('fProvider');inp.readOnly=false;inp.value='';inp.placeholder='Type provider name';inp.focus();return;
+    }
+    $('fProvider').readOnly=true;$('fProvider').value=b.dataset.ddProvider;
+    var before=preset;applyProvider(true);
+    if(preset!==before){clearTimes();if(preset&&preset.models.length&&preset.models.indexOf($('fModel').value.trim())<0)$('fModel').value='';}
+    if($('fKey').value.trim())queueLoad();
+  };
+  $('modelChev').onclick=function(e){e.stopPropagation();ddToggle('modelWrap','modelDDMenu','fModel',buildModelMenu);};
+  $('fModel').onclick=function(){if($('fModel').readOnly)ddToggle('modelWrap','modelDDMenu','fModel',buildModelMenu);};
+  $('modelDDMenu').onclick=function(e){
+    var b=e.target.closest('[data-dd-model]');if(!b)return;
+    ddCloseAll();
+    if(b.dataset.ddModel==='__custom'){
+      var inp=$('fModel');inp.readOnly=false;inp.focus();inp.select();return;
+    }
+    $('fModel').readOnly=true;selectModel(b.dataset.ddModel);
+    if(lastTimes)renderTimes(lastTimes.results,lastTimes.models,lastTimes.seq,lastTimes.stopped,{savedAt:lastTimes.savedAt,elapsedMs:lastTimes.elapsedMs});
+    else if(loadedModels.length)renderCatalog();
+  };
+  $('effortChev').onclick=function(e){e.stopPropagation();ddToggle('effortWrap','effortMenu','fEffortText',buildEffortMenu);};
+  $('fEffortText').onclick=function(){ddToggle('effortWrap','effortMenu','fEffortText',buildEffortMenu);};
+  $('effortMenu').onclick=function(e){
+    var b=e.target.closest('[data-dd-effort]');if(!b)return;
+    ddCloseAll();$('fEffort').value=b.dataset.ddEffort;$('fEffortText').value=b.dataset.ddEffort;
+  };
+  if(!$('sheet').dataset.ddBound){$('sheet').dataset.ddBound='1';
+    $('sheet').addEventListener('click',function(e){
+      if(!e.target.closest('.dd-wrap'))ddCloseAll();
+    });}
+
   $('fKey').addEventListener('input',function(){
     clearTimes(); /* old models/times were for the old key */
     if(cleanKey($('fKey').value).length>=8)queueLoad();
@@ -5546,7 +5663,7 @@ function openSheet(a,focus,isNew){
   $('sheetSave').onclick=function(){
     a.name=$('fName').value.trim()||a.name;a.role=$('fRole').value.trim();a.persona=a.leader?'':$('fPersona').value;if(a.leader)a.context='';
     a.provider=preset?preset.name:$('fProvider').value.trim();
-    a.model=(!$('fModelSel').hidden?$('fModelSel').value:$('fModel').value).trim();a.apiKey=cleanKey($('fKey').value);
+    a.model=$('fModel').value.trim();a.apiKey=cleanKey($('fKey').value);
     a.baseUrl=$('fBase').value.trim();a.effort=$('fEffort').value;
     var newLink=a.leader?'':normalizeChatLink($('fChat').value);
     if(newLink!==normalizeChatLink(a.chatLink))a.botTest=null; /* old result was for the old link */
