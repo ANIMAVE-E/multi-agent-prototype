@@ -3650,6 +3650,7 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
       function(t){
         return t.name==='use_chatbot'?useChatbot(worker,t.args&&t.args.prompt)
           :t.name==='mcp_call'?mcpCallTool(t.args)
+          :t.name==='draw_diagram'?drawDiagramTool(t.args)
           :t.name.indexOf('board_')===0?boardTool(t.name,t.args)
           :Promise.resolve('Unknown tool '+t.name+'.');
       },10)
@@ -3847,6 +3848,7 @@ function callMainAgent(thinkingEl,voiceCall){
       if(t.name==='update_employee')return updateEmployee(t.args);
       if(t.name==='site_access')return siteAccess(t.args);
       if(t.name==='mcp_call')return mcpCallTool(t.args);
+      if(t.name==='draw_diagram')return drawDiagramTool(t.args);
       if(t.name.indexOf('board_')===0)return boardTool(t.name,t.args);
       return Promise.resolve('Unknown tool '+t.name+'.');
     },10).then(function(text){
@@ -3888,6 +3890,7 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
     :callWithTools(leader,agentSystemPrompt(leader),hist.slice(-20),EMPLOYEE_TOOLS,
         function(t){return t.name==='use_chatbot'?useChatbot(leader,t.args&&t.args.prompt)
           :t.name==='mcp_call'?mcpCallTool(t.args)
+          :t.name==='draw_diagram'?drawDiagramTool(t.args)
           :t.name.indexOf('board_')===0?boardTool(t.name,t.args)
           :Promise.resolve('Unknown tool '+t.name+'.');},10)
       .then(function(text){
@@ -6359,6 +6362,191 @@ document.addEventListener('change',function(e){
   mcpSave();toast(t.dataset.tool+(t.checked?' enabled':' disabled'));
 });
 refreshHarnessTools();mcpRender();
+</script>
+<style>
+.diagram-card{background:#0B0B10;border:1px solid #27272A;border-radius:16px;padding:10px;margin:8px 0;overflow-x:auto}
+.diagram-card svg{display:block;width:100%;height:auto}.diagram-full svg{width:auto;max-width:none}.diagram-bar button{white-space:nowrap;flex:none}.diagram-bar b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diagram-bar{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.diagram-bar b{font-size:13px;margin-right:auto}
+.diagram-bar button{background:#18181F;color:#fff;border:1px solid #27272A;border-radius:999px;padding:6px 11px;font-size:12px;cursor:pointer;min-height:34px}
+.diagram-full{position:fixed;inset:0;z-index:90;background:#000;display:flex;flex-direction:column;padding:14px}
+.diagram-full .diagram-scroll{flex:1;overflow:auto;display:grid;place-items:center}
+</style>
+<script>
+/* In-chat diagrams: draw_diagram tool + mermaid/diagram code blocks.
+   Self-contained SVG renderer (offline, web+APK), horizontal flow. */
+var DIAGRAM_COLORS=[['#1D4ED8','#DBEAFE'],['#047857','#D1FAE5'],['#B45309','#FEF3C7'],['#7C3AED','#EDE9FE'],['#BE185D','#FCE7F3'],['#0E7490','#CFFAFE'],['#15803D','#DCFCE7'],['#C2410C','#FFEDD5']];
+function diagramLayout(spec){
+  var nodes=(spec.nodes||[]).map(function(n,i){return {id:String(n.id||('n'+i)),label:String(n.label||n.id||''),i:i};});
+  var byId={};nodes.forEach(function(n){byId[n.id]=n;});
+  var edges=(spec.edges||[]).filter(function(e){return byId[e.from]&&byId[e.to];})
+    .map(function(e){return {from:String(e.from),to:String(e.to),label:String(e.label||'')} ;});
+  nodes.forEach(function(n){n.depth=0;});
+  for(var pass=0;pass<nodes.length;pass++){
+    var changed=false;
+    edges.forEach(function(e){
+      if(byId[e.to].depth<byId[e.from].depth+1&&byId[e.to].depth<nodes.length){
+        byId[e.to].depth=byId[e.from].depth+1;changed=true;}
+    });
+    if(!changed)break;
+  }
+  var cols={};nodes.forEach(function(n){(cols[n.depth]=cols[n.depth]||[]).push(n);});
+  var colW=190,rowH=104,pad=24;
+  var maxRows=Math.max.apply(null,Object.keys(cols).map(function(k){return cols[k].length;}).concat([1]));
+  var maxDepth=Math.max.apply(null,nodes.map(function(n){return n.depth;}).concat([0]));
+  nodes.forEach(function(n){
+    var col=cols[n.depth],idx=col.indexOf(n);
+    n.w=158;n.h=64;
+    n.x=pad+n.depth*colW;
+    n.y=pad+idx*rowH+(maxRows-col.length)*rowH/2;
+  });
+  return {nodes:nodes,edges:edges,byId:byId,
+    width:pad*2+maxDepth*colW+158,height:pad*2+maxRows*rowH-40,title:spec.title||'Diagram'};
+}
+function wrapLabel(label,max){
+  var words=String(label).split(/\s+/),lines=[],cur='';
+  words.forEach(function(w){
+    if((cur+' '+w).trim().length>max&&cur){lines.push(cur);cur=w;}
+    else cur=(cur+' '+w).trim();
+  });
+  if(cur)lines.push(cur);
+  return lines.slice(0,3);
+}
+function diagramSVG(spec){
+  var L=diagramLayout(spec);
+  var s='<svg xmlns="http://www.w3.org/2000/svg" width="'+L.width+'" height="'+(L.height+34)+'" viewBox="0 0 '+L.width+' '+(L.height+34)+'" role="img" aria-label="'+esc(L.title)+'">';
+  s+='<rect width="100%" height="100%" fill="#0B0B10"/>';
+  s+='<text x="24" y="24" fill="#FFFFFF" font-family="Inter,sans-serif" font-size="16" font-weight="700">'+esc(L.title)+'</text>';
+  s+='<defs><marker id="arr'+Math.floor(Math.random()*1e9)+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#E4E4E7"/></marker></defs>';
+  var marker=s.match(/id="(arr\d+)"/)[1];
+  L.edges.forEach(function(e){
+    var a=L.byId[e.from],b=L.byId[e.to];
+    var x1=a.x+a.w,y1=a.y+34+32,x2=b.x,y2=b.y+34+32;
+    var mx=(x1+x2)/2;
+    s+='<path d="M'+x1+' '+y1+' C'+mx+' '+y1+','+mx+' '+y2+','+(x2-4)+' '+y2+'" fill="none" stroke="#E4E4E7" stroke-width="2.2" marker-end="url(#'+marker+')"/>';
+    if(e.label)s+='<text x="'+mx+'" y="'+((y1+y2)/2-6)+'" fill="#FDE68A" font-family="Inter,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">'+esc(e.label)+'</text>';
+  });
+  L.nodes.forEach(function(n){
+    var c=DIAGRAM_COLORS[n.i%DIAGRAM_COLORS.length];
+    s+='<g><rect x="'+n.x+'" y="'+(n.y+34)+'" width="'+n.w+'" height="'+n.h+'" rx="16" fill="'+c[0]+'" stroke="'+c[1]+'" stroke-width="1.6"/>';
+    var lines=wrapLabel(n.label,20);
+    lines.forEach(function(line,i){
+      s+='<text x="'+(n.x+n.w/2)+'" y="'+(n.y+34+n.h/2+(i-(lines.length-1)/2)*16+5)+'" fill="#FFFFFF" font-family="Inter,sans-serif" font-size="13.5" font-weight="650" text-anchor="middle">'+esc(line)+'</text>';
+    });
+    s+='</g>';
+  });
+  return s+'</svg>';
+}
+function parseMermaid(code){
+  var nodes={},edges=[];
+  function node(id,label){id=id.trim();if(!nodes[id])nodes[id]={id:id,label:(label||id).replace(/^["']|["']$/g,'')};
+    else if(label)nodes[id].label=label.replace(/^["']|["']$/g,'');return id;}
+  String(code).split(/\n|;/).forEach(function(raw){
+    var line=raw.trim();
+    if(!line||/^(flowchart|graph|sequenceDiagram|%%)/i.test(line))return;
+    var parts=line.split(/-->/);
+    if(parts.length<2){
+      var m=line.match(/^([A-Za-z0-9_]+)\s*(?:\[([^\]]+)\]|\{([^}]+)\}|\(\(([^)]+)\)\)|\(([^)]+)\))?/);
+      if(m)node(m[1],m[2]||m[3]||m[4]||m[5]);
+      return;
+    }
+    var prev=null;
+    parts.forEach(function(part,i){
+      var label='';
+      var lm=part.match(/^\|([^|]+)\|\s*(.*)$/);
+      if(lm){label=lm[1];part=lm[2];}
+      part=part.replace(/--\s*([^-]+?)\s*$/,''); /* A -- label --> B handled below loosely */
+      var m=part.trim().match(/^([A-Za-z0-9_]+)\s*(?:\[([^\]]+)\]|\{([^}]+)\}|\(\(([^)]+)\)\)|\(([^)]+)\))?/);
+      if(!m)return;
+      var id=node(m[1],m[2]||m[3]||m[4]||m[5]);
+      if(prev)edges.push({from:prev,to:id,label:label});
+      prev=id;
+    });
+  });
+  return {title:'Diagram',nodes:Object.keys(nodes).map(function(k){return nodes[k];}),edges:edges};
+}
+function diagramCardHTML(spec){
+  return '<div class="diagram-card"><div class="diagram-bar"><b>'+esc(spec.title||'Diagram')+'</b>'
+    +'<button type="button" data-diagram-act="zoom">Zoom</button>'
+    +'<button type="button" data-diagram-act="png">PNG</button>'
+    +'<button type="button" data-diagram-act="svg">SVG</button></div>'
+    +diagramSVG(spec)+'</div>';
+}
+function hydrateDiagrams(root){
+  (root||document).querySelectorAll('.diagram-slot:not([data-done])').forEach(function(el){
+    el.dataset.done='1';
+    try{
+      var code=decodeURIComponent(el.dataset.code||'');
+      var spec=el.dataset.kind==='mermaid'?parseMermaid(code):JSON.parse(code);
+      el.innerHTML=diagramCardHTML(spec);
+    }catch(e){el.innerHTML='<pre>'+esc(decodeURIComponent(el.dataset.code||''))+'</pre>';}
+  });
+}
+var _fmtTextOrig=typeof fmtText==='function'?fmtText:null;
+if(_fmtTextOrig){
+  fmtText=function(s){
+    var slots=[];
+    var out=String(s).replace(/```(mermaid|diagram)\n([\s\S]*?)```/g,function(m,kind,code){
+      slots.push('<div class="diagram-slot" data-kind="'+kind+'" data-code="'+encodeURIComponent(code.trim())+'"></div>');
+      return '\u0001'+(slots.length-1)+'\u0001';
+    });
+    out=_fmtTextOrig(out);
+    slots.forEach(function(html,i){out=out.replace('\u0001'+i+'\u0001',html);});
+    setTimeout(function(){hydrateDiagrams(document);},0);
+    return out;
+  };
+}
+function drawDiagramTool(args){
+  args=args||{};
+  var spec=args.mermaid?parseMermaid(args.mermaid)
+    :{title:args.title||'Diagram',nodes:args.nodes||[],edges:args.edges||[]};
+  if(!spec.nodes.length)return Promise.resolve('draw_diagram needs nodes+edges or mermaid code.');
+  var fence='```diagram\n'+JSON.stringify(spec)+'\n```';
+  try{
+    var hist=histFor(targetAgent());
+    hist.push({role:'assistant',content:fence});saveState();
+    addAgentMsg(fence,{},targetAgent());
+    hydrateDiagrams(document);
+  }catch(e){}
+  return Promise.resolve('Diagram drawn in chat: "'+spec.title+'" ('+spec.nodes.length+' boxes, '+spec.edges.length+' arrows). Now explain it briefly in text.');
+}
+var DRAW_DIAGRAM={name:'draw_diagram',
+  description:'Draw an actual visual diagram/flowchart in the chat (colourful boxes, arrows, labels, horizontal flow). Use whenever user asks draw/show diagram or flowchart. Pass title, nodes [{id,label}], edges [{from,to,label}], or mermaid flowchart code.',
+  params:{type:'object',properties:{title:{type:'string'},
+    nodes:{type:'array',items:{type:'object',properties:{id:{type:'string'},label:{type:'string'}},required:['id','label']}},
+    edges:{type:'array',items:{type:'object',properties:{from:{type:'string'},to:{type:'string'},label:{type:'string'}},required:['from','to']}},
+    mermaid:{type:'string'}},required:[]}};
+if(typeof MAIN_TOOLS!=='undefined')MAIN_TOOLS.push(DRAW_DIAGRAM);
+if(typeof EMPLOYEE_TOOLS!=='undefined')EMPLOYEE_TOOLS.push(DRAW_DIAGRAM);
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-diagram-act]');if(!b)return;
+  var card=b.closest('.diagram-card'),svg=card&&card.querySelector('svg');if(!svg)return;
+  var act=b.dataset.diagramAct;
+  if(act==='zoom'){
+    var full=document.createElement('div');full.className='diagram-full';
+    full.innerHTML='<div class="diagram-bar"><b>Diagram</b><button type="button">Close</button></div><div class="diagram-scroll"></div>';
+    full.querySelector('.diagram-scroll').appendChild(svg.cloneNode(true));
+    full.querySelector('button').onclick=function(){full.remove();};
+    document.body.appendChild(full);
+  }else if(act==='svg'||act==='png'){
+    var xml=new XMLSerializer().serializeToString(svg);
+    if(act==='svg'){
+      var a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([xml],{type:'image/svg+xml'}));
+      a.download='diagram.svg';a.click();
+    }else{
+      var img=new Image();
+      img.onload=function(){
+        var c=document.createElement('canvas');c.width=img.width*2;c.height=img.height*2;
+        var ctx=c.getContext('2d');ctx.fillStyle='#0B0B10';ctx.fillRect(0,0,c.width,c.height);
+        ctx.drawImage(img,0,0,c.width,c.height);
+        var a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='diagram.png';a.click();
+      };
+      img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml);
+    }
+  }
+});
+setTimeout(function(){hydrateDiagrams(document);},300);
 </script>
 </body>
 </html>

@@ -1,1 +1,1 @@
-{"versionCode":11,"versionName":"1.1.0","apkUrl":"https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64","notes":"MCP section: universal HTTP/SSE MCP servers, JSON import, presets, resources/prompts, per-tool enable; Study Lab Board preset"}
+{"versionCode":12,"versionName":"1.1.1","apkUrl":"https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64","notes":"MCP universal section + in-chat diagrams (draw_diagram, mermaid render, zoom, PNG/SVG)"}
