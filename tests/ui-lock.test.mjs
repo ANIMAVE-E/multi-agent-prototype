@@ -98,6 +98,7 @@ check('picker top4 selected provider only', ['pickerTopModels','data-picker-mode
 check('effort payload per provider', ['budget_tokens','body.thinking','reasoning:{effort:eff}'].every(x=>html.includes(x)) && (html.match(/body\.reasoning_effort/g)||[]).length>=4 && readFileSync('UI.env','utf8').includes('EFFORT_PAYLOAD=default Low'));
 check('voice pill non-blocking live typing', ['voicePill','liveVoiceBubble','voiceSilenceMs','bestAlternative','maxAlternatives=3','vcDrag','vcMin','Chat stays open'].every(x=>html.includes(x)) && !html.includes('vc-orb') && !html.includes('voiceOverlay') && readFileSync('UI.env','utf8').includes('VOICE_CALL_PILL=floating draggable'));
 check('voice adaptive endpoint hinglish', html.includes('return 2200') && html.includes('return 1100') && html.includes('speaks Hinglish, sometimes slowly or in fragments') && html.includes('voiceAltsForNext'));
+check('voice pill shrinks to bare icon', ['is-icon','vcIcon','setCallIcon','background:transparent;border-color:transparent;box-shadow:none','Long press to end call'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('VOICE_CALL_ICON=tap call pill shrinks'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
