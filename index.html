@@ -1865,6 +1865,22 @@ html[data-design="1"] #agents .eyebrow{display:none}
 html[data-design="1"] #menuBtn.menu-circle,html[data-design="1"] .sheet .sheet-back{width:44px;height:44px}
 #voiceCall{height:44px;box-sizing:border-box}
 html[data-design="1"] .sheet .head{padding-left:56px}
+
+/* Settings title below top buttons (buttons size unchanged) */
+html[data-design="1"] .sheet .head{padding-left:0;padding-right:0;margin-top:56px;min-height:0}
+@media(min-width:1024px){html[data-design="1"] .sheet .head{margin-top:0;padding-left:60px}}
+/* Four icon buttons: inner icons same size */
+html[data-design="1"] .model-row .fetch-btn.icon-btn .ico,html[data-design="1"] .filter-btn.filter-circle .ico,html[data-design="1"] .working-circle .ico{width:18px;height:18px}
+/* Constant button size everywhere (user): all circle buttons 44x44, inner icons 18px, every section/screen */
+html[data-design="1"] #menuBtn.menu-circle,html[data-design="1"] .sheet .sheet-back,
+html[data-design="1"] .model-row .fetch-btn.icon-btn,html[data-design="1"] .filter-btn.filter-circle,
+html[data-design="1"] .working-circle,html[data-design="1"] .tabs-card.tabs-circle>summary{
+  width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;flex:none!important;padding:0!important}
+#voiceCall{height:44px!important;min-height:44px!important}
+#voiceCall svg,#voiceCall .vc-icon{width:18px!important;height:18px!important}
+html[data-design="1"] #menuBtn.menu-circle svg,html[data-design="1"] .sheet .sheet-back .ico,
+html[data-design="1"] .model-row .fetch-btn.icon-btn .ico,html[data-design="1"] .filter-btn.filter-circle .ico,
+html[data-design="1"] .working-circle .ico{width:18px!important;height:18px!important}
 </style>
 </head>
 <body data-view="chat">
@@ -3779,7 +3795,7 @@ var voiceCall=null,voiceAltsForNext=[];
 function voicePill(){
   if($('voiceCall'))return $('voiceCall');
   var st=document.createElement('style');
-  st.textContent='#voiceCall{position:fixed;right:12px;top:calc(10px + env(safe-area-inset-top,0px));z-index:43;background:rgba(17,17,22,.86);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);border:1px solid #27272A;border-radius:999px;display:flex;align-items:center;gap:12px;padding:6px 14px;color:#fff;box-shadow:0 14px 38px rgba(0,0,0,.55);touch-action:none;cursor:grab;transition:width .32s cubic-bezier(.32,.72,.24,1),height .32s cubic-bezier(.32,.72,.24,1),padding .32s,background .25s,border-color .25s,box-shadow .25s}'
+  st.textContent='#voiceCall{position:fixed;right:12px;top:calc(10px + env(safe-area-inset-top,0px));z-index:43;background:rgba(17,17,22,.86);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);border:1px solid #27272A;border-radius:999px;display:flex;align-items:center;gap:12px;padding:6px 14px;color:#fff;box-shadow:0 14px 38px rgba(0,0,0,.55);touch-action:none;cursor:grab;transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s ease,width .32s cubic-bezier(.32,.72,.24,1),height .32s cubic-bezier(.32,.72,.24,1),padding .32s,background .25s,border-color .25s,box-shadow .25s}'
     +'#voiceCall[hidden]{display:none}'
     +'main#main{padding-top:calc(84px + env(safe-area-inset-top,0px))}'
     +'#voiceCall.is-idle{padding:4px 9px;cursor:pointer}'
@@ -5184,15 +5200,10 @@ function openSheet(a,focus,isNew){
     bindCapFilter(box,rerender);
     bindModelSearch(box,rerender);
     bindModelRows(box,rerender);
-    /* the dropdown itself carries the times too, once known */
+    /* dropdown: model name only (user) — ms stays in the cards below */
     var selEl=$('fModelSel');
     if(selEl&&!selEl.hidden)Array.prototype.forEach.call(selEl.options,function(o){
-      var r=results[o.value];
-      var rr=failReason(r);
-      o.textContent=o.value+(r&&r.status==='ok'?' · '+fmtMs(r.ms)
-        :rr&&rr.key==='timeout'?' · timed out after 1:30'
-        :r&&r.status==='fail'?' · failed'+(rr&&rr.key!=='other'?' ('+rr.label+')':'')
-        :r&&r.status==='untested'?' · not tested':'');
+      o.textContent=o.value;
     });
   }
   function checkTimes(){

@@ -113,6 +113,8 @@ check('main decides employee persona or default', html.includes('persona/context
 check('top buttons scroll hide no blur', html.includes('body.top-hidden .menu-circle') && html.includes('Scroll direction: down') && !html.includes('Top band: no content overlap'));
 check('settings back aligned call pill', html.includes('sheet-back{position:fixed;left:12px'));
 check('delegation in monitor not chat', html.indexOf('id="delegationVal"')>html.indexOf('<h2>Monitor</h2>') && !html.slice(0,html.indexOf('id="chatBox"')).includes('delegationVal'));
+check('call pill slides right transition not overwritten', html.includes('transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s ease,width .32s'));
+check('settings title below buttons', html.includes('Settings title below top buttons') && html.includes('margin-top:56px'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
