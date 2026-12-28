@@ -1963,7 +1963,7 @@ function cleanAgent(a,i){
   if(!a||typeof a!=='object')return null;
   var str=function(v){return typeof v==='string'?v:'';};
   return {id:Number(a.id)||i+1,name:str(a.name)||'Agent',role:str(a.role),
-    persona:str(a.persona),context:str(a.context),provider:str(a.provider),baseUrl:str(a.baseUrl),
+    persona:a.leader?'':str(a.persona),context:a.leader?'':str(a.context),provider:str(a.provider),baseUrl:str(a.baseUrl),
     apiKey:str(a.apiKey),model:str(a.model),
     effort:EFFORTS.indexOf(a.effort)>=0?a.effort:'Low',
     chatLink:str(a.chatLink),leader:!!a.leader,
@@ -3000,10 +3000,10 @@ function chatbotAccessInfo(a){
 function mainSystemPrompt(voiceCall){
   var leader=agents[0];
   var workers=agents.filter(function(a){return !a.leader;});
-  var lines=['You are the main agent.','You are '+connectedVia(leader)+'.',
+  var lines=['You are the main agent, the orchestrator and leader of this team.','You are '+connectedVia(leader)+'.',
     'What you can access: this chat; your own model; the employees below; '
     +'tools give_task_to_agent (hand an employee a task, get its result), '
-    +'create_employee (create an employee reusing a configured API key — yours or an existing employee\'s — with the name, role, persona, context, model and effort you pass), '
+    +'create_employee (create an employee reusing a configured API key — yours or an existing employee\'s — with the name, role, model and effort you pass; persona/context are yours to set for optimal work or leave default, your call), '
     +'update_employee (change an existing employee\'s name, role, persona, context, model, effort, key source or chatbot link), '
     +'site_access (everything else in this website: action state = full site snapshot — all agents and their settings with API keys masked, all chats, Monitor stats, model test results and groups, provider configs, Guide, current section, composer draft, selected agent/model/effort, test state, persisted data; read_chat, clear_chat, set_draft, switch_agent, switch_section, open_drawer, close_drawer, open_settings, update_self, remove_employee, test_agent, verify_chatbot, open_chatbot, load_models, test_models, run_e2e_test, clear_saved_data, set_bridge (set the chatbot bridge URL/token employees use_chatbot through; pass url and token), bridge_health). '
     +'API keys are masked in everything you see; you use and manage them through these tools, the raw key is never shown. '
@@ -3018,8 +3018,6 @@ function mainSystemPrompt(voiceCall){
           +(tm?'\n  '+tm:'');
       }).join('\n')
     : 'No employees exist yet.');
-  if(leader.persona&&leader.persona.trim())lines.push(leader.persona.trim());
-  if(leader.context&&leader.context.trim())lines.push(leader.context.trim());
   if(voiceCall){lines.push('Access information: this turn arrived by voice call with the user, and your reply will be spoken aloud to them; the full reply also appears in this chat. The user speaks Hinglish, sometimes slowly or in fragments, and speech recognition may garble words — the recent chat above is the context for what they mean, English technical terms in their speech are intentional, and their exact intent is what matters.');
     if(typeof voiceAltsForNext!=='undefined'&&voiceAltsForNext.length)lines.push('Speech recognition also heard these alternatives for the latest voice turn: '+voiceAltsForNext.map(function(a){return '"'+a+'"';}).join(' / ')+'.');}
   return lines.join('\n');
@@ -3029,8 +3027,8 @@ function agentSystemPrompt(a){
   if(!a.leader)lines.push('Your leader is the Main Agent. What you can access: your own model; '
     +'tool use_chatbot (send a prompt to your own chatbot and get its reply) — '+chatbotAccessInfo(a)
     +'. No workspace, files, terminal or browser is connected yet.');
-  if(a.persona&&a.persona.trim())lines.push(a.persona.trim());
-  if(a.context&&a.context.trim())lines.push(a.context.trim());
+  if(!a.leader&&a.persona&&a.persona.trim())lines.push(a.persona.trim());
+  if(!a.leader&&a.context&&a.context.trim())lines.push(a.context.trim());
   return lines.join('\n');
 }
 function chatEndpoint(agent){
@@ -3066,8 +3064,8 @@ var CREATE_EMPLOYEE={name:'create_employee',
   params:{type:'object',properties:{
     name:{type:'string',description:'Employee name'},
     role:{type:'string',description:'Role you assign'},
-    persona:{type:'string',description:'Persona you give it'},
-    context:{type:'string',description:'Context you give it'},
+    persona:{type:'string',description:'Optional persona — set it if it helps the work, or omit to leave the employee default; your decision'},
+    context:{type:'string',description:'Optional context — set it if it helps the work, or omit to leave default; your decision'},
     model:{type:'string',description:'Model id it will run on (from the tested models on that key, or any model id on that provider)'},
     effort:{type:'string',enum:['Low','Medium','High','Max'],description:'Thinking effort'},
     source_agent:{type:'string',description:'Name of the agent whose configured API key/provider it reuses; omit for your own key'},
@@ -3078,7 +3076,7 @@ var UPDATE_EMPLOYEE={name:'update_employee',
   params:{type:'object',properties:{
     agent:{type:'string',description:'Name of the employee'},
     name:{type:'string',description:'New name'},
-    role:{type:'string'},persona:{type:'string'},context:{type:'string'},
+    role:{type:'string'},persona:{type:'string',description:'Set a persona, or pass empty to clear back to default; your decision'},context:{type:'string',description:'Set context, or pass empty to clear back to default'},
     model:{type:'string',description:'Model id it will run on'},
     effort:{type:'string',enum:['Low','Medium','High','Max']},
     source_agent:{type:'string',description:'Name of the agent whose configured API key/provider it switches to'},
@@ -3405,8 +3403,11 @@ function updateEmployee(args){
     a.modelTests=src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null;
     a.lastTest=null;
   }
-  ['name','role','persona','context','model'].forEach(function(f){
+  ['name','role','model'].forEach(function(f){
     if(args[f]!=null&&String(args[f])!=='')a[f]=String(args[f]);
+  });
+  ['persona','context'].forEach(function(f){
+    if(args[f]!=null)a[f]=String(args[f]); /* empty = back to default, Main's call */
   });
   if(EFFORTS.indexOf(args.effort)>=0)a.effort=args.effort;
   if(args.chat_link!=null&&String(args.chat_link)!==a.chatLink){
@@ -3519,8 +3520,9 @@ function siteAccess(args){
       if(!src||!isConnected(src))return Promise.resolve('No configured key on "'+args.source_agent+'". Nothing changed.');
       me.provider=src.provider;me.baseUrl=src.baseUrl;me.apiKey=src.apiKey;
       me.modelTests=src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null;me.lastTest=null;}
-    ['name','role','persona','context','model'].forEach(function(f){
+    ['name','role','model'].forEach(function(f){
       if(args[f]!=null&&String(args[f])!=='')me[f]=String(args[f]);});
+    me.persona='';me.context='';
     if(EFFORTS.indexOf(args.effort)>=0){me.effort=args.effort;effort=args.effort;}
     renderAgents();renderShelf();renderDrawer();saveState();
     return Promise.resolve('Updated yourself: '+JSON.stringify(maskedAgent(me)));}
@@ -4639,7 +4641,7 @@ function openSheet(a,focus,isNew){
     +'<span class="setup-sub">'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</span></div>'
     +'<div class="setup-body"><div class="two"><div class="field"><label for="fName">Name</label><input id="fName" value="'+esc(a.name)+'"></div>'
     +'<div class="field"><label for="fRole">Role</label><input id="fRole" value="'+esc(a.role)+'" placeholder="e.g. Coder, Reviewer, Researcher"></div></div>'
-    +'<div class="field"><label for="fPersona">Persona &amp; context</label><textarea id="fPersona" placeholder="How this agent should think and work…">'+esc(a.persona)+'</textarea></div>'
+    +(a.leader?'':'<div class="field"><label for="fPersona">Persona &amp; context</label><textarea id="fPersona" placeholder="How this agent should think and work…">'+esc(a.persona)+'</textarea></div>')
     +'<div class="two"><div class="field"><label for="fProvider">Provider</label>'
     +'<input id="fProvider" list="providerList" value="'+esc(a.provider)+'" placeholder="Meta, Gemini, OpenAI, Claude, Groq…" autocomplete="off">'
     +'<datalist id="providerList">'+PROVIDERS.map(function(p){return '<option value="'+esc(p.name)+'"></option>';}).join('')+'</datalist>'
@@ -5447,7 +5449,7 @@ function openSheet(a,focus,isNew){
   else if(a.model&&preset&&preset.models&&preset.models.length)
     showDropdown(preset.models,'Tap the Load icon to refresh the live list from '+esc(preset.name)+'.');
   $('sheetSave').onclick=function(){
-    a.name=$('fName').value.trim()||a.name;a.role=$('fRole').value.trim();a.persona=$('fPersona').value;
+    a.name=$('fName').value.trim()||a.name;a.role=$('fRole').value.trim();a.persona=a.leader?'':$('fPersona').value;if(a.leader)a.context='';
     a.provider=preset?preset.name:$('fProvider').value.trim();
     a.model=(!$('fModelSel').hidden?$('fModelSel').value:$('fModel').value).trim();a.apiKey=cleanKey($('fKey').value);
     a.baseUrl=$('fBase').value.trim();a.effort=$('fEffort').value;

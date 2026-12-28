@@ -18,7 +18,9 @@ and guarded by `tests/ui-lock.test.mjs`.
   white Thinking-effort slider) opens Settings where tick circles add models
   to the picker, persisted per agent. Effort syncs picker ↔ Settings ↔ API
   payload per provider.
-- Harness: Main prompt = identity + access information only (100% of the
+- Harness: Main has no persona/personality box or set personality (web + app);
+  only the normal default that it is orchestrator/leader, whatever API
+  provider is added. Main prompt = that identity + access information only (100% of the
   website via `site_access`, raw keys masked). Tools: `give_task_to_agent`,
   `create_employee`, `update_employee`, `site_access`. Employees get
   identity/leader/persona/context/access info and `use_chatbot` (bridge

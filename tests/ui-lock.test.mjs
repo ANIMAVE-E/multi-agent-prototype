@@ -82,7 +82,7 @@ check('tick circles unified bold 18px', html.includes('Tick circles unified') &&
 check('monitor polish aligned flow', html.includes('Monitor polish: icon aligned') && html.includes('grid-template-columns:1fr 14px 1fr 14px 1.15fr 14px 1fr') && html.includes('<b>Employees</b>') && html.includes('.mon-head{display:flex;align-items:flex-start') && readFileSync('UI.env','utf8').includes('MONITOR_POLISH=icon aligned'));
 check('view persist refresh same section', html.includes("localStorage.setItem('multi-agent-view'") && html.includes("localStorage.getItem('multi-agent-view')") && html.includes('history.replaceState') && readFileSync('UI.env','utf8').includes('VIEW_PERSIST=refresh stays same section'));
 check('design locked 2026-12-28 env', readFileSync('UI.env','utf8').includes('DESIGN_LOCKED=2026-12-28 current design must not change in any future development, only when user explicitly says'));
-check('main agent no rules access only env', readFileSync('UI.env','utf8').includes('MAIN_AGENT=no rules no guardrails no pinpoint instructions') && readFileSync('UI.env','utf8').includes('MAIN_ACCESS=Main knows properly what it can access'));
+check('main agent no rules access only env', readFileSync('UI.env','utf8').includes('MAIN_AGENT=full free will to decide everything itself; no rules no guardrails no pinpoint instructions') && readFileSync('UI.env','utf8').includes('MAIN_ACCESS=Main knows properly what it can access'));
 check('employees chatbot env', readFileSync('UI.env','utf8').includes('EMPLOYEES=no rules; try ~90% work from own chatbot'));
 check('major ui work full check env', readFileSync('UI.env','utf8').includes('UI_MAJOR_WORK=full UI check before/after'));
 check('main tools create update delegate', ['give_task_to_agent','create_employee','update_employee','MAIN_TOOLS'].every(s=>html.includes(s)));
@@ -108,6 +108,8 @@ check('picker add models persisted', ['data-picker-add','data-picker-toggle','pi
 check('effort slider white not purple', html.includes('accent-color:#FFFFFF') && !html.includes('accent-color:#A58AEB') && readFileSync('UI.env','utf8').includes('EFFORT_SLIDER_WHITE=thinking'));
 check('bottom nav removed drawer only', !html.includes('id="bottomNav"') && html.includes('menu-circle') && html.includes('.bottom-nav{display:none!important}') && readFileSync('UI.env','utf8').includes('NAV_DRAWER_ONLY=bottom floating nav'));
 check('drawer has all 4 sections', ['data-view="chat"','data-view="agents"','data-view="monitor"','data-view="guide"'].every(x=>html.includes(x)));
+check('main no persona box employees keep', html.includes("(a.leader?'':'<div class=\"field\"><label for=\"fPersona\"") && html.includes('orchestrator and leader of this team') && !html.includes('leader.persona') && html.includes("persona:a.leader?'':str(a.persona)") && readFileSync('UI.env','utf8').includes('MAIN_NO_PERSONA=Main Agent has NO persona'));
+check('main decides employee persona or default', html.includes('persona/context are yours to set for optimal work or leave default, your call') && html.includes('empty = back to default') && readFileSync('UI.env','utf8').includes('Main itself decides per employee'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
