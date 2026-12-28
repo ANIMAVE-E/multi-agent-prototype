@@ -119,6 +119,8 @@ check('picker no duplicate model full names tick right', html.includes('never du
 check('picker cards align composer edges', html.includes('#agentMenu{left:-15px}') && html.includes('#modelMenu{right:-15px}') && readFileSync('UI.env','utf8').includes('agent card left edge=composer card left edge'));
 check('model picker tick white circle black icon', html.includes('#modelMenu button .kc-check{width:22px;height:22px;border-radius:50%;background:#FFFFFF') && html.includes("icon('tick')+'</span>") && readFileSync('UI.env','utf8').includes('PICKER_TICK=model picker tick exactly Settings play/filter'));
 check('settings dropdowns custom cards no datalist', !html.includes('<datalist') && ['providerMenu','modelDDMenu','effortMenu','data-dd-provider','data-dd-model','data-dd-effort'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('SETTINGS_DROPDOWNS=Provider Model Effort'));
+check('attachment real picker read seen delegated', ['attachInput','readAttachment','extractPdfText','attachmentContext(currentAttachments)','withImages','image_url','input_image'].every(x=>html.includes(x)) && !html.includes('Attach files — comes with the real build'));
+check('activity tick green circle', html.includes('.activity.is-done .arr{background:#22C55E;color:#fff;border-radius:50%'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
