@@ -96,6 +96,8 @@ check('model picker selects not settings', html.includes('Model selected: ') && 
 check('voice call main agent mic', ['startVoiceCall','SpeechRecognition','speechSynthesis','vcMute','vcEnd','Voice call with Main Agent'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('VOICE_CALL=composer mic'));
 check('picker top4 selected provider only', ['pickerTopModels','data-picker-model','Speed','Reliability','Overall','Coding'].every(x=>html.includes(x)) && !html.includes('data-model-agent') && readFileSync('UI.env','utf8').includes('MODEL_PICKER_TOP4=picker shows ONLY'));
 check('effort payload per provider', ['budget_tokens','body.thinking','reasoning:{effort:eff}'].every(x=>html.includes(x)) && (html.match(/body\.reasoning_effort/g)||[]).length>=4 && readFileSync('UI.env','utf8').includes('EFFORT_PAYLOAD=default Low'));
+check('voice pill non-blocking live typing', ['voicePill','liveVoiceBubble','voiceSilenceMs','bestAlternative','maxAlternatives=3','vcDrag','vcMin','Chat stays open'].every(x=>html.includes(x)) && !html.includes('vc-orb') && !html.includes('voiceOverlay') && readFileSync('UI.env','utf8').includes('VOICE_CALL_PILL=floating draggable'));
+check('voice adaptive endpoint hinglish', html.includes('return 2200') && html.includes('return 1100') && html.includes('speaks Hinglish, sometimes slowly or in fragments') && html.includes('voiceAltsForNext'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

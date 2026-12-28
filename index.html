@@ -2989,7 +2989,8 @@ function mainSystemPrompt(voiceCall){
     : 'No employees exist yet.');
   if(leader.persona&&leader.persona.trim())lines.push(leader.persona.trim());
   if(leader.context&&leader.context.trim())lines.push(leader.context.trim());
-  if(voiceCall)lines.push('Access information: this turn arrived by voice call with the user, and your reply will be spoken aloud to them; the full reply also appears in this chat.');
+  if(voiceCall){lines.push('Access information: this turn arrived by voice call with the user, and your reply will be spoken aloud to them; the full reply also appears in this chat. The user speaks Hinglish, sometimes slowly or in fragments, and speech recognition may garble words — the recent chat above is the context for what they mean, English technical terms in their speech are intentional, and their exact intent is what matters.');
+    if(typeof voiceAltsForNext!=='undefined'&&voiceAltsForNext.length)lines.push('Speech recognition also heard these alternatives for the latest voice turn: '+voiceAltsForNext.map(function(a){return '"'+a+'"';}).join(' / ')+'.');}
   return lines.join('\n');
 }
 function agentSystemPrompt(a){
@@ -3582,7 +3583,7 @@ function siteAccess(args){
    accesses (employees, create/update, delegation) is its own decision. */
 function callMainAgent(thinkingEl,voiceCall){
   var leader=agents[0];
-  return callWithTools(leader,mainSystemPrompt(voiceCall),chatHistory.slice(-20),
+  return callWithTools(leader,mainSystemPrompt(voiceCall),chatHistory.slice(voiceCall?-30:-20),
     MAIN_TOOLS,
     function(t){
       if(t.name==='give_task_to_agent')return giveTaskToAgent(t.args.agent,t.args.task,thinkingEl);
@@ -3697,50 +3698,94 @@ var micBtn=document.querySelector('[data-act="mic"]');
 micBtn.title='Voice call with Main Agent';micBtn.setAttribute('aria-label','Voice call with Main Agent');
 /* ---------- Voice call with Main Leader Agent ----------
    Composer mic (existing button, design untouched) starts the call.
-   Browser speech in/out only: no server, no extra API key.
-   Listen -> silence endpoint -> Main reply (existing harness/tools)
-   -> sentence-by-sentence speech -> listen again. Barge-in stops speech. */
-var voiceCall=null;
-function voiceOverlay(){
+   Floating pill only — chat stays fully scrollable/typable/clickable,
+   sections switchable, composer works during the call.
+   Live typing: interim words stream into a chat bubble + composer draft.
+   Browser speech in/out only: no server, no extra API key. */
+var voiceCall=null,voiceAltsForNext=[];
+function voicePill(){
   if($('voiceCall'))return $('voiceCall');
   var st=document.createElement('style');
-  st.textContent='#voiceCall{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.92);backdrop-filter:blur(18px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;text-align:center;color:#fff}'
+  st.textContent='#voiceCall{position:fixed;left:14px;right:14px;bottom:calc(196px + env(safe-area-inset-bottom,0px));z-index:90;max-width:560px;margin:0 auto;background:rgba(17,17,22,.86);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);border:1px solid #27272A;border-radius:999px;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;color:#fff;box-shadow:0 14px 38px rgba(0,0,0,.55);touch-action:none}'
     +'#voiceCall[hidden]{display:none}'
-    +'.vc-orb{width:96px;height:96px;border-radius:50%;background:#111116;border:1px solid #27272A;display:flex;align-items:center;justify-content:center;transition:transform .25s ease,border-color .25s ease}'
-    +'.vc-orb .ico{width:40px;height:40px}'
-    +'#voiceCall[data-state="listening"] .vc-orb{border-color:#22C55E;transform:scale(1.06)}'
-    +'#voiceCall[data-state="thinking"] .vc-orb{border-color:#F59E0B}'
-    +'#voiceCall[data-state="speaking"] .vc-orb{border-color:#fff;transform:scale(1.03)}'
-    +'.vc-name{font-size:20px;font-weight:650}.vc-state{font-size:13px;opacity:.65}'
-    +'.vc-text{max-width:520px;min-height:44px;font-size:15px;line-height:1.5;opacity:.9}'
-    +'.vc-row{display:flex;gap:14px}.vc-btn{min-width:96px;min-height:48px;border-radius:999px;border:1px solid #27272A;background:#111116;color:#fff;font-size:14px;font-weight:600;padding:12px 20px}'
-    +'.vc-end{background:#DC2626;border-color:#DC2626}.vc-btn.is-off{opacity:.55}';
+    +'.vc-dot{width:10px;height:10px;border-radius:50%;background:#22C55E;flex:none;transition:background .2s}'
+    +'#voiceCall[data-state="thinking"] .vc-dot{background:#F59E0B}'
+    +'#voiceCall[data-state="speaking"] .vc-dot{background:#fff}'
+    +'#voiceCall[data-state="muted"] .vc-dot{background:#71717A}'
+    +'.vc-mid{flex:1;min-width:0;cursor:grab}.vc-mid:active{cursor:grabbing}'
+    +'.vc-state{font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    +'.vc-text{font-size:12px;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    +'#voiceCall.is-min .vc-text{display:none}'
+    +'.vc-btn{flex:none;min-height:38px;border-radius:999px;border:1px solid #27272A;background:#111116;color:#fff;font-size:13px;font-weight:600;padding:8px 14px}'
+    +'.vc-end{background:#DC2626;border-color:#DC2626;padding:8px 12px}.vc-btn.is-off{opacity:.55}'
+    +'.vc-min{padding:8px 10px}'
+    +'.msg-user.vc-live .bubble{opacity:.75}'
+    +'.msg-user.vc-live .bubble::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#22C55E;margin-left:7px;vertical-align:middle}';
   document.head.appendChild(st);
   var d=document.createElement('div');d.id='voiceCall';d.hidden=true;d.dataset.state='listening';
-  d.innerHTML='<div class="vc-orb">'+cicon('bot')+'</div>'
-    +'<div><div class="vc-name">Main Agent</div><div class="vc-state" id="vcState">Listening…</div></div>'
-    +'<div class="vc-text" id="vcText"></div>'
-    +'<div class="vc-row"><button type="button" class="vc-btn" id="vcMute">Mute</button>'
-    +'<button type="button" class="vc-btn vc-end" id="vcEnd">End call</button></div>';
+  d.innerHTML='<span class="vc-dot"></span>'
+    +'<div class="vc-mid" id="vcDrag"><div class="vc-state" id="vcState">Listening…</div>'
+    +'<div class="vc-text" id="vcText"></div></div>'
+    +'<button type="button" class="vc-btn vc-min" id="vcMin" aria-label="Minimize call bar">–</button>'
+    +'<button type="button" class="vc-btn" id="vcMute">Mute</button>'
+    +'<button type="button" class="vc-btn vc-end" id="vcEnd">End</button>';
   document.body.appendChild(d);
   $('vcEnd').onclick=function(){endVoiceCall();};
+  $('vcMin').onclick=function(){d.classList.toggle('is-min');this.textContent=d.classList.contains('is-min')?'+':'–';};
   $('vcMute').onclick=function(){
     if(!voiceCall)return;voiceCall.muted=!voiceCall.muted;
     this.textContent=voiceCall.muted?'Unmute':'Mute';this.classList.toggle('is-off',voiceCall.muted);
-    if(voiceCall.muted){stopListening();setVoiceState('muted','Muted');}
+    if(voiceCall.muted){stopListening();setVoiceState('muted','Muted — chat is free');}
     else{setVoiceState('listening','Listening…');startListening();}
   };
+  var drag=null;
+  $('vcDrag').addEventListener('pointerdown',function(e){
+    var r=d.getBoundingClientRect();
+    drag={x:e.clientX-r.left,y:e.clientY-r.top};
+    d.style.left=r.left+'px';d.style.right='auto';d.style.margin='0';
+    d.style.bottom='auto';d.style.top=r.top+'px';d.style.width=r.width+'px';
+    e.preventDefault();
+  });
+  window.addEventListener('pointermove',function(e){
+    if(!drag)return;
+    var w=d.offsetWidth;
+    d.style.left=Math.max(6,Math.min(window.innerWidth-w-6,e.clientX-drag.x))+'px';
+    d.style.top=Math.max(6,Math.min(window.innerHeight-60,e.clientY-drag.y))+'px';
+  },{passive:true});
+  window.addEventListener('pointerup',function(){drag=null;});
   return d;
 }
 function setVoiceState(state,label){
-  var d=voiceOverlay();d.dataset.state=state;
+  var d=voicePill();d.dataset.state=state;
   if(label)$('vcState').textContent=label;
 }
-function setVoiceText(t){voiceOverlay();$('vcText').textContent=t||'';}
+function setVoiceText(t){voicePill();$('vcText').textContent=t||'';}
 function normSpeech(t){return String(t||'').toLowerCase().replace(/[^a-z0-9\u0900-\u097f ]+/g,' ').replace(/\s+/g,' ').trim();}
+function liveVoiceBubble(text){
+  var vc=voiceCall;if(!vc)return;
+  if(!text){if(vc.liveEl){vc.liveEl.remove();vc.liveEl=null;}return;}
+  if(!vc.liveEl){
+    var e=$('chatEmpty');if(e)e.remove();
+    var d=document.createElement('div');d.className='msg msg-user vc-live';
+    d.innerHTML='<div class="bubble"></div>';
+    chatBoxEl.appendChild(d);vc.liveEl=d;
+  }
+  var b=vc.liveEl.querySelector('.bubble');
+  if(b.textContent!==text)b.textContent=text;
+  if(ask.value===vc.draftShown||!ask.value.trim()){
+    ask.value=text;vc.draftShown=text;syncComposer();
+  }
+  scrollChat();
+}
+function clearLiveVoice(){
+  var vc=voiceCall;if(!vc)return;
+  if(vc.liveEl){vc.liveEl.remove();vc.liveEl=null;}
+  if(ask.value===vc.draftShown){ask.value=vc.draftBefore||'';syncComposer();}
+  vc.draftShown='';
+}
 function startListening(){
-  var vc=voiceCall;if(!vc||vc.muted||vc.busy)return;
-  try{vc.rec.start();vc.listening=true;}catch(e){/* already running */}
+  var vc=voiceCall;if(!vc||vc.muted)return;
+  try{vc.rec.start();vc.listening=true;}catch(e){}
 }
 function stopListening(){
   var vc=voiceCall;if(!vc)return;
@@ -3755,8 +3800,8 @@ function speakReply(text){
   var parts=clean.match(/[^.!?।\n]+[.!?।]?/g)||[clean];
   parts=parts.map(function(x){return x.trim();}).filter(Boolean);
   vc.speakingText=normSpeech(clean);vc.speaking=true;vc.busy=false;
-  setVoiceState('speaking','Speaking… tap Mute or speak to interrupt');
-  setVoiceText(clean.length>220?clean.slice(0,220)+'…':clean);
+  setVoiceState('speaking','Main Agent speaking — speak to interrupt');
+  setVoiceText(clean.length>140?clean.slice(0,140)+'…':clean);
   var left=parts.length;
   parts.forEach(function(part){
     var u=new SpeechSynthesisUtterance(part);
@@ -3771,48 +3816,82 @@ function speakReply(text){
     };
     speechSynthesis.speak(u);
   });
-  startListening(); /* barge-in listening while speaking */
+  startListening();
 }
-function sendVoiceTurn(text){
+function sendVoiceTurn(text,alts){
   var vc=voiceCall;if(!vc||vc.busy)return;
-  vc.busy=true;vc.finalText='';clearTimeout(vc.silenceTimer);
+  vc.busy=true;vc.finalText='';vc.interimText='';clearTimeout(vc.silenceTimer);
+  clearLiveVoice();
   setVoiceState('thinking','Main Agent is thinking…');setVoiceText(text);
+  voiceAltsForNext=(alts||[]).filter(function(a){return a&&a!==text;}).slice(0,2);
   targetId=agents[0].id;controlsSig='';shelfSig='';renderControls();renderShelf();saveState();
   askMainAgent(text,false,agents[0],function(reply,err){
+    voiceAltsForNext=[];
     if(!voiceCall||voiceCall!==vc)return;
     if(err){vc.busy=false;setVoiceText('');speakReply('Sorry, '+(err.message||'something went wrong')+'.');return;}
     speakReply(reply);
   });
 }
 function endVoiceCall(){
-  var vc=voiceCall;voiceCall=null;
-  if(vc){clearTimeout(vc.silenceTimer);try{vc.rec.abort();}catch(e){}}
+  var vc=voiceCall;
+  if(vc){clearTimeout(vc.silenceTimer);clearLiveVoice();voiceCall=null;
+    try{vc.rec.abort();}catch(e){}}
   if(window.speechSynthesis)speechSynthesis.cancel();
   micBtn.classList.remove('is-live');
   var d=$('voiceCall');if(d)d.hidden=true;
   toast('Voice call ended.');
+}
+function voiceSilenceMs(text){
+  var t=String(text||'').trim(),words=t.split(/\s+/).filter(Boolean).length;
+  if(/[.!?।]$/.test(t))return 1100;
+  if(/(aur|and|matlab|ki|to|phir|like|kyunki|lekin|but|so|jo|hai na|theek hai|okay|ok)\s*$/i.test(t))return 2200;
+  if(words<=3)return 2000;
+  return 1700;
+}
+function bestAlternative(result){
+  var best=result[0],bestScore=-1,alts=[];
+  for(var i=0;i<result.length;i++){
+    var a=result[i],t=(a.transcript||'').trim();if(!t)continue;
+    alts.push(t);
+    var score=(a.confidence||0.5)
+      +0.08*((t.match(/\b(agent|model|picker|composer|effort|chatbot|website|app|api|code|settings|main|employee|voice|call|chat|speed|reliability|coding|overall|gemini|meta|openai|claude)\b/gi)||[]).length)
+      +Math.min(0.1,t.length/400);
+    if(score>bestScore){bestScore=score;best=a;}
+  }
+  return {text:(best.transcript||'').trim(),alts:alts};
 }
 function startVoiceCall(){
   if(voiceCall){endVoiceCall();return;}
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){toast('Voice call is not supported in this browser. Use Chrome on Android.');return;}
   if(!window.speechSynthesis){toast('Speech output is not supported in this browser.');return;}
-  closeMenus();setView('chat',true);
+  closeMenus();
   targetId=agents[0].id;controlsSig='';shelfSig='';renderControls();renderShelf();saveState();
   var rec=new SR();
-  rec.lang='hi-IN';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
-  voiceCall={rec:rec,muted:false,busy:false,speaking:false,speakingText:'',finalText:'',listening:false,silenceTimer:null};
+  rec.lang='hi-IN';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=3;
+  voiceCall={rec:rec,muted:false,busy:false,speaking:false,speakingText:'',
+    finalText:'',interimText:'',alts:[],listening:false,silenceTimer:null,
+    liveEl:null,draftBefore:ask.value,draftShown:''};
   var vc=voiceCall;
+  function armEndpoint(){
+    clearTimeout(vc.silenceTimer);
+    var shown=(vc.finalText+' '+vc.interimText).trim();
+    if(!shown)return;
+    vc.silenceTimer=setTimeout(function(){
+      var t=(vc.finalText||vc.interimText).trim();
+      if(t&&voiceCall===vc&&!vc.busy&&!vc.muted)sendVoiceTurn(t,vc.alts);
+    },voiceSilenceMs(shown));
+  }
   rec.onresult=function(e){
     if(!voiceCall||voiceCall!==vc)return;
-    var interim='',final='';
+    var interim='',final='',alts=[];
     for(var i=e.resultIndex;i<e.results.length;i++){
-      var t=e.results[i][0].transcript;
-      if(e.results[i].isFinal)final+=t;else interim+=t;
+      var pick=bestAlternative(e.results[i]);
+      if(e.results[i].isFinal){final+=(final?' ':'')+pick.text;alts=alts.concat(pick.alts);}
+      else interim+=(interim?' ':'')+pick.text;
     }
     var heard=(final||interim).trim();
     if(vc.speaking){
-      /* barge-in: real user speech stops TTS; ignore our own echo */
       var n=normSpeech(heard);
       if(n.length>=4&&vc.speakingText.indexOf(n)<0&&n.indexOf(vc.speakingText.slice(0,24))<0){
         speechSynthesis.cancel();vc.speaking=false;vc.speakingText='';
@@ -3820,15 +3899,11 @@ function startVoiceCall(){
       }else return;
     }
     if(vc.busy||vc.muted)return;
-    if(final)vc.finalText=(vc.finalText+' '+final).trim();
-    var shown=(vc.finalText+' '+interim).trim();
-    if(shown)setVoiceText(shown);
-    clearTimeout(vc.silenceTimer);
-    if(vc.finalText){
-      vc.silenceTimer=setTimeout(function(){
-        var t=vc.finalText.trim();if(t)sendVoiceTurn(t);
-      },900);
-    }
+    if(final){vc.finalText=(vc.finalText+' '+final).trim();vc.alts=alts;vc.interimText='';}
+    else vc.interimText=interim;
+    var shown=(vc.finalText+' '+vc.interimText).trim();
+    if(shown){setVoiceText(shown);liveVoiceBubble(shown);}
+    armEndpoint();
   };
   rec.onerror=function(e){
     if(!voiceCall||voiceCall!==vc)return;
@@ -3836,18 +3911,19 @@ function startVoiceCall(){
       toast('Microphone permission denied. Allow mic for this site, then tap mic again.');
       endVoiceCall();return;
     }
-    if(e.error==='no-speech'||e.error==='aborted')return;
-    setVoiceState('listening','Listening…');
   };
   rec.onend=function(){
     vc.listening=false;
-    if(voiceCall===vc&&!vc.muted&&!vc.busy)setTimeout(startListening,120);
+    if(voiceCall===vc&&!vc.muted)setTimeout(startListening,60);
   };
   if(speechSynthesis.getVoices)speechSynthesis.getVoices();
-  var d=voiceOverlay();d.hidden=false;
+  var d=voicePill();d.hidden=false;d.classList.remove('is-min');
+  d.style.left='14px';d.style.right='14px';d.style.top='auto';d.style.width='auto';
+  d.style.bottom='calc(196px + env(safe-area-inset-bottom,0px))';d.style.margin='0 auto';
   $('vcMute').textContent='Mute';$('vcMute').classList.remove('is-off');
+  $('vcMin').textContent='–';
   micBtn.classList.add('is-live');
-  setVoiceState('listening','Listening… speak now');setVoiceText('');
+  setVoiceState('listening','Listening… speak now');setVoiceText('Chat stays open — scroll, type, switch anytime');
   startListening();
 }
 micBtn.onclick=function(){startVoiceCall();};
