@@ -1895,6 +1895,19 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
 html[data-design="1"] .sheet .head{margin-top:calc(56px + env(safe-area-inset-top,0px))}
 @media(min-width:1024px){html[data-design="1"] .sheet .head{margin-top:env(safe-area-inset-top,0px)}}
 .drawer{padding-top:calc(18px + env(safe-area-inset-top,0px))!important}
+
+/* Model picker compact clean aligned (phone+web same) */
+#modelMenu{padding:6px}
+#modelMenu .kc-menu-heading{margin-top:2px;padding:6px 10px 2px}
+#modelMenu button[data-picker-model]{min-height:0;padding:7px 40px 7px 10px;gap:0;border-radius:10px}
+#modelMenu button[data-picker-model] span{font-size:14px;line-height:1.25}
+#modelMenu button[data-picker-model] small{font-size:11px;line-height:1.25}
+#modelMenu button .kc-check{width:22px;height:22px;border-radius:999px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;right:10px}
+#agentMenu button .kc-check{width:22px;height:22px;border-radius:999px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;font-size:11px}
+#modelMenu .picker-add-row{padding:4px 4px 2px}
+#modelMenu .picker-add-btn{padding:4px 10px;font-size:11px;min-height:0;width:auto;flex-direction:row;border:1px solid #3F3F46;background:rgba(255,255,255,.07);border-radius:999px}
+#modelMenu .effort-slider{height:24px}
+#modelMenu .effort-ticks{padding-bottom:2px}
 </style>
 </head>
 <body data-view="chat">
