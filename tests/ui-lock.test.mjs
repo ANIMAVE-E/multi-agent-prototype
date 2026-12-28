@@ -63,7 +63,7 @@ check('bottom nav truly floating', html.includes('Bottom nav truly floating') &&
 check('bottom nav frosted glass', html.includes('backdrop-filter:blur(22px) saturate(160%)') && readFileSync('UI.env','utf8').includes('BOTTOM_NAV_GLASS=frosted glass'));
 check('employee card ready dot no Ready text', html.includes('ready-dot') && html.includes('agentReady') && !html.includes('card-state') && readFileSync('UI.env','utf8').includes('EMPLOYEE_CARD=no Ready text'));
 check('provider icon only model below tick circles', html.includes('card-model-name') && html.includes('tick-circle') && html.includes('card-bot'));
-check('composer static anchored', html.includes('Composer STATIC') && html.includes('bottom:calc(82px') && readFileSync('UI.env','utf8').includes('COMPOSER_STATIC=fixed anchored'));
+check('composer static anchored', html.includes('Composer STATIC') && html.includes('bottom:calc(14px') && readFileSync('UI.env','utf8').includes('COMPOSER_STATIC=fixed anchored'));
 check('context ring around send', html.includes('Context ring around send') && html.includes("setProperty('--ctx'") && !html.includes('id="ctxPct"'));
 check('effort in model menu no chip', !html.includes('id="effortBtn"') && html.includes('data-effort') && readFileSync('UI.env','utf8').includes('EFFORT_IN_MODEL_MENU'));
 check('model btn provider icon only', html.includes('providerIcon(provAgent)') && !html.includes('as-mbtn__t'));
@@ -73,7 +73,7 @@ check('settings all open', !html.includes('<details class="setup-card"') && html
 check('lucide funnel bigger tick', html.includes('Lucide funnel') && html.includes('.working-circle .ico{width:26px'));
 check('dropdown scroll arrows', html.includes('touch-action:pan-y') && html.includes('details[open]>summary .chev'));
 check('effort slider', html.includes('effortSlider') && html.includes('type="range"'));
-check('composer backdrop solid below no leak', html.includes('Composer backdrop: frosted fade above, solid below') && html.includes('height:calc(100% + 64px + 82px') && html.includes('#000 72px,#000 100%') && readFileSync('UI.env','utf8').includes('COMPOSER_BACKDROP=solid below composer'));
+check('composer backdrop solid below no leak', html.includes('Composer backdrop: frosted fade above, solid below') && html.includes('height:calc(100% + 64px + 14px') && html.includes('#000 72px,#000 100%') && readFileSync('UI.env','utf8').includes('COMPOSER_BACKDROP=solid below composer'));
 check('card pills slightly smaller shorter card', html.includes('.agent{padding:11px 15px 10px}') && html.includes('.agent .actions .btn2{min-height:34px;padding:6px 14px') && readFileSync('UI.env','utf8').includes('CARD_PILLS=Open Test Chatbot link pills slightly smaller'));
 check('test in employees in-card result', html.includes('emp-test-row') && html.includes('cardTestHTML') && html.includes('result inside each card') && !html.includes('id="test"') && readFileSync('UI.env','utf8').includes('TEST_IN_EMPLOYEES=Test button in Employees'));
 check('monitor dashboard real data', html.includes('data-view="monitor"') && html.includes('>Monitor</a>') && html.includes('monitorHTML') && html.includes('Tokens burned') && html.includes('Work split') && html.includes('usageOf') && readFileSync('UI.env','utf8').includes('MONITOR_TAB=Test tab renamed Monitor'));
@@ -106,6 +106,8 @@ check('section switch smooth while running', html.includes('agentRunning') && !h
 check('settings actions at very bottom', html.indexOf('id="fChat"') < html.indexOf('class="actions sheet-actions-fixed"') && html.indexOf('class="actions sheet-actions-fixed"') > html.indexOf('link-test-status') && readFileSync('UI.env','utf8').includes('SETTINGS_ACTIONS_BOTTOM=Remove Cancel Save'));
 check('picker add models persisted', ['data-picker-add','data-picker-toggle','pickerModels','Add models'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('PICKER_ADD_MODELS=small'));
 check('effort slider white not purple', html.includes('accent-color:#FFFFFF') && !html.includes('accent-color:#A58AEB') && readFileSync('UI.env','utf8').includes('EFFORT_SLIDER_WHITE=thinking'));
+check('bottom nav removed drawer only', !html.includes('id="bottomNav"') && html.includes('menu-circle') && html.includes('.bottom-nav{display:none!important}') && readFileSync('UI.env','utf8').includes('NAV_DRAWER_ONLY=bottom floating nav'));
+check('drawer has all 4 sections', ['data-view="chat"','data-view="agents"','data-view="monitor"','data-view="guide"'].every(x=>html.includes(x)));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

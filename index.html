@@ -1676,12 +1676,12 @@ html[data-design="1"] .card-bot .ico{width:14px;height:14px;flex:none}
 html[data-design="1"] .card-last{margin-top:6px}
 /* Composer STATIC: fixed anchored bottom above floating nav, design exact, no glow */
 html[data-design="1"] .composer-wrap{position:fixed;left:50%;transform:translateX(-50%);
-  width:min(448px,calc(100vw - 32px));bottom:calc(82px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  width:min(448px,calc(100vw - 32px));bottom:calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   z-index:60;margin:0}
 @media(min-width:1024px){
   html[data-design="1"] .composer-wrap{left:calc(50% + 142px);bottom:18px}
 }
-body[data-view="chat"] #mainAgent{padding-bottom:210px}
+body[data-view="chat"] #mainAgent{padding-bottom:150px}
 main.view-in #mainAgent{animation:none} /* panel transform would move fixed composer */
 
 /* Context ring around send button (no % text/bar in shelf) */
@@ -1730,7 +1730,7 @@ details[open]>summary .chev{transform:rotate(180deg)}
 /* Composer backdrop: frosted fade above, solid below to viewport bottom.
    No chat readable behind/below composer or in composer/nav gap. */
 html[data-design="1"] .composer-wrap::before{content:'';position:absolute;left:-16px;right:-16px;top:-64px;
-  height:calc(100% + 64px + 82px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 8px);
+  height:calc(100% + 64px + 14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 8px);
   pointer-events:none;z-index:-1;
   background:linear-gradient(to bottom,rgba(0,0,0,0) 0,rgba(0,0,0,.55) 36px,rgba(0,0,0,.92) 64px,#000 72px,#000 100%);
   backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
@@ -1746,6 +1746,21 @@ html[data-design="1"] .composer-wrap::before{content:'';position:absolute;left:-
 .composer-wrap,.bottom-nav{transition:transform .3s ease,opacity .3s ease}
 body.drawer-open .composer-wrap{transform:translate(-50%,140%);opacity:0;pointer-events:none}
 body.drawer-open .bottom-nav{transform:translateY(140%);opacity:0;pointer-events:none}
+/* Bottom floating nav REMOVED (user final): sections live in left drawer.
+   Chat opens drawer from composer top-right dot; other sections use the
+   top-left hamburger circle, aligned with the top-right talk pill. */
+.bottom-nav{display:none!important}
+.menu-circle{position:fixed;left:12px;top:calc(10px + env(safe-area-inset-top,0px));z-index:43;
+  width:48px;height:48px;border-radius:50%;display:none;place-items:center;cursor:pointer;
+  background:rgba(17,17,22,.86);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);
+  border:1px solid #27272A;color:#fff;box-shadow:0 14px 38px rgba(0,0,0,.55);padding:0}
+.menu-circle svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round}
+body[data-view="agents"] .menu-circle,body[data-view="monitor"] .menu-circle,body[data-view="guide"] .menu-circle{display:grid}
+html[data-design="1"] #menuBtn.menu-circle{width:48px;height:48px;border-radius:50%;background:rgba(17,17,22,.86);color:#fff;display:none}
+html[data-design="1"] body[data-view="agents"] #menuBtn.menu-circle,html[data-design="1"] body[data-view="monitor"] #menuBtn.menu-circle,html[data-design="1"] body[data-view="guide"] #menuBtn.menu-circle{display:grid}
+body.drawer-open .menu-circle{opacity:0;pointer-events:none}
+@media(min-width:1024px){.menu-circle{display:none!important}}
+@media(max-width:1023px){body:not([data-view="chat"]) main{padding-top:74px}}
 /* Agent setup: no card container, fields direct on page */
 html[data-design="1"] .setup-card{background:transparent;border:0;border-radius:0;margin-bottom:0;overflow:visible}
 html[data-design="1"] .setup-head{padding:6px 0 10px;min-height:0}
@@ -1833,6 +1848,7 @@ html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;fon
 </aside>
 <div class="drawer-scrim" id="drawerScrim"></div>
 <div class="app-main">
+<button type="button" id="menuBtn" class="menu-circle" aria-label="Open menu — Chat, Employees, Monitor, Guide" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 
 <main id="main">
   <div id="reactTop"></div>
@@ -1876,12 +1892,6 @@ html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;fon
   <div id="reactBottom"></div>
   <section class="sheet settings-page" id="sheet" aria-label="Agent settings"></section>
 </main>
-<nav class="bottom-nav" id="bottomNav" aria-label="Sections">
-  <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a>
-  <a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="bottomBadge" hidden>0</span></a>
-  <a href="#monitor" data-view="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>Monitor</a>
-  <a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
-</nav>
 
 </div>
 </div>
