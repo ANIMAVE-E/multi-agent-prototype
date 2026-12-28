@@ -94,6 +94,8 @@ check('raw keys masked for main', html.includes("apiKey:a.apiKey?'masked (set, f
 check('chatbot bridge wired', ['bridgeConfig','set_bridge','bridge_health','multi-agent-bridge','/ask'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('CHATBOT_BRIDGE=use_chatbot via bridge server'));
 check('model picker selects not settings', html.includes('Model selected: ') && !html.includes("closeMenus();openSheet(agents.filter(function(a){return a.id==b.dataset.modelAgent;})[0],'api')") && readFileSync('UI.env','utf8').includes('MODEL_PICKER_SELECT=tap model'));
 check('voice call main agent mic', ['startVoiceCall','SpeechRecognition','speechSynthesis','vcMute','vcEnd','Voice call with Main Agent'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('VOICE_CALL=composer mic'));
+check('picker top4 selected provider only', ['pickerTopModels','data-picker-model','Speed','Reliability','Overall','Coding'].every(x=>html.includes(x)) && !html.includes('data-model-agent') && readFileSync('UI.env','utf8').includes('MODEL_PICKER_TOP4=picker shows ONLY'));
+check('effort payload per provider', ['budget_tokens','body.thinking','reasoning:{effort:eff}'].every(x=>html.includes(x)) && (html.match(/body\.reasoning_effort/g)||[]).length>=4 && readFileSync('UI.env','utf8').includes('EFFORT_PAYLOAD=default Low'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

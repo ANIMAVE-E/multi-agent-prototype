@@ -3124,7 +3124,11 @@ function callModel(agent,system,messages,withTool,opts){
     if(toolDefs.length)body.tools=toolDefs.map(function(t){return {type:'function',name:t.name,
       description:t.description,parameters:t.params};});
   }else if(ep.kind==='anthropic'){
-    body={model:agent.model,max_tokens:(opts&&opts.maxTokens)||2048,system:system,messages:messages};
+    var aEff=String(agent.effort||'Low').toLowerCase();
+    var budgets={low:1024,medium:4096,high:8192,max:16384};
+    var budget=(opts&&opts.effort==='none')?0:(budgets[aEff]||1024);
+    body={model:agent.model,max_tokens:(opts&&opts.maxTokens)||(budget+2048),system:system,messages:messages};
+    if(budget)body.thinking={type:'enabled',budget_tokens:budget};
     if(toolDefs.length)body.tools=toolDefs.map(function(t){return {name:t.name,description:t.description,input_schema:t.params};});
   }else{
     body={model:agent.model,messages:[{role:'system',content:system}].concat(messages)};
@@ -3139,6 +3143,16 @@ function callModel(agent,system,messages,withTool,opts){
       var gemEffort={low:'low',medium:'medium',high:'high',max:'high'};
       body.reasoning_effort=(opts&&opts.effort)
         ||gemEffort[String(agent.effort||'Low').toLowerCase()]||'low';
+    }else{
+      /* OpenAI / xAI / OpenRouter reasoning models take reasoning_effort.
+         Max maps to high (widely accepted); a 400 steps down below. */
+      var preset2=matchProvider(agent.provider);
+      var pname=preset2?preset2.name:'';
+      if(pname==='OpenAI'||pname==='xAI Grok'||pname==='OpenRouter'){
+        var oEff={low:'low',medium:'medium',high:'high',max:'high'};
+        body.reasoning_effort=(opts&&opts.effort)
+          ||oEff[String(agent.effort||'Low').toLowerCase()]||'low';
+      }
     }
   }
   function attempt(){
@@ -3197,6 +3211,13 @@ function callModel(agent,system,messages,withTool,opts){
        "low" first (e.g. "none" on a Pro model, "medium" on Gemini 3 Pro
        which only takes low/high); only if "low" itself is rejected
        (older / non-thinking model) drop the field entirely. */
+    if(body.thinking&&err&&(err.status===400||err.status===422)){
+      delete body.thinking;return attempt();
+    }
+    if(body.reasoning&&body.reasoning.effort&&err&&(err.status===400||err.status===422)){
+      if(body.reasoning.effort!=='low'){body.reasoning.effort='low';return attempt().catch(retry);}
+      delete body.reasoning;return attempt();
+    }
     var rejected=body.reasoning_effort&&err&&(err.status===400||err.status===422);
     if(!rejected)throw err;
     if(body.reasoning_effort!=='low'){
@@ -3453,7 +3474,7 @@ function siteAccess(args){
     saveState();renderDrawer();return Promise.resolve(a.name+' chat cleared.');}
   if(act==='set_draft'){if(typeof ask!=='undefined'&&ask){ask.value=String(args.text||'');
     syncComposer();saveState();}return Promise.resolve('Composer draft set.');}
-  if(act==='switch_agent'){targetId=a.id;controlsSig='';renderControls();renderShelf();
+  if(act==='switch_agent'){targetId=a.id;if(a.effort)effort=a.effort;controlsSig='';shelfSig='';renderControls();renderShelf();
     saveState();return Promise.resolve('Now talking to '+a.name+'.');}
   if(act==='switch_section'){setView(args.section||'chat',true);
     return Promise.resolve('Section: '+(document.body.dataset.view||args.section)+'.');}
@@ -3653,7 +3674,7 @@ $('shelfAgent').innerHTML=cicon('bot')+'<span>Main Agent</span>';
 $('shelfAgent').onclick=function(e){e.stopPropagation();var open=$('agentMenu').hidden;closeMenus();$('agentMenu').hidden=!open;$('shelfAgent').setAttribute('aria-expanded',String(open));};
 $('agentMenu').addEventListener('click',function(e){
   var b=e.target.closest('[data-switch-agent]');if(!b)return;
-  targetId=Number(b.dataset.switchAgent);closeMenus();controlsSig='';shelfSig='';
+  targetId=Number(b.dataset.switchAgent);if(targetAgent().effort)effort=targetAgent().effort;closeMenus();controlsSig='';shelfSig='';
   renderControls();renderShelf();saveState();
   toast('Talking to '+targetAgent().name+'.');
 });
@@ -3875,14 +3896,49 @@ form.addEventListener('submit',function(e){
   askMainAgent(req,false);
 });
 
-/* shelf: model (only models whose API is set up) + effort */
+/* Top 4 for the composer picker: ONLY the selected agent's provider.
+   From its tested results when available (working chat models only),
+   else that provider's known models. Full list stays in Settings. */
+function pickerTopModels(a){
+  var chatCats={overall:1,coding:1,balanced:1,light:1,vision:1,other:1};
+  var t=a.modelTests,results=(t&&t.results)||{};
+  var ok=((t&&t.models)||[]).filter(function(m){
+    return results[m]&&results[m].status==='ok'&&chatCats[modelCategory(m).key];});
+  var tested=ok.length>0;
+  if(!tested){
+    var preset=matchProvider(a.provider);
+    ok=((preset&&preset.models)||[]).filter(function(m){return chatCats[modelCategory(m).key];});
+    if(a.model&&ok.indexOf(a.model)<0)ok.unshift(a.model);
+  }
+  if(!ok.length)return [];
+  function ms(m){return results[m]&&results[m].ms?results[m].ms:999999;}
+  function stable(m){return /preview|experimental|(^|[-_/])exp($|[-_])/i.test(m)?0:1;}
+  var defs=[
+    {label:'Speed',score:function(m){return -ms(m)+(tested?0:modelQuality(m));}},
+    {label:'Reliability',score:function(m){return (tested?1000:0)+stable(m)*100+modelQuality(m)-Math.min(60,ms(m)/2000);}},
+    {label:'Overall',score:function(m){return modelQuality(m)+(modelCategory(m).key==='overall'?60:0);}},
+    {label:'Coding',score:function(m){return modelQuality(m)+(modelCategory(m).key==='coding'?60:0)
+      +(modelCaps(m).indexOf('Coding')>=0||modelCaps(m).indexOf('Coding help')>=0?8:0);}}
+  ];
+  var chosen=[],out=[];
+  defs.forEach(function(d){
+    var pool=ok.filter(function(m){return chosen.indexOf(m)<0;});
+    if(!pool.length)pool=ok;
+    var best=pool.slice().sort(function(x,y){return d.score(y)-d.score(x)||ms(x)-ms(y);})[0];
+    chosen.push(best);
+    out.push({label:d.label,model:best,ms:tested?ms(best):0});
+  });
+  return out;
+}
+/* shelf: model picker = selected agent's provider top 4 + effort */
 var shelfSig='';
 function renderShelf(){
-  var sig=effort+'|'+targetId+'|'+agents.map(function(a){return a.id+':'+a.name+':'+a.provider+':'+a.model+':'+(a.apiKey?1:0);}).join('|');
+  var sig=effort+'|'+targetId+'|'+agents.map(function(a){return a.id+':'+a.name+':'+a.provider+':'+a.model+':'+a.effort+':'+(a.apiKey?1:0)+':'+(a.modelTests?a.modelTests.at:0);}).join('|');
   if(sig===shelfSig)return;shelfSig=sig;
   var ready=agents.filter(function(a){return a.apiKey&&a.model;});
   var leader=agents[0];
   var cur=targetAgent();
+  if(cur.effort&&EFFORTS.indexOf(cur.effort)>=0)effort=cur.effort;
   $('shelfAgent').innerHTML=cicon('bot')+'<span>'+esc(cur.name)+'</span>';
   $('shelfAgent').title='Switch agent — now '+cur.name;
   $('agentMenu').innerHTML=agents.map(function(a){
@@ -3896,8 +3952,10 @@ function renderShelf(){
   var effortHTML='<div class="kc-menu-heading">Thinking effort · <span id="effortVal">'+esc(effort)+'</span></div>'
     +'<input type="range" class="effort-slider" id="effortSlider" min="0" max="'+(EFFORTS.length-1)+'" step="1" value="'+EFFORTS.indexOf(effort)+'" aria-label="Thinking effort">'
     +'<div class="effort-ticks">'+EFFORTS.map(function(v){return '<span class="'+(v===effort?'is-on':'')+'">'+v+'</span>';}).join('')+'</div>';
-  $('modelMenu').innerHTML=(ready.length
-    ? ready.map(function(a){return '<button type="button" data-model-agent="'+a.id+'" class="'+(a.id===targetId?'is-on':'')+'"><span>'+esc(a.model)+'</span><small>'+esc(a.name)+(a.provider?' · '+esc(a.provider):'')+'</small>'+(a.id===targetId?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('')
+  var top4=(cur.apiKey&&cur.provider)?pickerTopModels(cur):[];
+  $('modelMenu').innerHTML=(top4.length
+    ? '<div class="kc-menu-heading">'+esc(cur.name)+' · '+esc(cur.provider)+' — top models</div>'
+      +top4.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('')
     : '<div class="none">Please enter your API in settings</div>')+effortHTML;
 
 }
@@ -3905,18 +3963,17 @@ $('modelBtn').onclick=function(e){e.stopPropagation();var open=$('modelMenu').hi
 /* effort lives inside the model picker menu now */
 $('modelMenu').addEventListener('click',function(e){
   if(e.target.id==='effortSlider')return;
-  var b=e.target.closest('[data-model-agent]');if(!b)return;
-  /* Tap a model = select it (that agent+model becomes the chat target).
+  var b=e.target.closest('[data-picker-model]');if(!b)return;
+  /* Tap a top-4 model = select it for the selected agent everywhere.
      Never open Agent Settings from the picker. */
-  var a=agents.filter(function(x){return x.id==b.dataset.modelAgent;})[0];if(!a)return;
-  targetId=a.id;if(a.effort&&EFFORTS.indexOf(a.effort)>=0)effort=a.effort;
+  var a=targetAgent();a.model=b.dataset.pickerModel;
   closeMenus();controlsSig='';shelfSig='';
-  renderControls();renderShelf();saveState();
+  renderAgents();renderControls();renderShelf();saveState();
   toast('Model selected: '+a.model+' ('+a.name+').');
 });
 $('modelMenu').addEventListener('input',function(e){
   if(e.target.id!=='effortSlider')return;
-  effort=EFFORTS[Number(e.target.value)]||'Low';agents[0].effort=effort;targetAgent().effort=effort;
+  effort=EFFORTS[Number(e.target.value)]||'Low';targetAgent().effort=effort;if(targetAgent().leader)agents[0].effort=effort;
   var v=$('effortVal');if(v)v.textContent=effort;
   Array.prototype.forEach.call(e.target.parentNode.querySelectorAll('.effort-ticks span'),function(t,i){t.classList.toggle('is-on',EFFORTS[i]===effort);});
   $('modelBtn').title='Model: '+(targetAgent().model||'')+' · Effort '+effort;saveState();
@@ -5226,8 +5283,8 @@ function openSheet(a,focus,isNew){
     var newLink=a.leader?'':normalizeChatLink($('fChat').value);
     if(newLink!==normalizeChatLink(a.chatLink))a.botTest=null; /* old result was for the old link */
     a.chatLink=newLink;
-    if(a.leader)effort=a.effort;
-    sheetIsNew=false;closeSheet();renderAgents();renderShelf();
+    if(a.leader||a.id===targetId)effort=a.effort;
+    shelfSig='';sheetIsNew=false;closeSheet();renderAgents();renderShelf();
     toast(a.name+' saved'+(a.apiKey&&a.model?' — API ready.':' — add API key + model to activate.'));
     if(validChatLink(a)&&!a.botTest)verifyChatbot(a,true);
   };
