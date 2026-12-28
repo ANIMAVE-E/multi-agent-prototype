@@ -1,0 +1,4 @@
+{"name":"multi-agent-prototype-android","version":"1.0.0","private":true,"type":"module",
+"scripts":{"build":"vite build && node scripts/assemble.mjs","sync":"npm run build && npx cap sync android"},
+"dependencies":{"react":"^19.0.0","react-dom":"^19.0.0","@capacitor/core":"^7.0.0","@capacitor/android":"^7.0.0"},
+"devDependencies":{"vite":"^6.0.0","@vitejs/plugin-react":"^4.3.0","@capacitor/cli":"^7.0.0"}}

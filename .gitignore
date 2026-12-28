@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-ota/
+.gradle/
+build/
+*.keystore
+keystore/
+keystore.properties
+.env
+*.log
