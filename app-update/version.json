@@ -1,1 +1,1 @@
-{"versionCode":10,"versionName":"1.0.9","apkUrl":"https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64","notes":"File attachment works: images seen, text/PDF read by Main and Employees; green tick in circle"}
+{"versionCode":11,"versionName":"1.1.0","apkUrl":"https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64","notes":"MCP section: universal HTTP/SSE MCP servers, JSON import, presets, resources/prompts, per-tool enable; Study Lab Board preset"}

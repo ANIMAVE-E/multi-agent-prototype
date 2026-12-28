@@ -1944,6 +1944,27 @@ html[data-design="1"] .sheet .head{margin-top:calc(56px + env(safe-area-inset-to
 .dd-item .dd-tick .ico{width:12px;height:12px;stroke:#000;stroke-width:2.6}
 .dd-head{padding:8px 10px 4px;font:700 10.5px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#71717A}
 .dd-empty{padding:12px 10px;color:#A1A1AA;font:500 13px Inter,sans-serif}
+
+/* MCP section (Design 1) */
+#mcp{order:5}
+body[data-view="chat"] #mcp,body[data-view="agents"] #mcp,body[data-view="monitor"] #mcp,body[data-view="guide"] #mcp,body[data-view="settings"] #mcp{display:none}
+body[data-view="mcp"] #howto,body[data-view="mcp"] #mainAgent,body[data-view="mcp"] #agents,body[data-view="mcp"] #monitor,body[data-view="mcp"] #mainStatus{display:none}
+body[data-view="mcp"] .menu-circle{display:grid}
+html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
+.mcp-card{background:#111116;border:1px solid #27272A;border-radius:18px;padding:14px;margin-top:12px}
+.mcp-card h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mcp-url{color:#A1A1AA;font-size:12.5px;word-break:break-all;margin-top:3px}
+.mcp-status{font-size:12.5px;margin-top:8px;color:#A1A1AA;white-space:pre-wrap;word-break:break-word}
+.mcp-status.ok{color:#4ADE80}.mcp-status.bad{color:#F87171}
+.mcp-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.mcp-tool{border:1px solid #27272A;background:#050507;border-radius:999px;padding:5px 10px;font-size:12px}
+.mcp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.mcp-actions .btn2{min-height:40px}
+.mcp-form{display:grid;gap:10px;margin-top:12px}
+.mcp-form label{font-size:12px;font-weight:700;color:#A1A1AA;display:grid;gap:5px}
+.mcp-form input,.mcp-form textarea,.mcp-form select{background:#050507;border:1px solid #27272A;border-radius:12px;color:#fff;padding:12px;font:14px Inter,sans-serif;width:100%;box-sizing:border-box}
+.mcp-toggle{display:inline-flex;align-items:center;gap:7px;font-size:13px}
+.mcp-empty{color:#A1A1AA;margin-top:12px}
 </style>
 </head>
 <body data-view="chat">
@@ -1952,7 +1973,7 @@ html[data-design="1"] .sheet .head{margin-top:calc(56px + env(safe-area-inset-to
   <div class="brand"><div class="name">Multi Agent<small>Prototype</small></div></div>
   <nav class="topnav" id="topNav" aria-label="Sections">
     <span class="tab-thumb" id="tabThumb" aria-hidden="true"></span>
-    <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="agentsBadge" hidden>0</span></a><a href="#monitor" data-view="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>Monitor</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
+    <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="agentsBadge" hidden>0</span></a><a href="#monitor" data-view="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>Monitor</a><a href="#mcp" data-view="mcp"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v5"/></svg>MCP</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
   </nav>
   <details class="chats-group">
     <summary class="drawer-label">Chats</summary>
@@ -1967,7 +1988,7 @@ html[data-design="1"] .sheet .head{margin-top:calc(56px + env(safe-area-inset-to
 </aside>
 <div class="drawer-scrim" id="drawerScrim"></div>
 <div class="app-main">
-<button type="button" id="menuBtn" class="menu-circle" aria-label="Open menu — Chat, Employees, Monitor, Guide" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<button type="button" id="menuBtn" class="menu-circle" aria-label="Open menu — Chat, Employees, Monitor, MCP, Guide" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 
 <main id="main">
   <div id="reactTop"></div>
@@ -2008,6 +2029,7 @@ html[data-design="1"] .sheet .head{margin-top:calc(56px + env(safe-area-inset-to
   </section>
 
   <div id="reactBottom"></div>
+  <section class="panel" id="mcp" aria-label="MCP servers"></section>
   <section class="sheet settings-page" id="sheet" aria-label="Agent settings"></section>
 </main>
 
@@ -2217,7 +2239,7 @@ function renderDrawer(){
 /* ---------- phone flow: Chat / Agents / Test / Guide ----------
    One view at a time on the phone (CSS hides the rest); on desktop the
    same tabs are plain section links and everything stays visible. */
-var VIEWS={chat:1,agents:1,monitor:1,guide:1,settings:1};
+var VIEWS={chat:1,agents:1,monitor:1,mcp:1,guide:1,settings:1};
 function isPhone(){return window.matchMedia('(max-width:1023px)').matches;}
 function positionTabThumb(){
   var nav=$('topNav'),thumb=$('tabThumb');
@@ -2239,7 +2261,7 @@ function setView(view,keepScroll){
   document.body.dataset.view=view;
   /* Persist current section: refresh stays on same tab (settings -> Employees) */
   try{localStorage.setItem('multi-agent-view',view==='settings'?'agents':view);
-    var hashFor={chat:'#mainAgent',agents:'#agents',monitor:'#monitor',guide:'#howto',settings:'#agents'};
+    var hashFor={chat:'#mainAgent',agents:'#agents',monitor:'#monitor',mcp:'#mcp',guide:'#howto',settings:'#agents'};
     if(window.history&&history.replaceState)history.replaceState(null,'',hashFor[view]||'#mainAgent');}catch(e){}
   Array.prototype.forEach.call(document.querySelectorAll('.topnav a,.bottom-nav a'),function(a){
     var on=a.dataset.view===view||(view==='settings'&&a.dataset.view==='agents');
@@ -2247,7 +2269,7 @@ function setView(view,keepScroll){
     if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   });
   positionTabThumb();
-  var titles={chat:'Leader · Active Orchestrator',agents:'FINAL Design 1 · Employees',test:'Read-Only Saved Results',guide:'Instructions-First Guide',settings:'Agent Settings'};var ab=$('topAddBtn');if(ab)ab.hidden=view!=='agents';var ps=$('mainStatusPill');if(ps)ps.hidden=view==='agents';
+  var titles={chat:'Leader · Active Orchestrator',agents:'FINAL Design 1 · Employees',test:'Read-Only Saved Results',guide:'Instructions-First Guide',mcp:'MCP Servers',settings:'Agent Settings'};var ab=$('topAddBtn');if(ab)ab.hidden=view!=='agents';var ps=$('mainStatusPill');if(ps)ps.hidden=view==='agents';
   var vt=$('viewTitle');if(vt)vt.textContent=titles[view]||'Chat';
   if(isPhone())closeDrawer();
   var agentRunning=(typeof chatBusy!=='undefined'&&chatBusy)||(typeof testState!=='undefined'&&testState.running);
@@ -3127,7 +3149,7 @@ function mainSystemPrompt(voiceCall){
     +'update_employee (change an existing employee\'s name, role, persona, context, model, effort, key source or chatbot link), '
     +'site_access (everything else in this website: action state = full site snapshot — all agents and their settings with API keys masked, all chats, Monitor stats, model test results and groups, provider configs, Guide, current section, composer draft, selected agent/model/effort, test state, persisted data; read_chat, clear_chat, set_draft, switch_agent, switch_section, open_drawer, close_drawer, open_settings, update_self, remove_employee, test_agent, verify_chatbot, open_chatbot, load_models, test_models, run_e2e_test, clear_saved_data, set_bridge (set the chatbot bridge URL/token employees use_chatbot through; pass url and token), bridge_health). '
     +'API keys are masked in everything you see; you use and manage them through these tools, the raw key is never shown. '
-    +'No new API key can be created here. No workspace, files, terminal or browser is connected yet.'];
+    +'No new API key can be created here. No workspace, files, terminal or browser is connected yet. '+(typeof mcpAccessInfo==='function'?mcpAccessInfo():'')+' '+(typeof boardAccessInfo==='function'?boardAccessInfo():'')];
   var own=testedModelsInfo(leader);
   if(own)lines.push('Your key — '+own);
   lines.push(workers.length
@@ -3146,7 +3168,7 @@ function agentSystemPrompt(a){
   var lines=['You are '+a.name+(a.role?' ('+a.role+')':'')+'.','You are '+connectedVia(a)+'.'];
   if(!a.leader)lines.push('Your leader is the Main Agent. What you can access: your own model; '
     +'tool use_chatbot (send a prompt to your own chatbot and get its reply) — '+chatbotAccessInfo(a)
-    +'. No workspace, files, terminal or browser is connected yet.');
+    +'. No workspace, files, terminal or browser is connected yet. '+(typeof mcpAccessInfo==='function'?mcpAccessInfo():'')+' '+(typeof boardAccessInfo==='function'?boardAccessInfo():'') );
   if(!a.leader&&a.persona&&a.persona.trim())lines.push(a.persona.trim());
   if(!a.leader&&a.context&&a.context.trim())lines.push(a.context.trim());
   return lines.join('\n');
@@ -3212,7 +3234,7 @@ var SITE_ACCESS={name:'site_access',
   params:{type:'object',properties:{
     action:{type:'string',enum:['state','read_chat','clear_chat','set_draft','switch_agent','switch_section','open_drawer','close_drawer','open_settings','update_self','remove_employee','test_agent','verify_chatbot','open_chatbot','load_models','test_models','run_e2e_test','clear_saved_data']},
     agent:{type:'string',description:'Agent name the action is about (omit for you / selected agent)'},
-    section:{type:'string',enum:['chat','agents','monitor','guide','settings']},
+    section:{type:'string',enum:['chat','agents','monitor','mcp','guide','settings']},
     text:{type:'string',description:'Draft text for set_draft'},
     name:{type:'string'},role:{type:'string'},persona:{type:'string'},context:{type:'string'},
     model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
@@ -3627,6 +3649,8 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
       EMPLOYEE_TOOLS,
       function(t){
         return t.name==='use_chatbot'?useChatbot(worker,t.args&&t.args.prompt)
+          :t.name==='mcp_call'?mcpCallTool(t.args)
+          :t.name.indexOf('board_')===0?boardTool(t.name,t.args)
           :Promise.resolve('Unknown tool '+t.name+'.');
       },10)
     .then(function(text){
@@ -3661,7 +3685,9 @@ function siteState(){
   var sel=targetAgent();
   return JSON.stringify({
     section:document.body.dataset.view||'chat',
-    sections:['chat','agents (Employees)','monitor','guide','settings'],
+    sections:['chat','agents (Employees)','monitor','mcp','guide','settings'],
+    mcp:(typeof mcpServersMasked==='function'?mcpServersMasked():[]),
+    studyBoard:(typeof boardStatusInfo==='function'?boardStatusInfo():'not connected'),
     selectedAgent:sel.name,selectedModel:sel.model,selectedEffort:sel.effort,
     composerDraft:(typeof ask!=='undefined'&&ask)?ask.value:'',
     drawerOpen:document.body.classList.contains('drawer-open'),
@@ -3820,6 +3846,8 @@ function callMainAgent(thinkingEl,voiceCall){
       if(t.name==='create_employee')return createEmployee(t.args,thinkingEl);
       if(t.name==='update_employee')return updateEmployee(t.args);
       if(t.name==='site_access')return siteAccess(t.args);
+      if(t.name==='mcp_call')return mcpCallTool(t.args);
+      if(t.name.indexOf('board_')===0)return boardTool(t.name,t.args);
       return Promise.resolve('Unknown tool '+t.name+'.');
     },10).then(function(text){
       if(!text)throw new Error('the model returned an empty reply');
@@ -3859,6 +3887,8 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
   var work=leader.leader?callMainAgent(thinking,!!onReply)
     :callWithTools(leader,agentSystemPrompt(leader),hist.slice(-20),EMPLOYEE_TOOLS,
         function(t){return t.name==='use_chatbot'?useChatbot(leader,t.args&&t.args.prompt)
+          :t.name==='mcp_call'?mcpCallTool(t.args)
+          :t.name.indexOf('board_')===0?boardTool(t.name,t.args)
           :Promise.resolve('Unknown tool '+t.name+'.');},10)
       .then(function(text){
         if(!text)throw new Error('the model returned an empty reply');
@@ -5792,6 +5822,543 @@ function closeSheet(){
   setView(map[window.location.hash]||(VIEWS[savedView]&&savedView!=='settings'?savedView:null)||(firstTime?'guide':'chat'),true);
 })();
 renderAgents();renderShelf();syncComposer();
+</script>
+
+<script>
+/* ---------- MCP section + Study Lab Board connector ---------- */
+var MCP_KEY='multi-agent-mcp-servers', BOARD_KEY='multi-agent-board-pairing';
+var BOARD_RELAY='https://studylab-board-assist1.rdsubham27.workers.dev';
+var mcpServers=[]; try{mcpServers=JSON.parse(localStorage.getItem(MCP_KEY)||'[]')||[];}catch(e){mcpServers=[];}
+var boardPairing=null; try{boardPairing=JSON.parse(localStorage.getItem(BOARD_KEY)||'null');}catch(e){}
+var mcpEditId=null, mcpBusy={};
+function mcpSave(){try{localStorage.setItem(MCP_KEY,JSON.stringify(mcpServers));}catch(e){} refreshHarnessTools();}
+function boardSave(){try{boardPairing?localStorage.setItem(BOARD_KEY,JSON.stringify(boardPairing)):localStorage.removeItem(BOARD_KEY);}catch(e){} refreshHarnessTools();}
+function mcpMaskedHeaders(h){var o={};Object.keys(h||{}).forEach(function(k){o[k]='masked (set)';});return o;}
+function mcpServersMasked(){return mcpServers.map(function(x){return {name:x.name,url:x.url,enabled:!!x.enabled,token:x.token?'masked (set)':'not set',headers:mcpMaskedHeaders(x.headers),tools:(x.tools||[]).map(function(t){return t.name;}),lastTest:x.lastTest||null};});}
+function boardStatusInfo(){return boardPairing?{connected:true,surface:boardPairing.surface||'web',pairingId:boardPairing.pairingId,secret:'masked (set)'}:{connected:false};}
+function mcpAccessInfo(){var on=mcpServers.filter(function(x){return x.enabled;});
+  return on.length?('MCP servers enabled: '+on.map(function(x){return x.name+' ['+((x.tools||[]).map(function(t){return t.name;}).join(', ')||'tools not listed yet — mcp_call action list')+']';}).join('; ')+'. Use tool mcp_call (action list/call, server, tool, arguments).')
+  :'No MCP server enabled yet (MCP section in left pane).';}
+function boardAccessInfo(){return boardPairing?('Study Lab Board connected ('+(boardPairing.surface||'web')+' surface). Tools board_state, board_draw (DSL), board_clear, board_laser, board_reply.')
+  :'Study Lab Board not connected (MCP section: paste one-time connect link from board).';}
+function parseHeaders(text){text=String(text||'').trim();if(!text)return {};
+  if(text[0]==='{')return JSON.parse(text);
+  var o={};text.split(/\n/).forEach(function(l){var i=l.indexOf(':');if(i>0)o[l.slice(0,i).trim()]=l.slice(i+1).trim();});return o;}
+function headersText(h){return Object.keys(h||{}).map(function(k){return k+': '+h[k];}).join('\n');}
+function mcpRender(){
+  var el=document.getElementById('mcp');if(!el)return;
+  var b=boardPairing;
+  var board='<div class="mcp-card"><h3>Study Lab Board <span class="ready-dot '+(b?'is-ready':'is-not')+'"></span></h3>'
+    +'<div class="mcp-url">Built-in Excalidraw board connector — Main and Employees can state / draw / clear / laser / reply.</div>'
+    +'<div class="mcp-status '+(b?'ok':'')+'" id="boardStatus">'+(b?('Connected · '+(b.surface||'web')+' surface · pairing '+esc(b.pairingId)+' · secret masked'):'Not connected. On board: Connect Kaju → Connect a Muse → share link, paste it here (one-time, 10 min).')+'</div>'
+    +'<div class="mcp-form"><label>One-time connect link<input id="boardLink" type="password" placeholder="Paste board connect link" autocomplete="off"></label>'
+    +'<label>Surface<select id="boardSurface"><option value="web">Web board</option><option value="apk">Android app board</option></select></label></div>'
+    +'<div class="mcp-actions"><button type="button" class="btn2 primary" data-mcp-act="board-connect">Connect board</button>'
+    +(b?'<button type="button" class="btn2" data-mcp-act="board-state">Check state</button><button type="button" class="btn2" data-mcp-act="board-disconnect">Disconnect</button>':'')
+    +'</div></div>';
+  var cards=mcpServers.map(function(x){
+    var lt=x.lastTest;
+    return '<div class="mcp-card"><h3>'+esc(x.name)+' <span class="ready-dot '+((lt&&lt.ok&&x.enabled)?'is-ready':'is-not')+'"></span></h3>'
+    +'<div class="mcp-url">'+esc(x.url)+(x.token?' · token masked':'')+'</div>'
+    +'<div class="mcp-status '+(lt?(lt.ok?'ok':'bad'):'')+'">'+(lt?esc(lt.message):'Not tested yet — tap Test connection.')+'</div>'
+    +((x.tools&&x.tools.length)?'<div class="mcp-tools">'+x.tools.map(function(t){return '<span class="mcp-tool" title="'+esc(t.description||'')+'">'+esc(t.name)+'</span>';}).join('')+'</div>':'')
+    +'<div class="mcp-actions"><label class="mcp-toggle"><input type="checkbox" data-mcp-toggle="'+x.id+'" '+(x.enabled?'checked':'')+'> Enabled</label>'
+    +'<button type="button" class="btn2 primary" data-mcp-act="test" data-id="'+x.id+'" '+(mcpBusy[x.id]?'disabled':'')+'>'+(mcpBusy[x.id]?'Testing…':'Test connection')+'</button>'
+    +'<button type="button" class="btn2" data-mcp-act="edit" data-id="'+x.id+'">Edit</button>'
+    +'<button type="button" class="btn2" data-mcp-act="delete" data-id="'+x.id+'">Delete</button></div></div>';
+  }).join('');
+  var ed=mcpServers.filter(function(x){return x.id===mcpEditId;})[0];
+  el.innerHTML='<div class="eyebrow">Tools for Main + Employees</div><div class="panel-h"><h2>MCP</h2><span class="sub">Model Context Protocol servers</span></div>'
+    +'<p class="lead">Add an MCP server (Streamable HTTP). Enabled servers\' tools are available to the Main Agent and Employees through mcp_call. Saved in this browser/app only; tokens masked.</p>'
+    +board
+    +(cards||'<p class="mcp-empty">No MCP server yet. Add one below.</p>')
+    +'<div class="mcp-card"><h3>'+(ed?'Edit server':'Add MCP server')+'</h3><div class="mcp-form">'
+    +'<label>Name<input id="mcpName" value="'+esc(ed?ed.name:'')+'" placeholder="e.g. GitHub MCP"></label>'
+    +'<label>Server URL<input id="mcpUrl" value="'+esc(ed?ed.url:'')+'" placeholder="https://…/mcp" inputmode="url"></label>'
+    +'<label>Token (optional, masked)<input id="mcpToken" type="password" value="'+esc(ed?(ed.token||''):'')+'" placeholder="Bearer token" autocomplete="off"></label>'
+    +'<label>Headers (optional, one per line Name: value, or JSON)<textarea id="mcpHeaders" rows="2" placeholder="X-Api-Key: …">'+esc(ed?headersText(ed.headers):'')+'</textarea></label>'
+    +'</div><div class="mcp-actions"><button type="button" class="btn2 primary" data-mcp-act="save">'+(ed?'Save changes':'Add server')+'</button>'
+    +(ed?'<button type="button" class="btn2" data-mcp-act="cancel-edit">Cancel</button>':'')+'</div></div>';
+}
+function mcpFind(ref){return mcpServers.filter(function(x){return String(x.id)===String(ref)||x.name.toLowerCase()===String(ref||'').toLowerCase();})[0];}
+function mcpRpc(server,method,params,sessionId){
+  var headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream'};
+  Object.keys(server.headers||{}).forEach(function(k){headers[k]=server.headers[k];});
+  if(server.token)headers['Authorization']='Bearer '+server.token;
+  if(sessionId)headers['Mcp-Session-Id']=sessionId;
+  var body=method?JSON.stringify({jsonrpc:'2.0',id:Date.now(),method:method,params:params||{}}):null;
+  return fetchWithTimeout(server.url,{method:'POST',headers:headers,body:body},30000).then(function(r){
+    return r.text().then(function(text){
+      var sid=r.headers.get('mcp-session-id')||sessionId||'';
+      var json=null;
+      try{json=JSON.parse(text);}catch(e){
+        var lines=text.split(/\n/).filter(function(l){return l.indexOf('data:')===0;});
+        for(var i=lines.length-1;i>=0;i--){try{json=JSON.parse(lines[i].slice(5).trim());break;}catch(e2){}}
+      }
+      if(!r.ok)throw new Error('HTTP '+r.status+' from MCP server'+(text?': '+text.slice(0,220):''));
+      if(json&&json.error)throw new Error('MCP error '+(json.error.code||'')+': '+(json.error.message||JSON.stringify(json.error)));
+      return {json:json,sessionId:sid};
+    });
+  }).catch(function(err){
+    if(err&&err.isTimeout)throw err;
+    if(err&&/^HTTP |^MCP error/.test(err.message))throw err;
+    throw new Error('Could not reach MCP server (network or CORS block — server must allow browser/app origin): '+(err&&err.message?err.message:'network error'));
+  });
+}
+function mcpSession(server){
+  return mcpRpc(server,'initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'multi-agent-prototype',version:'1.0'}})
+  .then(function(r){
+    var sid=r.sessionId, info=(r.json&&r.json.result)||{};
+    /* notifications/initialized (no id) — ignore failure, some servers skip it */
+    var headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream'};
+    Object.keys(server.headers||{}).forEach(function(k){headers[k]=server.headers[k];});
+    if(server.token)headers['Authorization']='Bearer '+server.token;
+    if(sid)headers['Mcp-Session-Id']=sid;
+    return fetchWithTimeout(server.url,{method:'POST',headers:headers,body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})},15000)
+      .catch(function(){}).then(function(){return {sessionId:sid,info:info};});
+  });
+}
+function mcpTest(server){
+  return mcpSession(server).then(function(s){
+    return mcpRpc(server,'tools/list',{},s.sessionId).then(function(r){
+      var tools=((r.json&&r.json.result&&r.json.result.tools)||[]).map(function(t){
+        return {name:t.name,description:t.description||'',inputSchema:t.inputSchema||{}};});
+      server.tools=tools;
+      server.lastTest={ok:true,at:Date.now(),message:'Connected'+(s.info.serverInfo?(' · '+s.info.serverInfo.name+' '+(s.info.serverInfo.version||'')):'')+' · '+tools.length+' tool'+(tools.length===1?'':'s')+' · '+fmtTime(Date.now())};
+      mcpSave();return server.lastTest.message;
+    });
+  }).catch(function(err){
+    server.lastTest={ok:false,at:Date.now(),message:String(err&&err.message?err.message:'failed')+' · '+fmtTime(Date.now())};
+    mcpSave();throw err;
+  });
+}
+function mcpCallTool(args){
+  args=args||{};
+  var server=args.server?mcpFind(args.server):mcpServers.filter(function(x){return x.enabled;})[0];
+  if(!server)return Promise.resolve('No MCP server '+(args.server?('"'+args.server+'" '):'')+'found/enabled. Add/enable one in MCP section (left pane). Enabled: '+mcpServers.filter(function(x){return x.enabled;}).map(function(x){return x.name;}).join(', '));
+  if(!server.enabled)return Promise.resolve('MCP server "'+server.name+'" is disabled. Enable it in MCP section first.');
+  if(args.action==='list'||!args.tool){
+    return mcpTest(server).then(function(m){return m+'\nTools: '+JSON.stringify(server.tools,null,1);})
+      .catch(function(e){return 'MCP list failed for '+server.name+': '+e.message;});
+  }
+  var toolArgs=args.arguments||args.args||{};
+  if(typeof toolArgs==='string'){try{toolArgs=JSON.parse(toolArgs);}catch(e){return Promise.resolve('arguments must be a JSON object.');}}
+  return mcpSession(server).then(function(s){
+    return mcpRpc(server,'tools/call',{name:args.tool,arguments:toolArgs},s.sessionId);
+  }).then(function(r){
+    var res=(r.json&&r.json.result)||{};
+    var text=(res.content||[]).map(function(c){return c.type==='text'?c.text:JSON.stringify(c);}).join('\n');
+    return (res.isError?'MCP tool error: ':'')+(text||JSON.stringify(res).slice(0,8000));
+  }).catch(function(e){return 'MCP call failed ('+server.name+' / '+args.tool+'): '+e.message;});
+}
+/* ---- Study Lab Board relay ---- */
+function boardFetch(method,path,body){
+  if(!boardPairing)return Promise.reject(new Error('Study Lab Board not connected — paste connect link in MCP section.'));
+  return fetchWithTimeout(BOARD_RELAY+path,{method:method,headers:{'Content-Type':'application/json','Accept':'application/json','X-Pairing-Id':boardPairing.pairingId,'Authorization':'Bearer '+boardPairing.secret},body:body?JSON.stringify(body):undefined},20000)
+  .then(function(r){return r.text().then(function(t){var j=null;try{j=JSON.parse(t);}catch(e){}
+    return {status:r.status,json:j||{raw:t.slice(0,300)}};});})
+  .catch(function(e){throw new Error('Board relay unreachable (network/CORS): '+(e&&e.message?e.message:'network error'));});
+}
+function boardState(){
+  return boardFetch('GET','/api/connector/state?cursor=0&limit=100').then(function(r){
+    if(r.status!==200)throw new Error('Board state HTTP '+r.status+': '+JSON.stringify(r.json).slice(0,220)+(r.status===401?' — pairing revoked/unknown, reconnect with fresh link.':''));
+    return r.json;
+  });
+}
+function sha256Hex(text){
+  if(window.crypto&&crypto.subtle)return crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)).then(function(buf){
+    return Array.prototype.map.call(new Uint8Array(buf),function(b){return ('0'+b.toString(16)).slice(-2);}).join('');});
+  return Promise.reject(new Error('crypto.subtle unavailable for board envelope'));
+}
+function boardSend(dsl){
+  if(String(dsl).length>32768)return Promise.reject(new Error('DSL over 32768 chars'));
+  var nonce=(window.crypto&&crypto.randomUUID?crypto.randomUUID().replace(/-/g,''):String(Date.now())+Math.random().toString(16).slice(2));
+  return sha256Hex(dsl).then(function(sha){
+    return boardFetch('POST','/api/connector/command',{v:1,nonce:nonce,ts:Math.floor(Date.now()/1000),kind:'teach',dsl:dsl,sha256:sha});
+  }).then(function(r){
+    if(r.status!==202)throw new Error('Board command HTTP '+r.status+': '+JSON.stringify(r.json).slice(0,260));
+    /* verify ack, 202 alone is not proof */
+    var tries=0;
+    function poll(){
+      return boardState().then(function(st){
+        var ack=st&&st.state&&st.state.ackNonce;
+        if(ack===nonce)return 'Verified: board acked command (nonce matched) on '+(boardPairing.surface||'web')+' surface.';
+        if(++tries>=8)return 'Queued (202) but no ack yet after ~8s — board surface may be closed/offline. Check board_state.';
+        return new Promise(function(res){setTimeout(res,1000);}).then(poll);
+      }).catch(function(e){return 'Queued (202); ack check failed: '+e.message;});
+    }
+    return poll();
+  });
+}
+function boardTool(name,args){
+  args=args||{};
+  if(!boardPairing)return Promise.resolve('Study Lab Board not connected. User: MCP section → paste one-time connect link from board (Connect Kaju → share link).');
+  if(name==='board_state')return boardState().then(function(st){
+      return 'Board ('+(boardPairing.surface||'web')+') state: '+JSON.stringify(st).slice(0,9000);
+    }).catch(function(e){return e.message;});
+  if(name==='board_draw'){
+    if(!args.dsl)return Promise.resolve('board_draw needs dsl (title:/note:/a[Label] -> b[Label] lines).');
+    return boardSend(String(args.dsl)).catch(function(e){return 'board_draw failed: '+e.message;});
+  }
+  if(name==='board_clear')return boardSend('clear: all').catch(function(e){return 'board_clear failed: '+e.message;});
+  if(name==='board_laser'){
+    var t=args.target||args.text||'';if(!t)return Promise.resolve('board_laser needs target (label text to point at).');
+    return boardSend('laser: '+t+'\npoint: '+t).catch(function(e){return 'board_laser failed: '+e.message;});
+  }
+  if(name==='board_reply'){
+    var text=String(args.text||'').trim();if(!text)return Promise.resolve('board_reply needs text.');
+    text=text.split(/\n/).map(function(l){return /^(tool|toggle|action|edit|delete|select|highlight|laser|point|zoom|erase|clear|title|note|text|step|layout)\s*:/i.test(l.trim())?'• '+l:l;}).join('\n');
+    return boardSend(text).catch(function(e){return 'board_reply failed: '+e.message;});
+  }
+  return Promise.resolve('Unknown board tool '+name);
+}
+function boardConnect(link,surface){
+  var frag=String(link||'').trim();
+  var hash=frag.indexOf('#'); if(hash>=0)frag=frag.slice(hash+1);
+  var parts=frag.split(':');
+  if(parts.length!==3||parts[0]!=='SLB1')return Promise.reject(new Error('Bad connect link — paste the full one-time link from board (Connect Kaju → share link).'));
+  boardPairing={pairingId:parts[1],secret:parts[2],surface:surface||'web'};
+  return boardFetch('POST','/api/connector/claim',{}).then(function(r){
+    if(r.status===200){boardSave();return 'Connected to '+(surface||'web')+' board.';}
+    if(r.status===409&&r.json&&r.json.error==='already_claimed'){
+      return boardState().then(function(){boardSave();return 'Connected to '+(surface||'web')+' board (claim recovered).';});
+    }
+    boardPairing=null;
+    throw new Error('Claim failed HTTP '+r.status+': '+JSON.stringify(r.json).slice(0,220)+' — link may be expired (10 min) or already used; get a fresh link.');
+  }).catch(function(e){if(boardPairing&&!/Claim failed/.test(e.message)){} throw e;});
+}
+/* harness tools */
+var MCP_TOOL={name:'mcp_call',description:'Call an enabled MCP server tool.',
+  params:{type:'object',properties:{action:{type:'string',enum:['list','call']},server:{type:'string',description:'MCP server name'},tool:{type:'string',description:'Tool name on that server'},arguments:{type:'object',description:'Tool arguments object'}},required:[]}};
+var BOARD_TOOLS=[
+ {name:'board_state',description:'Read Study Lab Board state (elements, viewport, ack, user message).',params:{type:'object',properties:{}}},
+ {name:'board_draw',description:'Draw on Study Lab Board with DSL lines: title:, note:, a[Label] ->|label| b[Label], chains. Horizontal wide flow.',params:{type:'object',properties:{dsl:{type:'string'}},required:['dsl']}},
+ {name:'board_clear',description:'Clear the Study Lab Board drawing.',params:{type:'object',properties:{}}},
+ {name:'board_laser',description:'Laser-point at a label on the board.',params:{type:'object',properties:{target:{type:'string'}},required:['target']}},
+ {name:'board_reply',description:'Reply in board Talk-to-Kaju chat (plain text, not drawn).',params:{type:'object',properties:{text:{type:'string'}},required:['text']}}];
+function refreshHarnessTools(){
+  MCP_TOOL.description='Call enabled MCP servers. '+mcpAccessInfo()+' action list = tools/list, action call with server+tool+arguments = tools/call.';
+  BOARD_TOOLS.forEach(function(t){t.description=t.description.replace(/ \[Board.*\]$/,'')+' [Board '+(boardPairing?('connected '+(boardPairing.surface||'web')):'not connected')+']';});
+}
+if(typeof MAIN_TOOLS!=='undefined'){MAIN_TOOLS.push(MCP_TOOL);BOARD_TOOLS.forEach(function(t){MAIN_TOOLS.push(t);});}
+if(typeof EMPLOYEE_TOOLS!=='undefined'){EMPLOYEE_TOOLS.push(MCP_TOOL);BOARD_TOOLS.forEach(function(t){EMPLOYEE_TOOLS.push(t);});}
+refreshHarnessTools();
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-mcp-act]');if(!b)return;
+  var act=b.dataset.mcpAct,id=b.dataset.id;
+  if(act==='save'){
+    var name=$('mcpName').value.trim(),url=$('mcpUrl').value.trim();
+    if(!name||!/^https?:\/\//i.test(url)){toast('MCP: name + full http(s) URL needed.');return;}
+    var hdrs;try{hdrs=parseHeaders($('mcpHeaders').value);}catch(err){toast('MCP headers invalid: '+err.message);return;}
+    var data={name:name,url:url,token:$('mcpToken').value.trim(),headers:hdrs};
+    if(mcpEditId){var x=mcpFind(mcpEditId);Object.assign(x,data);x.lastTest=null;mcpEditId=null;toast('MCP server saved: '+name);}
+    else{mcpServers.push(Object.assign({id:Date.now(),enabled:true,tools:[],lastTest:null},data));toast('MCP server added: '+name+' — tap Test connection.');}
+    mcpSave();mcpRender();
+  }
+  else if(act==='edit'){mcpEditId=Number(id);mcpRender();}
+  else if(act==='cancel-edit'){mcpEditId=null;mcpRender();}
+  else if(act==='delete'){var d=mcpFind(id);if(d&&confirm('Delete MCP server "'+d.name+'"?')){mcpServers=mcpServers.filter(function(x){return x!==d;});mcpSave();mcpRender();toast('Deleted '+d.name);}}
+  else if(act==='test'){var srv=mcpFind(id);if(!srv)return;mcpBusy[id]=true;mcpRender();
+    mcpTest(srv).then(function(m){toast(m);}).catch(function(err){toast('MCP test failed: '+err.message);})
+    .then(function(){delete mcpBusy[id];mcpRender();});}
+  else if(act==='board-connect'){
+    var st=$('boardStatus');st.textContent='Connecting…';
+    boardConnect($('boardLink').value,$('boardSurface').value).then(function(m){toast(m);mcpRender();
+      return boardState().then(function(s){var el=$('boardStatus');if(el)el.textContent=m+' State OK'+(s&&s.state?' (board live)':' (no state yet — open board surface)');}).catch(function(){});})
+    .catch(function(err){boardPairing=null;boardSave();mcpRender();var el=$('boardStatus');if(el){el.className='mcp-status bad';el.textContent=err.message;}toast(err.message);});
+  }
+  else if(act==='board-state'){var el2=$('boardStatus');el2.textContent='Checking state…';
+    boardState().then(function(s){el2.className='mcp-status ok';el2.textContent='State OK · '+(boardPairing.surface||'web')+' · '+(s&&s.state?('elements '+(s.state.elementCount!=null?s.state.elementCount:'?')+' · ack '+(s.state.ackNonce?'yes':'—')):'no state posted yet — open board surface');})
+    .catch(function(err){el2.className='mcp-status bad';el2.textContent=err.message;});}
+  else if(act==='board-disconnect'){if(confirm('Disconnect Study Lab Board?')){boardPairing=null;boardSave();mcpRender();toast('Board disconnected.');}}
+});
+document.addEventListener('change',function(e){
+  var t=e.target.closest('[data-mcp-toggle]');if(!t)return;
+  var x=mcpFind(t.dataset.mcpToggle);if(x){x.enabled=t.checked;mcpSave();mcpRender();toast(x.name+(x.enabled?' enabled':' disabled'));}
+});
+mcpRender();
+</script>
+<script>
+/* Universal MCP: Streamable HTTP + SSE + stdio-via-bridge, resources/prompts,
+   JSON config import, presets, per-tool enable, dynamic schemas. */
+var MCP_PRESETS=[
+ {cat:'Code',name:'GitHub',url:'https://api.githubcopilot.com/mcp/',note:'GitHub remote MCP — paste GitHub token as Bearer.'},
+ {cat:'Browser',name:'Browser / Playwright remote',url:'https://your-browser-mcp.example.com/mcp',note:'Template — replace with your hosted browser MCP URL.'},
+ {cat:'Database',name:'Database remote',url:'https://your-database-mcp.example.com/mcp',note:'Template — Postgres/MySQL/SQLite remote MCP URL.'},
+ {cat:'Files',name:'Filesystem remote',url:'https://your-filesystem-mcp.example.com/mcp',note:'Template — hosted filesystem MCP (local stdio needs bridge).'},
+ {cat:'Search',name:'Web search',url:'https://your-search-mcp.example.com/mcp',note:'Template — search/fetch MCP URL + its token.'},
+ {cat:'Custom',name:'Custom HTTP/SSE',url:'https://your-mcp.example.com/mcp',note:'Any remote MCP server.'}];
+function mcpProto(s){return s.protocolVersion||'2024-11-05';}
+function mcpAccessInfo(){var on=mcpServers.filter(function(x){return x.enabled;});
+  return on.length?('MCP servers enabled: '+on.map(function(x){
+    var tools=(x.tools||[]).filter(function(t){return !(x.disabledTools||[]).includes(t.name);});
+    return x.name+' ('+(x.transport||'http')+') tools: '+tools.map(function(t){return t.name+(t.inputSchema?' schema='+JSON.stringify(t.inputSchema).slice(0,300):'');}).join(', ')
+      +((x.resources&&x.resources.length)?' resources: '+x.resources.map(function(r){return r.uri;}).join(', '):'')
+      +((x.prompts&&x.prompts.length)?' prompts: '+x.prompts.map(function(r){return r.name;}).join(', '):'');
+  }).join('; ')+'. Use mcp_call action list/call/resources/read_resource/prompts/get_prompt.')
+  :'No MCP server enabled yet (MCP section in left pane; universal HTTP/SSE, JSON import, presets).';}
+function mcpRender(){
+  var el=document.getElementById('mcp');if(!el)return;
+  var b=boardPairing;
+  var board='<div class="mcp-card"><h3>Study Lab Board <span class="ready-dot '+(b?'is-ready':'is-not')+'"></span></h3>'
+    +'<div class="mcp-url">Optional preset — Excalidraw board connector.</div>'
+    +'<div class="mcp-status '+(b?'ok':'')+'" id="boardStatus">'+(b?('Connected · '+(b.surface||'web')+' surface · secret masked'):'Not connected. Board: Connect Kaju → share link, paste here.')+'</div>'
+    +'<div class="mcp-form"><label>One-time connect link<input id="boardLink" type="password" placeholder="Paste board connect link" autocomplete="off"></label>'
+    +'<label>Surface<select id="boardSurface"><option value="web">Web board</option><option value="apk">Android app board</option></select></label></div>'
+    +'<div class="mcp-actions"><button type="button" class="btn2 primary" data-mcp-act="board-connect">Connect board</button>'
+    +(b?'<button type="button" class="btn2" data-mcp-act="board-state">Check state</button><button type="button" class="btn2" data-mcp-act="board-disconnect">Disconnect</button>':'')+'</div></div>';
+  var presets='<div class="mcp-card"><h3>Presets</h3><div class="mcp-tools">'
+    +MCP_PRESETS.map(function(p,i){return '<button type="button" class="mcp-tool" data-mcp-preset="'+i+'" title="'+esc(p.note)+'">'+esc(p.cat)+' · '+esc(p.name)+'</button>';}).join('')
+    +'</div><div class="mcp-status">Templates only — tap fills the form; replace example URL / add token, then Test. Local stdio servers (command/args) cannot run in browser/app: save config + set a bridge URL (your always-on host running the stdio server).</div></div>';
+  var cards=mcpServers.map(function(x){
+    var lt=x.lastTest, dis=x.disabledTools||[];
+    return '<div class="mcp-card"><h3>'+esc(x.name)+' <span class="ready-dot '+((lt&&lt.ok&&x.enabled)?'is-ready':'is-not')+'"></span></h3>'
+    +'<div class="mcp-url">'+esc(x.transport||'http')+' · '+esc(x.url||((x.command||'')+' '+((x.args||[]).join(' '))))+(x.token?' · token masked':'')+(x.bridgeUrl?' · bridge set':'')+'</div>'
+    +'<div class="mcp-status '+(lt?(lt.ok?'ok':'bad'):'')+'">'+(lt?esc(lt.message):'Not tested yet — tap Test connection.')+'</div>'
+    +((x.tools&&x.tools.length)?'<div class="mcp-tools">'+x.tools.map(function(t){
+        return '<label class="mcp-tool" title="'+esc((t.description||'')+' schema '+JSON.stringify(t.inputSchema||{}))+'"><input type="checkbox" data-mcp-tool-toggle="'+x.id+'" data-tool="'+esc(t.name)+'" '+(dis.includes(t.name)?'':'checked')+'> '+esc(t.name)+'</label>';}).join('')+'</div>':'')
+    +((x.resources&&x.resources.length)?'<div class="mcp-status">Resources: '+x.resources.map(function(r){return esc(r.uri);}).join(', ')+'</div>':'')
+    +((x.prompts&&x.prompts.length)?'<div class="mcp-status">Prompts: '+x.prompts.map(function(r){return esc(r.name);}).join(', ')+'</div>':'')
+    +'<div class="mcp-actions"><label class="mcp-toggle"><input type="checkbox" data-mcp-toggle="'+x.id+'" '+(x.enabled?'checked':'')+'> Enabled</label>'
+    +'<button type="button" class="btn2 primary" data-mcp-act="test" data-id="'+x.id+'" '+(mcpBusy[x.id]?'disabled':'')+'>'+(mcpBusy[x.id]?'Testing…':'Test connection')+'</button>'
+    +'<button type="button" class="btn2" data-mcp-act="edit" data-id="'+x.id+'">Edit</button>'
+    +'<button type="button" class="btn2" data-mcp-act="delete" data-id="'+x.id+'">Delete</button></div></div>';
+  }).join('');
+  var ed=mcpServers.filter(function(x){return x.id===mcpEditId;})[0];
+  el.innerHTML='<div class="eyebrow">Universal tools for Main + Employees</div><div class="panel-h"><h2>MCP</h2><span class="sub">Any MCP server</span></div>'
+    +'<p class="lead">Streamable HTTP + SSE remote MCP: tools, resources, prompts. Custom headers / Bearer / OAuth token paste. Enabled tools (with schemas) go to Main and Employees. Saved only in this browser/app; secrets masked. CORS: server must allow this origin, else use a bridge/host.</p>'
+    +presets+board
+    +(cards||'<p class="mcp-empty">No MCP server yet. Add one below or import JSON.</p>')
+    +'<div class="mcp-card"><h3>Import JSON config</h3><div class="mcp-form"><label>mcpServers JSON<textarea id="mcpImport" rows="4" placeholder=\'{"mcpServers":{"github":{"url":"https://…/mcp","headers":{"Authorization":"Bearer …"}}}}\'></textarea></label></div>'
+    +'<div class="mcp-actions"><button type="button" class="btn2 primary" data-mcp-act="import">Import servers</button></div></div>'
+    +'<div class="mcp-card"><h3>'+(ed?'Edit server':'Add MCP server')+'</h3><div class="mcp-form">'
+    +'<label>Name<input id="mcpName" value="'+esc(ed?ed.name:'')+'" placeholder="e.g. GitHub"></label>'
+    +'<label>Transport<select id="mcpTransport">'
+    +['http','sse','stdio'].map(function(t){return '<option value="'+t+'"'+(ed&&(ed.transport||'http')===t?' selected':'')+'>'+({http:'Streamable HTTP',sse:'SSE (legacy)',stdio:'Stdio via bridge'})[t]+'</option>';}).join('')+'</select></label>'
+    +'<label>Server URL (HTTP/SSE)<input id="mcpUrl" value="'+esc(ed?(ed.url||''):'')+'" placeholder="https://…/mcp" inputmode="url"></label>'
+    +'<label>Stdio command + args (stdio only)<input id="mcpCommand" value="'+esc(ed?((ed.command||'')+' '+((ed.args||[]).join(' '))).trim():'')+'" placeholder="npx -y @modelcontextprotocol/server-filesystem /path"></label>'
+    +'<label>Bridge URL (stdio / CORS proxy host)<input id="mcpBridge" value="'+esc(ed?(ed.bridgeUrl||''):'')+'" placeholder="https://your-host/mcp-bridge"></label>'
+    +'<label>Protocol version<select id="mcpProto">'
+    +['2024-11-05','2025-03-26','2025-06-18'].map(function(v){return '<option'+(ed&&mcpProto(ed)===v?' selected':'')+'>'+v+'</option>';}).join('')+'</select></label>'
+    +'<label>Bearer / OAuth token (optional, masked)<input id="mcpToken" type="password" value="'+esc(ed?(ed.token||''):'')+'" autocomplete="off"></label>'
+    +'<label>Headers (Name: value per line, or JSON)<textarea id="mcpHeaders" rows="2">'+esc(ed?headersText(ed.headers):'')+'</textarea></label>'
+    +'</div><div class="mcp-actions"><button type="button" class="btn2 primary" data-mcp-act="save2">'+(ed?'Save changes':'Add server')+'</button>'
+    +(ed?'<button type="button" class="btn2" data-mcp-act="cancel-edit">Cancel</button>':'')+'</div></div>';
+}
+/* --- transports --- */
+function mcpHeadersFor(server,extra){var h={'Content-Type':'application/json','Accept':'application/json, text/event-stream'};
+  Object.keys(server.headers||{}).forEach(function(k){h[k]=server.headers[k];});
+  if(server.token)h['Authorization']='Bearer '+server.token;
+  Object.keys(extra||{}).forEach(function(k){h[k]=extra[k];});return h;}
+function parseRpcText(text){var j=null;try{j=JSON.parse(text);}catch(e){
+  var lines=String(text).split(/\n/).filter(function(l){return l.indexOf('data:')===0;});
+  for(var i=lines.length-1;i>=0;i--){try{j=JSON.parse(lines[i].slice(5).trim());break;}catch(e2){}}}return j;}
+function rpcCheck(json,status,text){
+  if(status&&!(status>=200&&status<300))throw new Error('HTTP '+status+' from MCP server'+(text?': '+String(text).slice(0,220):''));
+  if(json&&json.error)throw new Error('MCP error '+(json.error.code||'')+': '+(json.error.message||JSON.stringify(json.error)));
+  return json;}
+function mcpHttpRpc(server,method,params,sessionId){
+  var headers=mcpHeadersFor(server,sessionId?{'Mcp-Session-Id':sessionId,'MCP-Protocol-Version':mcpProto(server)}:{});
+  return fetchWithTimeout(server.url,{method:'POST',headers:headers,
+    body:JSON.stringify({jsonrpc:'2.0',id:Date.now()+Math.random(),method:method,params:params||{}})},30000)
+  .then(function(r){return r.text().then(function(text){
+    return {json:rpcCheck(parseRpcText(text),r.status,text),sessionId:r.headers.get('mcp-session-id')||sessionId||''};});})
+  .catch(function(err){if(err&&err.isTimeout)throw err;
+    if(err&&/^HTTP |^MCP error/.test(err.message))throw err;
+    throw new Error('Could not reach MCP server (network/CORS — server must allow this origin or use bridge): '+(err&&err.message?err.message:'network error'));});
+}
+function mcpSseSession(server){
+  /* Legacy SSE: GET stream -> endpoint event -> POST messages, replies on stream. */
+  var ctrl={waiters:{},endpoint:null,closed:false};
+  var headers=mcpHeadersFor(server);headers['Accept']='text/event-stream';delete headers['Content-Type'];
+  return fetch(server.url,{method:'GET',headers:headers}).then(function(r){
+    if(!r.ok||!r.body)throw new Error('SSE connect HTTP '+r.status);
+    var reader=r.body.getReader(),dec=new TextDecoder(),buf='';
+    (function pump(){reader.read().then(function(res){
+      if(res.done){ctrl.closed=true;return;}
+      buf+=dec.decode(res.value,{stream:true});
+      var parts=buf.split(/\n\n/);buf=parts.pop();
+      parts.forEach(function(block){
+        var ev='message',data='';
+        block.split(/\n/).forEach(function(l){
+          if(l.indexOf('event:')===0)ev=l.slice(6).trim();
+          if(l.indexOf('data:')===0)data+=l.slice(5).trim();});
+        if(ev==='endpoint'){ctrl.endpoint=new URL(data,server.url).href;
+          if(ctrl._epResolve)ctrl._epResolve(ctrl.endpoint);}
+        else if(data){try{var j=JSON.parse(data);
+          if(j.id!=null&&ctrl.waiters[j.id]){ctrl.waiters[j.id](j);delete ctrl.waiters[j.id];}}catch(e){}}
+      });pump();
+    }).catch(function(){ctrl.closed=true;});})();
+    return new Promise(function(resolve,reject){
+      var to=setTimeout(function(){reject(new Error('SSE endpoint event timeout — not an SSE MCP server?'));},15000);
+      ctrl._epResolve=function(ep){clearTimeout(to);resolve({sse:ctrl,endpoint:ep});};
+      if(ctrl.endpoint)ctrl._epResolve(ctrl.endpoint);
+    });
+  }).catch(function(err){if(/^SSE/.test(err.message))throw err;
+    throw new Error('SSE connect failed (network/CORS): '+err.message);});
+}
+function mcpSseRpc(server,sess,method,params){
+  var id=Date.now()+Math.random();
+  return new Promise(function(resolve,reject){
+    var to=setTimeout(function(){reject(new Error('SSE MCP timeout on '+method));},30000);
+    sess.sse.waiters[id]=function(j){clearTimeout(to);
+      try{resolve({json:rpcCheck(j,200,''),sessionId:''});}catch(e){reject(e);}};
+    fetchWithTimeout(sess.endpoint,{method:'POST',headers:mcpHeadersFor(server),
+      body:JSON.stringify({jsonrpc:'2.0',id:id,method:method,params:params||{}})},15000)
+      .then(function(r){if(!r.ok)return r.text().then(function(t){clearTimeout(to);reject(new Error('SSE POST HTTP '+r.status+': '+t.slice(0,200)));});})
+      .catch(function(e){clearTimeout(to);reject(e);});
+  });
+}
+function mcpBridgeRpc(server,method,params){
+  if(!server.bridgeUrl)throw new Error('Stdio MCP needs a bridge/host: set Bridge URL (always-on machine running this stdio server). Config saved; cannot run stdio in browser/app.');
+  return fetchWithTimeout(server.bridgeUrl,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({server:{name:server.name,command:server.command,args:server.args,env:server.env||{}},
+      jsonrpc:'2.0',id:Date.now(),method:method,params:params||{}})},30000)
+  .then(function(r){return r.text().then(function(t){return {json:rpcCheck(parseRpcText(t),r.status,t),sessionId:''};});})
+  .catch(function(err){if(/^HTTP |^MCP|Stdio/.test(err.message))throw err;
+    throw new Error('MCP bridge unreachable (network/CORS): '+err.message);});
+}
+function mcpOpen(server){
+  var init={protocolVersion:mcpProto(server),capabilities:{},clientInfo:{name:'multi-agent-prototype',version:'1.0'}};
+  if((server.transport||'http')==='sse'){
+    return mcpSseSession(server).then(function(sess){
+      return mcpSseRpc(server,sess,'initialize',init).then(function(r){
+        fetch(sess.endpoint,{method:'POST',headers:mcpHeadersFor(server),
+          body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})}).catch(function(){});
+        return {kind:'sse',sess:sess,info:(r.json&&r.json.result)||{}};
+      });});
+  }
+  if(server.transport==='stdio'){
+    return Promise.resolve().then(function(){return mcpBridgeRpc(server,'initialize',init);})
+      .then(function(r){return {kind:'stdio',info:(r.json&&r.json.result)||{}};});
+  }
+  return mcpHttpRpc(server,'initialize',init).then(function(r){
+    var sid=r.sessionId;
+    return fetchWithTimeout(server.url,{method:'POST',
+      headers:mcpHeadersFor(server,sid?{'Mcp-Session-Id':sid,'MCP-Protocol-Version':mcpProto(server)}:{}),
+      body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})},15000)
+      .catch(function(){}).then(function(){return {kind:'http',sessionId:sid,info:(r.json&&r.json.result)||{}};});
+  });
+}
+function mcpRpcOn(server,conn,method,params){
+  if(conn.kind==='sse')return mcpSseRpc(server,conn.sess,method,params);
+  if(conn.kind==='stdio')return mcpBridgeRpc(server,method,params);
+  return mcpHttpRpc(server,method,params,conn.sessionId);
+}
+function mcpListAll(server,conn){
+  function grab(method,key){
+    return mcpRpcOn(server,conn,method,{}).then(function(r){
+      return ((r.json&&r.json.result&&r.json.result[key])||[]);}).catch(function(){return [];});
+  }
+  return Promise.all([grab('tools/list','tools'),grab('resources/list','resources'),grab('prompts/list','prompts')])
+  .then(function(all){
+    server.tools=all[0].map(function(t){return {name:t.name,description:t.description||'',inputSchema:t.inputSchema||{}};});
+    server.resources=all[1].map(function(r){return {uri:r.uri,name:r.name||'',description:r.description||'',mimeType:r.mimeType||''};});
+    server.prompts=all[2].map(function(p){return {name:p.name,description:p.description||'',arguments:p.arguments||[]};});
+  });
+}
+function mcpTest(server){
+  return mcpOpen(server).then(function(conn){
+    return mcpListAll(server,conn).then(function(){
+      server.lastTest={ok:true,at:Date.now(),message:'Connected ('+(server.transport||'http')+')'
+        +(conn.info.serverInfo?(' · '+conn.info.serverInfo.name+' '+(conn.info.serverInfo.version||'')):'')
+        +' · '+server.tools.length+' tools · '+server.resources.length+' resources · '+server.prompts.length+' prompts · '+fmtTime(Date.now())};
+      mcpSave();return server.lastTest.message;
+    });
+  }).catch(function(err){
+    server.lastTest={ok:false,at:Date.now(),message:String(err&&err.message?err.message:'failed')+' · '+fmtTime(Date.now())};
+    mcpSave();throw err;
+  });
+}
+function mcpCallTool(args){
+  args=args||{};
+  var server=args.server?mcpFind(args.server):mcpServers.filter(function(x){return x.enabled;})[0];
+  if(!server)return Promise.resolve('No MCP server '+(args.server?('"'+args.server+'" '):'')+'found/enabled. Enabled: '+mcpServers.filter(function(x){return x.enabled;}).map(function(x){return x.name;}).join(', '));
+  if(!server.enabled)return Promise.resolve('MCP server "'+server.name+'" disabled — enable in MCP section.');
+  var action=args.action||(args.tool?'call':'list');
+  if(action==='call'&&(server.disabledTools||[]).includes(args.tool))
+    return Promise.resolve('Tool "'+args.tool+'" is disabled for '+server.name+' (per-tool toggle in MCP section).');
+  var toolArgs=args.arguments||args.args||{};
+  if(typeof toolArgs==='string'){try{toolArgs=JSON.parse(toolArgs);}catch(e){return Promise.resolve('arguments must be JSON object.');}}
+  return mcpOpen(server).then(function(conn){
+    if(action==='list')return mcpListAll(server,conn).then(function(){mcpSave();
+      return server.name+' tools: '+JSON.stringify(server.tools,null,1)
+        +'\nresources: '+JSON.stringify(server.resources)+'\nprompts: '+JSON.stringify(server.prompts);});
+    if(action==='resources')return mcpRpcOn(server,conn,'resources/list',{}).then(function(r){return JSON.stringify(r.json.result,null,1).slice(0,8000);});
+    if(action==='read_resource')return mcpRpcOn(server,conn,'resources/read',{uri:args.uri||args.tool}).then(function(r){return JSON.stringify(r.json.result,null,1).slice(0,9000);});
+    if(action==='prompts')return mcpRpcOn(server,conn,'prompts/list',{}).then(function(r){return JSON.stringify(r.json.result,null,1).slice(0,8000);});
+    if(action==='get_prompt')return mcpRpcOn(server,conn,'prompts/get',{name:args.tool||args.name,arguments:toolArgs}).then(function(r){return JSON.stringify(r.json.result,null,1).slice(0,9000);});
+    return mcpRpcOn(server,conn,'tools/call',{name:args.tool,arguments:toolArgs}).then(function(r){
+      var res=(r.json&&r.json.result)||{};
+      var text=(res.content||[]).map(function(c){return c.type==='text'?c.text:JSON.stringify(c);}).join('\n');
+      return (res.isError?'MCP tool error: ':'')+(text||JSON.stringify(res).slice(0,9000));
+    });
+  }).catch(function(e){return 'MCP '+action+' failed ('+server.name+(args.tool?' / '+args.tool:'')+'): '+e.message;});
+}
+if(typeof MCP_TOOL!=='undefined'){
+  MCP_TOOL.params={type:'object',properties:{
+    action:{type:'string',enum:['list','call','resources','read_resource','prompts','get_prompt']},
+    server:{type:'string'},tool:{type:'string'},uri:{type:'string'},
+    arguments:{type:'object'}},required:[]};
+}
+function mcpImportConfig(text){
+  var cfg=JSON.parse(text),map=cfg.mcpServers||cfg.servers||cfg;
+  var added=[];
+  Object.keys(map).forEach(function(name){
+    var c=map[name]||{};
+    var headers=Object.assign({},c.headers||{});
+    var token=c.token||c.bearerToken||'';
+    if(headers.Authorization&&/^Bearer\s+/i.test(headers.Authorization)){token=headers.Authorization.replace(/^Bearer\s+/i,'');delete headers.Authorization;}
+    var cmd=c.command||'',args=c.args||[];
+    mcpServers.push({id:Date.now()+Math.random(),name:name,
+      transport:c.transport||(cmd?'stdio':(c.type==='sse'?'sse':'http')),
+      url:c.url||c.serverUrl||c.endpoint||'',command:cmd,args:args,env:c.env||{},
+      bridgeUrl:c.bridgeUrl||'',protocolVersion:c.protocolVersion||'2024-11-05',
+      token:token,headers:headers,enabled:c.enabled!==false&&!c.disabled,
+      tools:[],resources:[],prompts:[],disabledTools:[],lastTest:null});
+    added.push(name+(cmd?' (stdio — set bridge URL to run)':''));
+  });
+  if(!added.length)throw new Error('No servers found — expected {"mcpServers":{…}}');
+  mcpSave();return added;
+}
+document.addEventListener('click',function(e){
+  var preset=e.target.closest('[data-mcp-preset]');
+  if(preset){var p=MCP_PRESETS[Number(preset.dataset.mcpPreset)];
+    mcpEditId=null;mcpRender();
+    $('mcpName').value=p.name;$('mcpUrl').value=p.url;$('mcpTransport').value='http';
+    toast(p.note);return;}
+  var b=e.target.closest('[data-mcp-act]');if(!b)return;
+  var act=b.dataset.mcpAct;
+  if(act==='import'){
+    try{var added=mcpImportConfig($('mcpImport').value);mcpRender();
+      toast('Imported MCP: '+added.join(', ')+' — tap Test connection.');}
+    catch(err){toast('Import failed: '+err.message);}
+  }
+  if(act==='save2'){
+    var name=$('mcpName').value.trim(),transport=$('mcpTransport').value,url=$('mcpUrl').value.trim();
+    var cmdLine=$('mcpCommand').value.trim().split(/\s+/).filter(Boolean);
+    if(!name){toast('MCP: name needed.');return;}
+    if(transport!=='stdio'&&!/^https?:\/\//i.test(url)){toast('MCP: full http(s) server URL needed.');return;}
+    if(transport==='stdio'&&!cmdLine.length){toast('MCP stdio: command needed.');return;}
+    var hdrs;try{hdrs=parseHeaders($('mcpHeaders').value);}catch(err){toast('Headers invalid: '+err.message);return;}
+    var data={name:name,transport:transport,url:url,command:cmdLine[0]||'',args:cmdLine.slice(1),
+      bridgeUrl:$('mcpBridge').value.trim(),protocolVersion:$('mcpProto').value,
+      token:$('mcpToken').value.trim(),headers:hdrs};
+    if(mcpEditId){var x=mcpFind(mcpEditId);Object.assign(x,data);x.lastTest=null;mcpEditId=null;toast('Saved '+name);}
+    else{mcpServers.push(Object.assign({id:Date.now(),enabled:true,tools:[],resources:[],prompts:[],disabledTools:[],lastTest:null},data));
+      toast('Added '+name+(transport==='stdio'?' — stdio needs bridge URL to run.':' — tap Test connection.'));}
+    mcpSave();mcpRender();
+  }
+},true);
+document.addEventListener('change',function(e){
+  var t=e.target.closest('[data-mcp-tool-toggle]');if(!t)return;
+  var x=mcpFind(t.dataset.mcpToolToggle);if(!x)return;
+  x.disabledTools=x.disabledTools||[];
+  if(t.checked)x.disabledTools=x.disabledTools.filter(function(n){return n!==t.dataset.tool;});
+  else if(!x.disabledTools.includes(t.dataset.tool))x.disabledTools.push(t.dataset.tool);
+  mcpSave();toast(t.dataset.tool+(t.checked?' enabled':' disabled'));
+});
+refreshHarnessTools();mcpRender();
 </script>
 </body>
 </html>
