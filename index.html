@@ -1825,6 +1825,32 @@ html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;fon
 .mon-nums b{display:block;font:600 13px/17px "JetBrains Mono",monospace;color:#fff;overflow-wrap:anywhere}
 @media(max-width:380px){.mon-nums{grid-template-columns:repeat(2,1fr)}.mon-bar-row,.mon-split{grid-template-columns:72px 1fr 80px}.mon-flow .node b{font-size:10.5px}}
 
+
+/* Top buttons: no blur, full screen as is. Scroll down hides left/right buttons out sideways, scroll up brings them back. */
+.menu-circle,#voiceCall,.sheet-back{transition:transform .38s cubic-bezier(.32,.72,.24,1),opacity .3s ease}
+body.top-hidden .menu-circle,body.top-hidden .sheet-back{transform:translateX(-150%);opacity:0;pointer-events:none!important}
+body.top-hidden #voiceCall{transform:translateX(150%);opacity:0;pointer-events:none!important}
+/* Settings: back button perfectly aligned opposite call pill —
+   same 48px circle, same top (10px), same centre Y, same 12px edge spacing. */
+body[data-view="settings"] main#main{padding-top:env(safe-area-inset-top,0px)}
+html[data-design="1"] body[data-view="settings"] .sheet{padding-top:0}
+html[data-design="1"] .sheet .head{align-items:flex-start;position:relative;margin-left:0;margin-bottom:18px;padding-left:60px;padding-right:76px;min-height:48px}
+html[data-design="1"] .sheet .sheet-back{position:fixed;left:12px;top:calc(10px + env(safe-area-inset-top,0px));z-index:43;width:48px;height:48px;flex:none;
+  background:rgba(17,17,22,.86);backdrop-filter:blur(22px) saturate(160%);
+  -webkit-backdrop-filter:blur(22px) saturate(160%);box-shadow:0 14px 38px rgba(0,0,0,.55)}
+#monitor .delegation-strip{flex-wrap:wrap;margin-bottom:10px}
+#monitor .delegation-val{white-space:normal;overflow-wrap:anywhere}
+
+/* Agent selector + picker cards matched: same width/radius/padding/bottom gap,
+   agent card left edge = shelf left, model card right edge = shelf right. */
+#agentMenu,#modelMenu{width:min(280px,calc(100vw - 32px));border-radius:16px;padding:8px;bottom:calc(100% + 12px)}
+#agentMenu{left:-7px;right:auto}
+#modelMenu{right:-7px;left:auto}
+#agentMenu button{flex-direction:row;align-items:center;gap:9px;min-height:48px;padding:9px 11px;border-radius:11px;text-align:left}
+#agentMenu button .prov-ico{width:20px;height:20px;flex:none}
+#agentMenu button>span:not(.kc-check){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#agentMenu button small{margin-left:0;flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agentMenu button .kc-check{flex:none;margin-left:2px}
 </style>
 </head>
 <body data-view="chat">
@@ -1855,7 +1881,6 @@ html[data-design="1"] .agent .actions .btn2{min-height:34px;padding:6px 14px;fon
 
   <section class="panel" id="mainAgent" aria-label="Main Agent chat">
     <div class="panel-h"><h2>Main Agent chat</h2><span class="sub" id="chatSub">Talk to the Main Agent</span></div>
-    <div class="delegation-strip"><span>Delegation Status</span><span class="delegation-val" id="delegationVal">Leader coordinating employees</span></div>
     <p class="lead">This is your chat window with the Main Agent. Type in the Ask anything card below — it replies here, and it can hand work to your employees and bring the result back.</p>
     <div class="chat-box" id="chatBox" aria-live="polite"></div>
 <div class="composer-wrap">
@@ -2706,6 +2731,7 @@ function monitorHTML(){
   }).join('');
   return '<section class="panel" id="monitor"><div class="eyebrow">Live overview</div>'
     +'<div class="panel-h"><h2>Monitor</h2><span class="sub">Real tracked data — nothing faked</span></div>'
+    +'<div class="delegation-strip"><span>Delegation Status</span><span class="delegation-val" id="delegationVal">Leader coordinating '+(agents.length-1)+' employee'+(agents.length===2?'':'s')+'</span></div>'
     +'<div class="mon-tiles">'+tiles.map(function(t){
       return '<div class="mon-tile"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>';}).join('')+'</div>'
     +flow
@@ -3997,6 +4023,15 @@ document.addEventListener('visibilitychange',function(){
   else if(!voiceCall.muted)startListening();});
 micBtn.onclick=function(){startVoiceCall();};
 voicePill();
+
+/* Scroll direction: down = top buttons out sideways, up = back in */
+(function(){var main=$('main');if(!main)return;var last=main.scrollTop,tick=false;
+main.addEventListener('scroll',function(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;
+var y=main.scrollTop,d=y-last;
+if(y<40)document.body.classList.remove('top-hidden');
+else if(d>8)document.body.classList.add('top-hidden');
+else if(d<-8)document.body.classList.remove('top-hidden');
+if(Math.abs(d)>2)last=y;});},{passive:true});})();
 
 /* context % shown as ring around send button */
 var syncQueued=false,lastPct=-1,lastExpanded=false,lastHeight=44;

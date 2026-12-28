@@ -51,13 +51,13 @@ function Ota() {
     }
   };
 
-  const btn = {display:'flex',alignItems:'center',gap:10,width:'calc(100% - 32px)',margin:'14px 16px',padding:'13px 16px',borderRadius:16,border:'1px solid rgba(255,255,255,.14)',background:'rgba(255,255,255,.05)',color:'#fff',fontSize:14,fontFamily:'inherit',cursor:'pointer',textAlign:'left'};
+  const btn = {display:'inline-flex',alignItems:'center',gap:7,width:'fit-content',alignSelf:'flex-start',margin:'8px 0 2px',padding:'7px 12px',minHeight:34,borderRadius:999,border:'1px solid rgba(255,255,255,.14)',background:'rgba(255,255,255,.05)',color:'#fff',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer',textAlign:'left'};
 
   return (<>
     {drawer && createPortal(
       <button style={btn} onClick={manual} aria-label="Check for updates">
-        <span style={{fontSize:17}}>⬇</span>
-        <span>Check for updates<span style={{display:'block',fontSize:12,opacity:.55,marginTop:2}}>App version {cur.name}</span></span>
+        <span style={{fontSize:13,lineHeight:1}}>⬇</span>
+        <span>Check for updates <span style={{fontSize:11,opacity:.55,fontWeight:500}}>v{cur.name}</span></span>
       </button>, drawer)}
     {state && <div style={{position:'fixed',left:16,right:16,bottom:170,zIndex:9999,background:'rgba(20,20,22,.94)',color:'#fff',border:'1px solid rgba(255,255,255,.16)',borderRadius:16,padding:'12px 16px',fontSize:14,backdropFilter:'blur(14px)'}}>{state}</div>}
     {upd && <div style={{position:'fixed',left:16,right:16,bottom:170,zIndex:9999,background:'rgba(20,20,22,.96)',color:'#fff',border:'1px solid rgba(255,255,255,.18)',borderRadius:20,padding:18,backdropFilter:'blur(16px)',boxShadow:'0 18px 50px rgba(0,0,0,.6)'}}>

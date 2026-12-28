@@ -110,6 +110,9 @@ check('bottom nav removed drawer only', !html.includes('id="bottomNav"') && html
 check('drawer has all 4 sections', ['data-view="chat"','data-view="agents"','data-view="monitor"','data-view="guide"'].every(x=>html.includes(x)));
 check('main no persona box employees keep', html.includes("(a.leader?'':'<div class=\"field\"><label for=\"fPersona\"") && html.includes('orchestrator and leader of this team') && !html.includes('leader.persona') && html.includes("persona:a.leader?'':str(a.persona)") && readFileSync('UI.env','utf8').includes('MAIN_NO_PERSONA=Main Agent has NO persona'));
 check('main decides employee persona or default', html.includes('persona/context are yours to set for optimal work or leave default, your call') && html.includes('empty = back to default') && readFileSync('UI.env','utf8').includes('Main itself decides per employee'));
+check('top buttons scroll hide no blur', html.includes('body.top-hidden .menu-circle') && html.includes('Scroll direction: down') && !html.includes('Top band: no content overlap'));
+check('settings back aligned call pill', html.includes('sheet-back{position:fixed;left:12px'));
+check('delegation in monitor not chat', html.indexOf('id="delegationVal"')>html.indexOf('<h2>Monitor</h2>') && !html.slice(0,html.indexOf('id="chatBox"')).includes('delegationVal'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
