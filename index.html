@@ -1851,6 +1851,20 @@ html[data-design="1"] .sheet .sheet-back{position:fixed;left:12px;top:calc(10px 
 #agentMenu button>span:not(.kc-check){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 #agentMenu button small{margin-left:0;flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #agentMenu button .kc-check{flex:none;margin-left:2px}
+
+/* Slow-scroll + render audit fixes */
+@media(max-width:1023px){body:not([data-view="chat"]) main{padding-top:calc(84px + env(safe-area-inset-top,0px))}}
+@media(min-width:1024px){html[data-design="1"] .sheet .sheet-back{left:296px}
+html[data-design="1"] .grid{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}}
+#agentMenu,#modelMenu{bottom:calc(100% + 118px)}
+body.drawer-open #voiceCall{transform:translateX(180%);opacity:0;pointer-events:none!important}
+html[data-design="1"] #agents .panel-h{display:flex;margin-bottom:10px}
+html[data-design="1"] #agents .eyebrow{display:none}
+
+/* Smaller top buttons, aligned centres, safe-area clear band */
+html[data-design="1"] #menuBtn.menu-circle,html[data-design="1"] .sheet .sheet-back{width:44px;height:44px}
+#voiceCall{height:44px;box-sizing:border-box}
+html[data-design="1"] .sheet .head{padding-left:56px}
 </style>
 </head>
 <body data-view="chat">
@@ -3767,7 +3781,7 @@ function voicePill(){
   var st=document.createElement('style');
   st.textContent='#voiceCall{position:fixed;right:12px;top:calc(10px + env(safe-area-inset-top,0px));z-index:43;background:rgba(17,17,22,.86);backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);border:1px solid #27272A;border-radius:999px;display:flex;align-items:center;gap:12px;padding:6px 14px;color:#fff;box-shadow:0 14px 38px rgba(0,0,0,.55);touch-action:none;cursor:grab;transition:width .32s cubic-bezier(.32,.72,.24,1),height .32s cubic-bezier(.32,.72,.24,1),padding .32s,background .25s,border-color .25s,box-shadow .25s}'
     +'#voiceCall[hidden]{display:none}'
-    +'main#main{padding-top:74px}'
+    +'main#main{padding-top:calc(84px + env(safe-area-inset-top,0px))}'
     +'#voiceCall.is-idle{padding:4px 9px;cursor:pointer}'
     +'#voiceCall.is-idle .vc-btn,#voiceCall:not(.is-idle) #vcTalk{display:none}'
     +'#vcTalk{flex:none;width:38px;height:38px;border-radius:50%;border:0;background:transparent;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent;padding:0}'
@@ -4025,13 +4039,16 @@ micBtn.onclick=function(){startVoiceCall();};
 voicePill();
 
 /* Scroll direction: down = top buttons out sideways, up = back in */
-(function(){var main=$('main');if(!main)return;var last=main.scrollTop,tick=false;
-main.addEventListener('scroll',function(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;
-var y=main.scrollTop,d=y-last;
-if(y<40)document.body.classList.remove('top-hidden');
-else if(d>8)document.body.classList.add('top-hidden');
-else if(d<-8)document.body.classList.remove('top-hidden');
-if(Math.abs(d)>2)last=y;});},{passive:true});})();
+(function(){var main=$('main');if(!main)return;var last=main.scrollTop,acc=0,tick=false;
+function onScroll(){var y=main.scrollTop,d=y-last;last=y;
+if(y<=2){acc=0;document.body.classList.remove('top-hidden');return;}
+if(!d)return;
+if((acc>0&&d<0)||(acc<0&&d>0))acc=0;
+acc+=d;
+if(acc>=6){document.body.classList.add('top-hidden');acc=0;}
+else if(acc<=-6){document.body.classList.remove('top-hidden');acc=0;}}
+main.addEventListener('scroll',function(){if(tick)return;tick=true;requestAnimationFrame(function(){tick=false;onScroll();});},{passive:true});
+main.addEventListener('touchmove',function(){onScroll();},{passive:true});})();
 
 /* context % shown as ring around send button */
 var syncQueued=false,lastPct=-1,lastExpanded=false,lastHeight=44;
@@ -4678,21 +4695,21 @@ function openSheet(a,focus,isNew){
     +'<div class="field"><label for="fRole">Role</label><input id="fRole" value="'+esc(a.role)+'" placeholder="e.g. Coder, Reviewer, Researcher"></div></div>'
     +(a.leader?'':'<div class="field"><label for="fPersona">Persona &amp; context</label><textarea id="fPersona" placeholder="How this agent should think and work…">'+esc(a.persona)+'</textarea></div>')
     +'<div class="two"><div class="field"><label for="fProvider">Provider</label>'
-    +'<input id="fProvider" list="providerList" value="'+esc(a.provider)+'" placeholder="Meta, Gemini, OpenAI, Claude, Groq…" autocomplete="off">'
+    +'<input id="fProvider" list="providerList" value="'+esc(a.provider)+'" placeholder="Meta, Gemini, OpenAI…" autocomplete="off">'
     +'<datalist id="providerList">'+PROVIDERS.map(function(p){return '<option value="'+esc(p.name)+'"></option>';}).join('')+'</datalist>'
     +'</div>'
     +'<div class="field"><label for="fKey">API key</label><input id="fKey" type="password" value="'+esc(a.apiKey)+'" placeholder="Paste API key" autocomplete="off">'
     +'<div class="hint" id="keyHint">Models load below automatically.</div></div></div>'
     +'<div class="auto-note" id="autoNote" role="status"></div>'
     +'<div class="field"><label for="fModel">Model</label><div class="model-row">'
-    +'<input id="fModel" value="'+esc(a.model)+'" placeholder="Loads automatically after the API key…" autocomplete="off">'
+    +'<input id="fModel" value="'+esc(a.model)+'" placeholder="Loads after API key…" autocomplete="off">'
     +'<select id="fModelSel" hidden aria-label="Choose a model"></select>'
     +'<button type="button" class="fetch-btn icon-btn" id="fetchModelsBtn" title="Load models" aria-label="Load models">'+icon('refresh')+'</button>'
     +'<button type="button" class="fetch-btn icon-btn times-btn" id="checkTimesBtn" disabled title="Test all models" aria-label="Test all models">'+icon('play')+'</button></div>'
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
     +'<div class="times-hint">Test icon pings every model, 6 at a time · each max <b>1:30</b> then auto-stops (timed out, separate from 404/429/503) · tap a model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
-    +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
+    +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Auto-filled from provider">'
     +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
     +(a.leader
       ?'<div class="field"><label for="fEffort">Thinking effort</label><select id="fEffort">'
