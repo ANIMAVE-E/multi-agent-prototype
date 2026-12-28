@@ -1881,6 +1881,14 @@ html[data-design="1"] .working-circle,html[data-design="1"] .tabs-card.tabs-circ
 html[data-design="1"] #menuBtn.menu-circle svg,html[data-design="1"] .sheet .sheet-back .ico,
 html[data-design="1"] .model-row .fetch-btn.icon-btn .ico,html[data-design="1"] .filter-btn.filter-circle .ico,
 html[data-design="1"] .working-circle .ico{width:18px!important;height:18px!important}
+
+/* Picker fixes: full agent names, tick right-aligned */
+#agentMenu{width:min(320px,calc(100vw - 24px))}
+#agentMenu button>span:not(.kc-check){flex:0 1 auto;white-space:nowrap}
+#agentMenu button small{flex:1 1 auto;min-width:0;max-width:none;text-align:right}
+#modelMenu button{position:relative;padding-right:36px}
+#modelMenu button .kc-check{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:#fff}
+#agentMenu button .kc-check{color:#fff}
 </style>
 </head>
 <body data-view="chat">
@@ -4137,7 +4145,12 @@ function pickerTopModels(a){
   var chosen=[],out=[];
   defs.forEach(function(d){
     var pool=ok.filter(function(m){return chosen.indexOf(m)<0;});
-    if(!pool.length)pool=ok;
+    if(!pool.length){ /* fewer models than labels: merge label, never duplicate a model */
+      var dup=ok.slice().sort(function(x,y){return d.score(y)-d.score(x)||ms(x)-ms(y);})[0];
+      var row=out.filter(function(r){return r.model===dup;})[0];
+      if(row&&row.label.indexOf(d.label)<0)row.label+=' · '+d.label;
+      return;
+    }
     var best=pool.slice().sort(function(x,y){return d.score(y)-d.score(x)||ms(x)-ms(y);})[0];
     chosen.push(best);
     out.push({label:d.label,model:best,ms:tested?ms(best):0});

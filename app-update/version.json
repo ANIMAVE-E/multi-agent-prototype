@@ -1,1 +1,1 @@
-{"versionCode":5,"versionName":"1.0.4","apkUrl":"https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64","notes":"Call button slides right, title below buttons, constant button size, model name only"}
+{"versionCode":6,"versionName":"1.0.5","apkUrl":"https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64","notes":"Picker full agent names, no duplicate model, tick right aligned"}
