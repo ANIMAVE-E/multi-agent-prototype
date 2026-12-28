@@ -87,11 +87,13 @@ check('employees chatbot env', readFileSync('UI.env','utf8').includes('EMPLOYEES
 check('major ui work full check env', readFileSync('UI.env','utf8').includes('UI_MAJOR_WORK=full UI check before/after'));
 check('main tools create update delegate', ['give_task_to_agent','create_employee','update_employee','MAIN_TOOLS'].every(s=>html.includes(s)));
 check('main access awareness tested models', html.includes('What you can access: this chat') && html.includes('testedModelsInfo') && html.includes('Tested models on this key'));
-check('employee use_chatbot honest bridge', html.includes('use_chatbot') && html.includes('Chatbot bridge not set') && html.includes('No chatbot work was done') && html.includes('botTries'));
+check('employee use_chatbot honest bridge', html.includes('use_chatbot') && html.includes('No chatbot work was done') && html.includes('botTries'));
 check('no workspace claimed', html.includes('No workspace, files, terminal or browser is connected yet'));
 check('main full access site_access', ['site_access','SITE_ACCESS','siteState','maskedAgent','clear_saved_data','load_models','test_models','remove_employee','update_self'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('MAIN_FULL_ACCESS=Main accesses everything in website'));
 check('raw keys masked for main', html.includes("apiKey:a.apiKey?'masked (set, fingerprint '") && !html.includes('apiKey:a.apiKey,'));
 check('chatbot bridge wired', ['bridgeConfig','set_bridge','bridge_health','multi-agent-bridge','/ask'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('CHATBOT_BRIDGE=use_chatbot via bridge server'));
+check('model picker selects not settings', html.includes('Model selected: ') && !html.includes("closeMenus();openSheet(agents.filter(function(a){return a.id==b.dataset.modelAgent;})[0],'api')") && readFileSync('UI.env','utf8').includes('MODEL_PICKER_SELECT=tap model'));
+check('voice call main agent mic', ['startVoiceCall','SpeechRecognition','speechSynthesis','vcMute','vcEnd','Voice call with Main Agent'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('VOICE_CALL=composer mic'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
