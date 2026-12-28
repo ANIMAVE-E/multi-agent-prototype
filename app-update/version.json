@@ -1,1 +1,1 @@
-{"versionCode":6,"versionName":"1.0.5","apkUrl":"https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64","notes":"Picker full agent names, no duplicate model, tick right aligned"}
+{"versionCode":7,"versionName":"1.0.6","apkUrl":"https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64","notes":"Safe-area top padding, title never under status bar"}
