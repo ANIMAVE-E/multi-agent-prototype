@@ -100,6 +100,7 @@ check('voice pill non-blocking live typing', ['voicePill','liveVoiceBubble','voi
 check('voice adaptive endpoint hinglish', html.includes('return 2200') && html.includes('return 1100') && html.includes('speaks Hinglish, sometimes slowly or in fragments') && html.includes('voiceAltsForNext'));
 check('voice pill only call+mute white rotated disconnect', ['vcCall','vcMute','rotate(135deg)','#vcCall{color:#fff}'].every(x=>html.includes(x)) && !html.includes('vcText') && !html.includes('vcState') && !html.includes('vcMin') && readFileSync('UI.env','utf8').includes('VOICE_PILL_BUTTONS=only call+mute'));
 check('voice pill shrinks to bare icon', ['is-icon','vcIcon','setCallIcon','background:transparent;border-color:transparent;box-shadow:none','Long press to end call'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('VOICE_CALL_ICON=tap call pill shrinks'));
+check('voice talk pill top-right', ['vcTalk','is-idle','right:12px;top:calc(10px','Talk to Main Agent'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('VOICE_TALK_PILL=small frosted talk pill top-right'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
