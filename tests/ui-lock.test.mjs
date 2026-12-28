@@ -101,6 +101,11 @@ check('voice adaptive endpoint hinglish', html.includes('return 2200') && html.i
 check('voice pill only call+mute white rotated disconnect', ['vcCall','vcMute','rotate(135deg)','#vcCall{color:#fff}'].every(x=>html.includes(x)) && !html.includes('vcText') && !html.includes('vcState') && !html.includes('vcMin') && readFileSync('UI.env','utf8').includes('VOICE_PILL_BUTTONS=only call+mute'));
 check('voice pill shrinks to bare icon', ['is-icon','vcIcon','setCallIcon','background:transparent;border-color:transparent;box-shadow:none','Long press to end call'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('VOICE_CALL_ICON=tap call pill shrinks'));
 check('voice talk pill top-right', ['vcTalk','is-idle','right:12px;top:calc(10px','Talk to Main Agent'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('VOICE_TALK_PILL=small frosted talk pill top-right'));
+check('scroll pass-through settings card', html.includes('SCROLL_PASS_THROUGH')===false && html.includes('.sheet,.sheet *{touch-action:pan-y}') && html.includes('overscroll-behavior:auto!important') && readFileSync('UI.env','utf8').includes('SCROLL_PASS_THROUGH=touching any card'));
+check('section switch smooth while running', html.includes('agentRunning') && !html.includes('void mainEl.offsetWidth; /* restart the panel rise-in */') && readFileSync('UI.env','utf8').includes('SECTION_SWITCH_SMOOTH=no glitch'));
+check('settings actions at very bottom', html.indexOf('id="fChat"') < html.indexOf('class="actions sheet-actions-fixed"') && html.indexOf('class="actions sheet-actions-fixed"') > html.indexOf('link-test-status') && readFileSync('UI.env','utf8').includes('SETTINGS_ACTIONS_BOTTOM=Remove Cancel Save'));
+check('picker add models persisted', ['data-picker-add','data-picker-toggle','pickerModels','Add models'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('PICKER_ADD_MODELS=small'));
+check('effort slider white not purple', html.includes('accent-color:#FFFFFF') && !html.includes('accent-color:#A58AEB') && readFileSync('UI.env','utf8').includes('EFFORT_SLIDER_WHITE=thinking'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

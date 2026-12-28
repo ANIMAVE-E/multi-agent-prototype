@@ -692,8 +692,8 @@ details.mgroup[open]>summary .chev{transform:rotate(180deg)}
   .topnav a{min-height:46px;border-radius:12px;padding:6px 2px;font-size:12.5px;gap:4px;white-space:nowrap}
   .topnav a .ico{width:15px;height:15px}
   .tab-thumb{border-radius:12px}
-  main.view-in .panel{animation:panelIn .3s var(--ease) both}
-  main.view-in .panel:nth-of-type(2){animation-delay:.05s}
+  main.view-in .panel{animation:panelIn .22s var(--ease) both}
+  main.view-in .panel:nth-of-type(2){animation-delay:0s}
   /* main-card actions: 2 x 2 roomy buttons instead of 4 squeezed ones */
   .main-card .actions{grid-template-columns:1fr 1fr;gap:8px}
   .main-card .actions .btn2{min-height:48px;padding:8px 10px;font-size:13px}
@@ -1703,12 +1703,27 @@ html[data-design="1"] .setup-head{display:flex;align-items:center;gap:8px;paddin
 /* Dropdown scroll: touch pan-y, no scroll trap; arrows animate */
 .cap-filter,.tabs-card,details.mgroup,.model-menu,.agent-menu{touch-action:pan-y}
 .cap-menu,.model-tabs,.model-menu{overscroll-behavior:auto;touch-action:pan-y}
+/* Scroll pass-through: touching any card/dropdown/list in Settings must scroll
+   the page up/down, open or closed. No nested scroll trap, no overscroll contain. */
+.sheet,.sheet *{touch-action:pan-y}
+.sheet input[type="range"],.sheet .effort-slider{touch-action:pan-x}
+.times-list,.times-results,.cap-menu,.model-tabs,.tabs-card,details.mgroup,.mgroup-body,.pick-list,.model-menu,.agent-menu{overscroll-behavior:auto!important}
+.times-list{overflow-y:visible;max-height:none}
 summary .chev,.chev .ico,[aria-expanded] .ico{transition:transform .25s ease}
 details[open]>summary .chev{transform:rotate(180deg)}
 #modelBtn[aria-expanded="true"] .ico:last-child{transform:rotate(180deg)}
 #shelfAgent[aria-expanded="true"] .ico{transform:none}
 /* Effort slider in model picker */
-.effort-slider{width:100%;accent-color:#A58AEB;height:32px;cursor:pointer;touch-action:pan-x}
+.effort-slider{width:100%;accent-color:#FFFFFF;height:32px;cursor:pointer;touch-action:pan-x;-webkit-appearance:none;appearance:none;background:transparent}
+.effort-slider::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:linear-gradient(to right,#FFFFFF var(--fill,0%),#3F3F46 var(--fill,0%))}
+.effort-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;border-radius:50%;background:#FFFFFF;border:2px solid #27272A;margin-top:-8px;box-shadow:0 2px 8px rgba(0,0,0,.55)}
+.effort-slider::-moz-range-track{height:4px;border-radius:999px;background:#3F3F46}
+.effort-slider::-moz-range-progress{height:4px;border-radius:999px;background:#FFFFFF}
+.effort-slider::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:#FFFFFF;border:2px solid #27272A}
+.picker-add-row{display:flex;justify-content:flex-end;padding:2px 4px 6px}
+.picker-add-btn{width:auto!important;flex:none;display:inline-flex;align-items:center;gap:5px;border:1px solid #27272A;background:rgba(255,255,255,.06);color:#fff;border-radius:999px;padding:5px 11px;font:600 11.5px Inter,sans-serif;cursor:pointer}
+.picker-tick{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1.8px solid #52525B;color:transparent;font-size:13px;font-weight:800;flex:none;margin-left:8px}
+.picker-tick.is-on{background:#FFFFFF;border-color:#FFFFFF;color:#000000}
 .effort-ticks{display:flex;justify-content:space-between;font:500 11px Inter,sans-serif;color:#71717A;padding:0 2px 4px}
 .effort-ticks span.is-on{color:#FFFFFF;font-weight:700}
 
@@ -1942,6 +1957,7 @@ function cleanAgent(a,i){
     apiKey:str(a.apiKey),model:str(a.model),
     effort:EFFORTS.indexOf(a.effort)>=0?a.effort:'Low',
     chatLink:str(a.chatLink),leader:!!a.leader,
+    pickerModels:Array.isArray(a.pickerModels)?a.pickerModels.filter(function(m){return typeof m==='string'&&m;}).slice(0,60):[],
     lastTest:(a.lastTest&&typeof a.lastTest==='object')?{ok:!!a.lastTest.ok,
       ms:Number(a.lastTest.ms)||0,at:Number(a.lastTest.at)||0,
       result:str(a.lastTest.result).slice(0,80),error:str(a.lastTest.error).slice(0,340),
@@ -2105,14 +2121,14 @@ function setView(view,keepScroll){
   var titles={chat:'Leader · Active Orchestrator',agents:'FINAL Design 1 · Employees',test:'Read-Only Saved Results',guide:'Instructions-First Guide',settings:'Agent Settings'};var ab=$('topAddBtn');if(ab)ab.hidden=view!=='agents';var ps=$('mainStatusPill');if(ps)ps.hidden=view==='agents';
   var vt=$('viewTitle');if(vt)vt.textContent=titles[view]||'Chat';
   if(isPhone())closeDrawer();
-  if(changed&&isPhone()){
+  var agentRunning=(typeof chatBusy!=='undefined'&&chatBusy)||(typeof testState!=='undefined'&&testState.running);
+  if(changed&&isPhone()&&!agentRunning){
     mainEl.classList.remove('view-in');
-    void mainEl.offsetWidth; /* restart the panel rise-in */
-    mainEl.classList.add('view-in');
+    requestAnimationFrame(function(){mainEl.classList.add('view-in');});
     clearTimeout(mainEl._viewInT);
-    mainEl._viewInT=setTimeout(function(){mainEl.classList.remove('view-in');},420);
-  }
-  if(!keepScroll)mainEl.scrollTop=0;
+    mainEl._viewInT=setTimeout(function(){mainEl.classList.remove('view-in');},320);
+  }else if(changed){mainEl.classList.remove('view-in');}
+  if(!keepScroll){mainEl.style.scrollBehavior='auto';mainEl.scrollTop=0;mainEl.style.scrollBehavior='';}
 }
 window.addEventListener('resize',positionTabThumb);
 window.addEventListener('load',positionTabThumb);
@@ -2737,7 +2753,12 @@ function bottomHTML(){
    agent cards, test panel). State lives in the same agents/testState the
    chat already uses; renderReact() re-renders both roots on any change. */
 var reactRoots=null;
+var renderReactQueued=false;
 function renderReact(){
+  if(renderReactQueued)return;renderReactQueued=true;
+  requestAnimationFrame(function(){renderReactQueued=false;renderReactNow();});
+}
+function renderReactNow(){
   var top=$('reactTop'),bottom=$('reactBottom');
   if(!top||!bottom)return;
   if(!(window.React&&window.ReactDOM&&ReactDOM.createRoot)){
@@ -4046,7 +4067,7 @@ function pickerTopModels(a){
 /* shelf: model picker = selected agent's provider top 4 + effort */
 var shelfSig='';
 function renderShelf(){
-  var sig=effort+'|'+targetId+'|'+agents.map(function(a){return a.id+':'+a.name+':'+a.provider+':'+a.model+':'+a.effort+':'+(a.apiKey?1:0)+':'+(a.modelTests?a.modelTests.at:0);}).join('|');
+  var sig=effort+'|'+targetId+'|'+agents.map(function(a){return a.id+':'+a.name+':'+a.provider+':'+a.model+':'+a.effort+':'+(a.pickerModels||[]).join(',')+':'+(a.apiKey?1:0)+':'+(a.modelTests?a.modelTests.at:0);}).join('|');
   if(sig===shelfSig)return;shelfSig=sig;
   var ready=agents.filter(function(a){return a.apiKey&&a.model;});
   var leader=agents[0];
@@ -4066,16 +4087,30 @@ function renderShelf(){
     +'<input type="range" class="effort-slider" id="effortSlider" min="0" max="'+(EFFORTS.length-1)+'" step="1" value="'+EFFORTS.indexOf(effort)+'" aria-label="Thinking effort">'
     +'<div class="effort-ticks">'+EFFORTS.map(function(v){return '<span class="'+(v===effort?'is-on':'')+'">'+v+'</span>';}).join('')+'</div>';
   var top4=(cur.apiKey&&cur.provider)?pickerTopModels(cur):[];
-  $('modelMenu').innerHTML=(top4.length
-    ? '<div class="kc-menu-heading">'+esc(cur.name)+' · '+esc(cur.provider)+' — top models</div>'
-      +top4.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('')
-    : '<div class="none">Please enter your API in settings</div>')+effortHTML;
+  var userPicks=(cur.pickerModels||[]).filter(Boolean);
+  var pickerList=userPicks.length?userPicks.map(function(m){var t=top4.filter(function(x){return x.model===m;})[0];return {model:m,label:t?t.label:'Added by you',ms:t?t.ms:0};}):top4;
+  var addRow='<div class="picker-add-row"><button type="button" class="picker-add-btn" data-picker-add aria-label="Add models to picker">+ Add models</button></div>';
+  $('modelMenu').innerHTML=(pickerList.length
+    ? '<div class="kc-menu-heading">'+esc(cur.name)+' · '+esc(cur.provider)+(userPicks.length?' — your models':' — top models')+'</div>'
+      +pickerList.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('')
+    : '<div class="none">Please enter your API in settings</div>')+addRow+effortHTML;
+  var es=$('effortSlider');if(es)es.style.setProperty('--fill',(EFFORTS.indexOf(effort)/Math.max(1,EFFORTS.length-1)*100)+'%');
 
 }
 $('modelBtn').onclick=function(e){e.stopPropagation();var open=$('modelMenu').hidden;closeMenus();$('modelMenu').hidden=!open;$('modelBtn').setAttribute('aria-expanded',String(open));};
 /* effort lives inside the model picker menu now */
 $('modelMenu').addEventListener('click',function(e){
   if(e.target.id==='effortSlider')return;
+  if(e.target.closest('[data-picker-add]')){
+    closeMenus();openSheet(targetAgent(),'all');
+    setTimeout(function(){
+      var tb=$('timesResults'),ms=$('modelSearch');
+      var el=(ms&&ms.offsetParent)?ms:(tb&&!tb.hidden?tb:$('fModel'));
+      if(el)el.scrollIntoView({behavior:'smooth',block:'center'});
+      toast('Tick the circle on models to add them to the picker.');
+    },350);
+    return;
+  }
   var b=e.target.closest('[data-picker-model]');if(!b)return;
   /* Tap a top-4 model = select it for the selected agent everywhere.
      Never open Agent Settings from the picker. */
@@ -4086,7 +4121,7 @@ $('modelMenu').addEventListener('click',function(e){
 });
 $('modelMenu').addEventListener('input',function(e){
   if(e.target.id!=='effortSlider')return;
-  effort=EFFORTS[Number(e.target.value)]||'Low';targetAgent().effort=effort;if(targetAgent().leader)agents[0].effort=effort;
+  effort=EFFORTS[Number(e.target.value)]||'Low';e.target.style.setProperty('--fill',(Number(e.target.value)/Math.max(1,EFFORTS.length-1)*100)+'%');targetAgent().effort=effort;if(targetAgent().leader)agents[0].effort=effort;
   var v=$('effortVal');if(v)v.textContent=effort;
   Array.prototype.forEach.call(e.target.parentNode.querySelectorAll('.effort-ticks span'),function(t,i){t.classList.toggle('is-on',EFFORTS[i]===effort);});
   $('modelBtn').title='Model: '+(targetAgent().model||'')+' · Effort '+effort;saveState();
@@ -4608,10 +4643,6 @@ function openSheet(a,focus,isNew){
     +'<button type="button" class="fetch-btn icon-btn" id="fetchModelsBtn" title="Load models" aria-label="Load models">'+icon('refresh')+'</button>'
     +'<button type="button" class="fetch-btn icon-btn times-btn" id="checkTimesBtn" disabled title="Test all models" aria-label="Test all models">'+icon('play')+'</button></div>'
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
-    +'<div class="actions sheet-actions-fixed">'
-    +(a.leader?'':'<button type="button" class="btn danger" id="sheetRemove">'+icon('trash')+'Remove</button>')
-    +'<button type="button" class="btn" id="sheetCancel">Cancel</button>'
-    +'<button type="button" class="btn go" id="sheetSave">'+icon('tick')+(a.leader?'Save agent':'Save employee')+'</button></div>'
     +'<div class="times-hint">Test icon pings every model, 6 at a time · each max <b>1:30</b> then auto-stops (timed out, separate from 404/429/503) · tap a model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
     +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Filled automatically from the provider name">'
@@ -4624,6 +4655,10 @@ function openSheet(a,focus,isNew){
         +'<div class="field"><label for="fChat">Own chatbot link</label><div class="link-row"><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot">'
         +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button></div>'
         +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div>')
+    +'<div class="actions sheet-actions-fixed">'
+    +(a.leader?'':'<button type="button" class="btn danger" id="sheetRemove">'+icon('trash')+'Remove</button>')
+    +'<button type="button" class="btn" id="sheetCancel">Cancel</button>'
+    +'<button type="button" class="btn go" id="sheetSave">'+icon('tick')+(a.leader?'Save agent':'Save employee')+'</button></div>'
     +'</div></section>';
   setView('settings');mainEl.scrollTop=0;
   var sheetEl=$('sheet');sheetEl.classList.remove('slide-in');void sheetEl.offsetWidth;sheetEl.classList.add('slide-in');sheetEl.addEventListener('animationend',function(){sheetEl.classList.remove('slide-in');},{once:true});
@@ -4798,7 +4833,7 @@ function openSheet(a,focus,isNew){
             +'<span class="live-elapsed" data-live-elapsed data-started-at="'+(r.startedAt||Date.now())+'">'
             +fmtClock(Date.now()-(r.startedAt||Date.now()))+'</span></span><small>of 1:30 max</small>'
         :r.status==='waiting'?'Waiting<small>limit 1:30</small>':'Not tested')
-      +'</span></button>';
+      +'</span><span class="picker-tick'+((a.pickerModels||[]).indexOf(m)>=0?' is-on':'')+'" data-picker-toggle="'+esc(m)+'" role="checkbox" aria-checked="'+((a.pickerModels||[]).indexOf(m)>=0)+'" aria-label="Add '+esc(m)+' to picker" title="Add to picker">✓</span></button>';
   }
   function groupHeaderHTML(cat,countText){
     return '<div class="mgroup-h"><span class="gic">'+icon(cat.icon)+'</span>'
@@ -4864,7 +4899,20 @@ function openSheet(a,focus,isNew){
   }
   function bindModelRows(box,rerender){
     Array.prototype.forEach.call(box.querySelectorAll('.trow,.pick'),function(row){
-      row.onclick=function(){selectModel(row.dataset.model);rerender();};
+      row.onclick=function(e){
+        var tick=e.target.closest('[data-picker-toggle]');
+        if(tick){
+          e.stopPropagation();
+          var m=tick.dataset.pickerToggle;
+          a.pickerModels=a.pickerModels||[];
+          var i=a.pickerModels.indexOf(m);
+          if(i>=0)a.pickerModels.splice(i,1);else a.pickerModels.push(m);
+          shelfSig='';saveState();renderShelf();rerender();
+          toast(i>=0?'Removed from picker: '+m:'Added to picker: '+m);
+          return;
+        }
+        selectModel(row.dataset.model);rerender();
+      };
     });
   }
   /* Best picks from the models that actually replied: best overall and
