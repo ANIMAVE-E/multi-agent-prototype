@@ -1,0 +1,27 @@
+{
+  "name": "multi-agent-rn",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "^1.24.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-native": "^0.75.5",
+    "react-native-svg": "^15.8.0",
+    "react-native-web": "^0.19.13"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@react-native/babel-preset": "^0.75.5",
+    "@react-native/metro-config": "^0.75.5",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1"
+  }
+}
