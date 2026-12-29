@@ -82,23 +82,23 @@ android {
         applicationId "in.neotech.multiagent"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 32
-        versionName "1.4.9"
+        versionCode 33
+        versionName "1.4.10"
     }
     signingConfigs {
         debug {
-            storeFile file(System.getenv('MULTI_AGENT_KEYSTORE') ?: 'release.keystore')
-            storePassword System.getenv('MULTI_AGENT_KEYSTORE_PASSWORD')
+            storeFile file('debug.keystore')
+            storePassword System.getenv('KEYSTORE_PASSWORD') ?: ''
             keyAlias 'androiddebugkey'
-            keyPassword System.getenv('MULTI_AGENT_KEYSTORE_PASSWORD')
+            keyPassword System.getenv('KEY_PASSWORD') ?: ''
         }
     }
     signingConfigs {
         release {
-            storeFile file(System.getenv('MULTI_AGENT_KEYSTORE') ?: 'release.keystore')
-            storePassword System.getenv('MULTI_AGENT_KEYSTORE_PASSWORD')
+            storeFile file('/home/hatch/workspace/multi-agent-android/keystore/multi-agent.keystore')
+            storePassword System.getenv('KEYSTORE_PASSWORD') ?: ''
             keyAlias 'multi-agent'
-            keyPassword System.getenv('MULTI_AGENT_KEYSTORE_PASSWORD')
+            keyPassword System.getenv('KEY_PASSWORD') ?: ''
         }
     }
     buildTypes {

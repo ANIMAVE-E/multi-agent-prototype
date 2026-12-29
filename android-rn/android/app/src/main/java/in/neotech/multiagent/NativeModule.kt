@@ -3,7 +3,15 @@ package `in`.neotech.multiagent
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.facebook.react.modules.core.DeviceEventManagerModule
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.util.Base64
@@ -85,6 +93,68 @@ class NativeModule(ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ct
         p?.resolve(map)
       } catch (e: Exception) { p?.reject("read_failed", e.message) }
     }.start()
+  }
+  private fun emitProgress(pct: Int) {
+    try { reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+      .emit("MultiAgentUpdateProgress", pct) } catch (e: Exception) {}
+  }
+  private fun updateFile() = File(reactApplicationContext.cacheDir, "update.apk")
+
+  @ReactMethod fun downloadUpdate(url: String, promise: Promise) {
+    Thread {
+      try {
+        var u = url; var conn: HttpURLConnection? = null; var hops = 0
+        while (true) {
+          conn = (URL(u).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false; connectTimeout = 30000; readTimeout = 60000
+            setRequestProperty("User-Agent", "MultiAgent-OTA")
+          }
+          val code = conn.responseCode
+          if (code in 300..399) {
+            val loc = conn.getHeaderField("Location") ?: throw Exception("Redirect without location")
+            conn.disconnect(); u = URL(URL(u), loc).toString()
+            if (++hops > 6) throw Exception("Too many redirects")
+          } else if (code == 200) break
+          else throw Exception("Download HTTP " + code)
+        }
+        val total = conn!!.contentLengthLong
+        val tmp = File(reactApplicationContext.cacheDir, "update.apk.part")
+        var done = 0L; var lastPct = -1
+        conn.inputStream.use { input -> FileOutputStream(tmp).use { out ->
+          val buf = ByteArray(65536)
+          while (true) { val n = input.read(buf); if (n < 0) break
+            out.write(buf, 0, n); done += n
+            if (total > 0) { val pct = (done * 100 / total).toInt()
+              if (pct != lastPct) { lastPct = pct; emitProgress(pct) } } }
+        } }
+        conn.disconnect()
+        if (done < 1_000_000) { tmp.delete(); throw Exception("Download too small (" + done + " bytes)") }
+        tmp.inputStream().use { val m = ByteArray(2); it.read(m)
+          if (m[0] != 'P'.code.toByte() || m[1] != 'K'.code.toByte()) { tmp.delete(); throw Exception("Not an APK file") } }
+        val dest = updateFile(); if (dest.exists()) dest.delete()
+        if (!tmp.renameTo(dest)) { tmp.copyTo(dest, true); tmp.delete() }
+        emitProgress(100); promise.resolve(done.toDouble())
+      } catch (e: Exception) { promise.reject("download_failed", e.message ?: "Download failed") }
+    }.start()
+  }
+
+  @ReactMethod fun installUpdate(promise: Promise) {
+    val act = currentActivity ?: run { promise.reject("no_activity", "No activity"); return }
+    val f = updateFile()
+    if (!f.exists()) { promise.reject("no_file", "Update file missing, tap to download again"); return }
+    if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
+      try { act.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+        Uri.parse("package:" + act.packageName))) } catch (e: Exception) {}
+      promise.reject("need_permission", "Allow install permission, then tap again"); return
+    }
+    try {
+      val uri = FileProvider.getUriForFile(act, act.packageName + ".fileprovider", f)
+      val i = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      act.startActivity(i); promise.resolve(true)
+    } catch (e: Exception) { promise.reject("install_failed", e.message ?: "Install failed") }
   }
   override fun onNewIntent(intent: Intent) {}
 }

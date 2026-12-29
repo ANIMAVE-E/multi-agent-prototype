@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,Dimensions,Alert,Platform,KeyboardAvoidingView,StatusBar,Linking,NativeModules,PermissionsAndroid,PanResponder} from 'react-native';
+import {View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,Dimensions,Alert,Platform,KeyboardAvoidingView,StatusBar,Linking,NativeModules,PermissionsAndroid,PanResponder,DeviceEventEmitter} from 'react-native';
 import Svg,{Path,Circle,Rect,Line,Polyline} from 'react-native-svg';
 const Native=NativeModules.MultiAgentNative||null;
 Text.defaultProps={...(Text.defaultProps||{}),allowFontScaling:false};
@@ -90,7 +90,7 @@ function Pill({label,white,onPress,style}){return <TouchableOpacity style={[whit
  <Text style={white?s.pillWText:s.pillDText}>{label}</Text></TouchableOpacity>;}
 function Diagram({code}){
  const nodes=[],edges=[];
- code.split('\n').forEach(l=>{l=l.trim();if(!l)return;let label='';
+ code.split('\n').forEach(l=>{l=l.trim();if(!l||/^(flowchart|graph|subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i.test(l))return;let label='';
   const ci=l.lastIndexOf(':');if(ci>0&&l.includes('->')){label=l.slice(ci+1).trim();l=l.slice(0,ci);}
   const p=l.split(/-->|->/);const clean=x=>x.trim().replace(/^\w+\[(.+)\]$/,'$1').replace(/"/g,'');
   if(p.length>=2){const a=clean(p[0]),b=clean(p[1]);
@@ -160,6 +160,7 @@ export default function App(props){
  const [agentPicker,setAgentPicker]=useState(!!(demo&&demo.agentPicker));const [ctxPicker,setCtxPicker]=useState(!!(demo&&demo.ctxPicker));
  const [drop,setDrop]=useState(demo?demo.drop||null:null);
  const [settingsId,setSettingsId]=useState(demo&&demo.view==='settings'?'main':null);
+ const [updSt,setUpdSt]=useState(()=>demo&&demo.upd?{label:demo.upd,busy:false,ready:false}:{label:'Check for updates · v1.4.10',busy:false,ready:false});
  const [call,setCall]=useState(false);const [attach,setAttach]=useState(null);const [toast,setToast]=useState('');const [composerH,setComposerH]=useState(150);
  const scrollRef=useRef(null);
  useEffect(()=>{if(demo||!AsyncStorage)return;
@@ -220,7 +221,7 @@ export default function App(props){
     .push({role:'leader',text:'API not set up. Add your API key in Settings.',model:''});});return;}
   const sys=sel===main?('You are the Main Agent, the orchestrator/leader. Employees: '+
     agents.slice(1).map(e=>e.name+' ('+e.role+', '+e.model+')').join('; ')+
-    '. To show a diagram output a ```diagram block with lines like A -> B : label.')
+    '. Diagram board is large/infinite: user pans all axes, do not fit to screen, draw readable anywhere comfortably. To show a diagram output a ```diagram block with lines like A -> B : label.')
    :('You are '+sel.name+', an Employee. Leader is Main Agent. '+sel.persona+' '+sel.context);
   try{let reply='';
    const team=agents.slice(1).filter(e=>e.apiKey);
@@ -339,21 +340,23 @@ export default function App(props){
      <View style={{flex:1}}/>
      <TouchableOpacity onPress={()=>setPicker(true)} style={{flexDirection:'row',alignItems:'center',
        paddingLeft:4,paddingRight:12,paddingVertical:5,marginRight:-6}}>
-      {!!sel.apiKey&&<Text style={{color:C.text,fontSize:13,marginRight:6}}>{sel.model}</Text>}
-      {sel.provider?<View style={{marginRight:-10}}><ProvIcon name={sel.provider} size={15}/></View>
-       :<Icon n="spark" size={15} color={C.muted}/>}
+      {sel.apiKey?<><Text style={{color:C.text,fontSize:13,marginRight:6}}>{sel.model}</Text>
+       {sel.provider?<View style={{marginRight:-10}}><ProvIcon name={sel.provider} size={15}/></View>
+        :<Icon n="spark" size={15} color={C.muted}/>}</>
+       :<><Icon n="spark" size={14} color={C.muted}/>
+        <Text style={{color:C.text,fontSize:13,fontWeight:'600',marginLeft:5}}>Add API</Text></>}
      </TouchableOpacity></View>
    </View></View>;}
  function Employees(){
   return <ScrollView contentContainerStyle={s.body}>
-   <View style={s.titleRow}><Text style={s.title}>Employees</Text>
-    <Text style={s.sub}>{agents.length-1} {(agents.length-1)===1?'employee':'employees'} under the Main Agent</Text></View>
+   <View style={{marginTop:6,marginBottom:8}}><Text style={s.title}>Employees</Text>
+    <Text style={[s.sub,{marginLeft:0,marginTop:3}]}>{agents.length>1?(agents.length-1)+' '+((agents.length-1)===1?'employee':'employees')+' under the Main Agent':'Main Agent only — add your first employee when you need one'}</Text></View>
    <View style={[s.row,{marginBottom:12}]}>
     <Text style={[s.muted,{flex:1,lineHeight:18,paddingRight:12}]}>
      Ping every agent, check chatbot links, prove delegation — result inside each card</Text>
     <Pill label="▶  Test" white onPress={()=>agents.forEach(testOne)}/></View>
    {agents.map((ag,i)=><View key={ag.id} style={[s.card,{paddingTop:11,paddingHorizontal:15,paddingBottom:10,marginBottom:8}]}>
-     <View style={s.row}><ProvIcon name={ag.provider} size={18}/>
+     <View style={s.row}>{i>0&&<ProvIcon name={ag.provider} size={18}/>}
       <Text style={{color:C.text,fontSize:14,fontWeight:'700'}}>{ag.name}</Text>
       <View style={{width:8,height:8,borderRadius:4,marginLeft:7,
         backgroundColor:ag.lastTest&&ag.lastTest.startsWith('OK')?C.green:C.red}}/>
@@ -372,7 +375,7 @@ export default function App(props){
       {i>0&&<Pill label="Chatbot link" style={{marginLeft:8}}
         onPress={()=>{setSettingsId(ag.id);setView('settings');}}/>}
      </View></View>)}
-   <TouchableOpacity style={{backgroundColor:'#fff',borderRadius:20,height:40,alignSelf:'flex-start',paddingHorizontal:18,alignItems:'center',justifyContent:'center'}}
+   <TouchableOpacity style={{backgroundColor:'#fff',borderRadius:20,height:40,alignSelf:'stretch',paddingHorizontal:18,alignItems:'center',justifyContent:'center'}}
      onPress={()=>{const e=mkAgent('Employee '+agents.length,'',false);
        upd(n=>{n.agents.push(e);});setSettingsId(e.id);setView('settings');}}>
     <Text style={{color:'#000',fontSize:14,fontWeight:'700'}}>+  Add employee</Text></TouchableOpacity>
@@ -610,9 +613,9 @@ export default function App(props){
   {view==='chat'?Chat():view==='agents'?<Employees/>:view==='monitor'?<Monitor/>
    :view==='mcp'?<Mcp/>:view==='guide'?<Guide/>:<Settings/>}
   {drawer&&<View style={{position:'absolute',top:0,left:0,right:0,bottom:0,height:'100%',flexDirection:'row'}}>
-    <View style={{width:Math.min(320,W*0.88),backgroundColor:'#050506',paddingHorizontal:14,paddingTop:TOP_INSET+18,paddingBottom:18}}>
-     <Text style={{color:C.text,fontSize:18,fontWeight:'700'}}>Multi Agent</Text>
-     <Text style={{color:C.muted,fontSize:10.5,fontWeight:'600',letterSpacing:1,marginTop:2,marginBottom:14}}>PROTOTYPE</Text>
+    <View style={{width:Math.min(320,W*0.88),backgroundColor:'#050507',borderRightWidth:1,borderColor:'#27272a',borderTopRightRadius:24,borderBottomRightRadius:24,paddingHorizontal:14,paddingTop:TOP_INSET+18,paddingBottom:18}}>
+     <Text style={{color:C.text,fontSize:18,fontWeight:'700',marginLeft:8,marginTop:2}}>Multi Agent</Text>
+     <Text style={{color:C.muted,fontSize:10.5,fontWeight:'600',letterSpacing:1,marginTop:2,marginBottom:14,marginLeft:8}}>PROTOTYPE</Text>
      {nav.map(([ic,label,v])=><TouchableOpacity key={v}
        onPress={()=>{setView(v);setDrawer(false);}}
        style={{flexDirection:'row',alignItems:'center',height:48,borderRadius:16,paddingHorizontal:12,
@@ -620,29 +623,41 @@ export default function App(props){
        <Icon n={ic} size={19} color={view===v?C.text:C.muted}/>
        <Text style={{color:view===v?C.text:C.muted,fontSize:14.5,fontWeight:'600',marginLeft:11}}>{label}</Text>
       </TouchableOpacity>)}
-     <Text style={{color:C.muted,fontSize:11,fontWeight:'700',letterSpacing:1.5,marginTop:18,marginBottom:8,marginLeft:4}}>CHATS</Text>
-     <TouchableOpacity style={{backgroundColor:C.card2,borderWidth:1,borderColor:C.border,borderRadius:18,
-       height:44,justifyContent:'center',paddingHorizontal:14}}
+     <Text style={{color:C.muted,fontSize:11,fontWeight:'700',letterSpacing:1,marginTop:18,marginBottom:8}}>CHATS</Text>
+     <TouchableOpacity style={{backgroundColor:C.card2,borderWidth:1,borderColor:C.border,borderRadius:16,
+       height:46,justifyContent:'center',paddingHorizontal:14}}
        onPress={()=>{const c={id:id(),title:'New chat',messages:[]};
          upd(n=>{n.chats.push(c);n.currentChatId=c.id;});setView('chat');setDrawer(false);}}>
-      <Text style={{color:C.text,fontSize:14,fontWeight:'600'}}>+  New chat</Text></TouchableOpacity>
+      <Text style={{color:C.text,fontSize:12.5,fontWeight:'600'}}>+  New chat</Text></TouchableOpacity>
      {st.chats.map(c=><TouchableOpacity key={c.id} style={{padding:12}}
        onPress={()=>{upd(n=>{n.currentChatId=c.id;});setView('chat');setDrawer(false);}}>
        <Text style={s.muted}>{c.title}</Text></TouchableOpacity>)}
      <View style={{flex:1}}/>
      <View style={{height:1,backgroundColor:C.border,marginBottom:14}}/>
-     <Text style={{color:C.muted,fontSize:11,fontWeight:'700',letterSpacing:1.5,marginBottom:8,marginLeft:4}}>SETTINGS</Text>
-     <TouchableOpacity style={{backgroundColor:'transparent',borderWidth:1,borderColor:C.border,borderRadius:999,
+     <Text style={{color:C.muted,fontSize:11,fontWeight:'700',letterSpacing:1,marginBottom:8}}>SETTINGS</Text>
+     <TouchableOpacity style={{backgroundColor:'#18181f',borderWidth:1,borderColor:C.border,borderRadius:16,
        minHeight:46,flexDirection:'row',alignItems:'center',paddingHorizontal:13,marginTop:8}}
-       onPress={async()=>{showToast('Checking for updates…');
-       try{const r=await fetch('https://multi-agent-prototype.vercel.app/app-update/version.json?t='+Date.now());
-        const j=await r.json();
-        if(j.versionCode>32){showToast('Update available v'+j.versionName);
-         if(j.directApkUrl)Linking.openURL(j.directApkUrl);}
-        else showToast('Up to date ✓ v1.4.9');}
-       catch(e){showToast('Update check failed: '+e.message);}}}>
-      <Icon n="refresh" size={16}/><Text style={{color:C.text,fontSize:12.5,fontWeight:'600',marginLeft:6}}>Check for updates · v1.4.9</Text></TouchableOpacity>
-     <TouchableOpacity style={{backgroundColor:'transparent',borderWidth:1,borderColor:C.border,borderRadius:999,
+       onPress={async()=>{if(updSt.busy)return;
+        if(updSt.ready){setUpdSt(u=>({...u,busy:true,label:'Opening installer…'}));
+         try{await Native.installUpdate();setUpdSt(u=>({...u,busy:false,label:'Install prompt opened'}));}
+         catch(e){setUpdSt(u=>({...u,busy:false,label:e.message}));}return;}
+        setUpdSt(u=>({...u,busy:true,label:'Checking for updates…'}));
+        try{const r=await fetch('https://multi-agent-prototype.vercel.app/app-update/version.json?t='+Date.now());
+         const j=await r.json();
+         if(j.versionCode>33&&j.directApkUrl){
+          if(!Native||!Native.downloadUpdate)throw new Error('In-app download unavailable in this build');
+          setUpdSt(u=>({...u,label:'Downloading v'+j.versionName+' · 0%'}));
+          const sub=DeviceEventEmitter.addListener('MultiAgentUpdateProgress',pct=>
+           setUpdSt(u=>({...u,label:'Downloading v'+j.versionName+' · '+pct+'%'})));
+          try{await Native.downloadUpdate(j.directApkUrl);}finally{sub.remove();}
+          setUpdSt(u=>({...u,ready:true,label:'Downloaded v'+j.versionName+' · installing…'}));
+          try{await Native.installUpdate();
+           setUpdSt(u=>({...u,busy:false,label:'Install prompt opened'}));}
+          catch(e){setUpdSt(u=>({...u,busy:false,label:e.message}));}}
+         else setUpdSt(u=>({...u,busy:false,label:'Up to date ✓ v1.4.10'}));}
+        catch(e){setUpdSt(u=>({...u,busy:false,label:'Update failed: '+e.message}));}}}>
+      <Icon n="refresh" size={16}/><Text style={{color:C.text,fontSize:12.5,fontWeight:'600',marginLeft:6,flex:1}} numberOfLines={1}>{updSt.label}</Text></TouchableOpacity>
+     <TouchableOpacity style={{backgroundColor:'#18181f',borderWidth:1,borderColor:C.border,borderRadius:16,
        minHeight:46,flexDirection:'row',alignItems:'center',paddingHorizontal:13,marginTop:8}}
        onPress={()=>{setSt(seed());setDrawer(false);setView('chat');}}>
       <Icon n="trash" size={16}/><Text style={{color:C.text,fontSize:12.5,fontWeight:'600',marginLeft:6}}>

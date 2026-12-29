@@ -12,7 +12,7 @@ const fs=require('fs');const path=require('path');
  const page=await browser.newPage({viewport:{width:412,height:800},deviceScaleFactor:2});
  const shots=[['chat','view=chat&nokey=1'],['chat-configured','view=chat'],['ctx-picker','view=chat&ctx=1'],['picker-nokey','view=chat&picker=1&nokey=1'],['picker','view=chat&picker=1'],['drawer','view=chat&drawer=1'],
   ['agents','view=agents'],['monitor','view=monitor'],['mcp','view=mcp'],
-  ['guide','view=guide'],['settings','view=settings'],['agent-picker','view=chat&agentPicker=1'],['drop-provider','view=settings&drop=provider'],['drop-effort','view=settings&drop=effort'],['drop-filter','view=settings&drop=filter']];
+  ['guide','view=guide'],['settings','view=settings'],['agent-picker','view=chat&agentPicker=1'],['drop-provider','view=settings&drop=provider'],['drop-effort','view=settings&drop=effort'],['drop-filter','view=settings&drop=filter'],['drawer-downloading','view=chat&drawer=1&upd='+encodeURIComponent('Downloading v1.4.10 · 47%')],['drawer-permission','view=chat&drawer=1&upd='+encodeURIComponent('Allow install permission, then tap again')],['drawer-uptodate','view=chat&drawer=1&upd='+encodeURIComponent('Up to date ✓ v1.4.10')]];
  for(const [name,q] of shots){
   await page.goto('file://'+path.join(__dirname,'render.html')+'?'+q);
   await page.waitForTimeout(600);
