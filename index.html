@@ -366,8 +366,8 @@ main{flex:1;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;w
 .as-composer-menu[hidden]{display:none}
 .as-composer-menu button{justify-content:flex-start;width:100%;min-height:38px;padding:9px 10px;font-size:12px;color:var(--kc-text)}
 /* shelf under the card */
-.as-shelf{position:relative;margin-top:-3px;border:1px solid var(--kc-shelf-edge);border-top:0;border-radius:0 0 12px 12px;
-  background:var(--kc-shelf);display:flex;align-items:center;flex-wrap:nowrap;padding:7px 6px 4px;gap:0;
+.as-shelf{position:relative;z-index:1;margin-top:-16px;border:1px solid var(--kc-shelf-edge);border-top:0;border-radius:0 0 12px 12px;
+  background:var(--kc-shelf);display:flex;align-items:center;flex-wrap:nowrap;padding:20px 6px 4px;gap:0;
   font:11px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-width:0;color:#a3a3ae;
   width:min(744px,calc(100% - 44px));margin-inline:auto;
   margin-bottom:calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
@@ -946,7 +946,7 @@ details.step>p{padding:0 14px 14px 49px}
 .as-ctx__bar i{background:#a58aeb}
 .kc-menu-heading,.kc-menu-caption,.model-menu .none,.model-menu button small{color:#a3a3ae}
 .kc-check{color:#a58aeb}
-.as-shelf{width:auto;margin:-3px 8px 0}
+.as-shelf{width:auto;margin:-16px 8px 0}
 .composer-clip{display:none;align-items:center;justify-content:center;width:100%;height:100%}
 .as-ask .composer-orb{display:none}
 .shelf-dots{display:none}
@@ -1539,7 +1539,7 @@ html[data-design="1"] .agent h3{display:flex;align-items:center;gap:8px;min-widt
 /* Composer shelf: original full width/right alignment, tucked behind
    below the composer card, vertical dots outside the shelf right. */
 @media(max-width:899.98px){
-  html[data-design="1"] .as-shelf{margin:-3px 8px 0 8px}
+  html[data-design="1"] .as-shelf{margin:-16px 8px 0 8px}
 }
 /* NAV C Floating Pill — polished: balanced, aligned, safe-area */
 @media(max-width:1023px){
@@ -6987,8 +6987,12 @@ main#main{scroll-padding-top:calc(84px + env(safe-area-inset-top,0px))}
 .board-card{scroll-margin-top:calc(84px + env(safe-area-inset-top,0px))}
 .board-bar b{padding-right:88px}
 @media(min-width:1024px){.board-bar b{padding-right:0}}
-/* Composer never overlaps model/shelf bar: shelf sits below card, not tucked under it. */
-html[data-design="1"] .as-shelf,.as-shelf{margin-top:2px;position:relative;z-index:1}
+/* Composer seam (user 2026-12-29): big composer card overlays the small
+   shelf card, NO black line/gap between them, only the big card edge
+   shows, shadow under the big card falls onto the shelf. Shelf tucked
+   -16px behind, +13px top padding so visible shelf height/chips unchanged. */
+html[data-design="1"] .as-ask,.as-ask{position:relative;z-index:2;box-shadow:0 10px 24px rgba(0,0,0,.55),inset 0 1px 0 #ffffff07}
+html[data-design="1"] .as-shelf,.as-shelf{margin-top:-16px;padding-top:20px;border-top:0;position:relative;z-index:1}
 /* Compact grouped diagram toolbar: 2 tidy rows max, no ragged pills */
 .board-bar{gap:6px;padding:8px 10px}
 .board-bar b{flex:1 1 100%}

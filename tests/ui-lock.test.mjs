@@ -39,7 +39,7 @@ if (existsSync('UI.env')) {
 check('provider icons beside name', html.includes('PROVIDER_ICONS') && html.includes('providerIcon(a)') && html.includes('prov-ico'));
 check('provider icons all providers', ['Meta','Google Gemini','OpenAI','Anthropic Claude','OpenRouter','Groq','DeepSeek','Mistral','xAI Grok','Together AI','Fireworks','Cerebras','Perplexity','SambaNova','Hugging Face','Ollama (local)','LM Studio (local)'].every(n=>html.includes('"'+n+'"')));
 check('provider icons monochrome no hotlink', html.includes('.prov-ico svg{width:100%;height:100%;fill:currentColor') && !/simpleicons|unpkg|jsdelivr/.test(html.replace(/Simple Icons \(cdn\.simpleicons\.org\)[^*]*/,'')));
-check('composer shelf full width', html.includes('html[data-design="1"] .as-shelf{margin:-3px 8px 0 8px}'));
+check('composer shelf full width', html.includes('html[data-design="1"] .as-shelf{margin:-16px 8px 0 8px}'));
 check('floating pill polished', html.includes('NAV C Floating Pill — polished') && html.includes('.bottom-nav a.is-on{background:#FFFFFF;color:#000000'));
 check('UI.env provider icons lock', !existsSync('UI.env') || readFileSync('UI.env','utf8').includes('PROVIDER_ICONS=proper downloaded icon beside agent name'));
 check('no blue selection', html.includes('-webkit-tap-highlight-color:transparent') && html.includes('NO_BLUE_SELECTION') && readFileSync('UI.env','utf8').includes('NO_BLUE_SELECTION=true'));
@@ -128,7 +128,8 @@ check('cards persist close/open re-render', html.includes('Persistence fix: chat
 check('displayed model equals selected everywhere', ['displayed model = selected model','Displayed = selected: active model always in picker','model-name','model:leader.model','opts.model||leader.model'].every(x=>html.includes(x)));
 check('chat window bugs fit table scroll stale', ['Full-scale phone+laptop','board-view','white-space:normal;overflow-wrap:anywhere','cleanStale','fitComposerSpace','nearBottom'].every(x=>html.includes(x)));
 check('model test minimal max_tokens no 402 reservation', html.includes('if(opts&&opts.maxTokens)body.max_tokens=opts.maxTokens') && html.includes('maxTokens:256') && html.includes('max_completion_tokens') && html.includes('max_output_tokens:(opts&&opts.maxTokens)') && !html.includes('maxTokens:64'));
-check('picker scrolls inside many models no overlaps', ['#modelMenu,#agentMenu{max-height:min(52dvh,440px);overflow-y:auto','overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch','.board-bar b{padding-right:88px}','scroll-padding-top:calc(84px','html[data-design="1"] .as-shelf,.as-shelf{margin-top:2px'].every(x=>html.includes(x)));
+check('picker scrolls inside many models no overlaps', ['#modelMenu,#agentMenu{max-height:min(52dvh,440px);overflow-y:auto','overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch','.board-bar b{padding-right:88px}','scroll-padding-top:calc(84px','html[data-design="1"] .as-shelf,.as-shelf{margin-top:-16px;padding-top:20px;border-top:0;position:relative;z-index:1}'].every(x=>html.includes(x)));
+check('composer seam no black line big overlays shelf shadow', html.includes('Composer seam (user 2026-12-29)') && html.includes('box-shadow:0 10px 24px rgba(0,0,0,.55)') && !html.includes('.as-shelf{margin-top:2px') && !html.includes('margin:-3px 8px'));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
