@@ -2,22 +2,27 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Settings
@@ -30,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.local.AgentEntity
 import com.example.ui.AppViewModel
@@ -69,33 +76,39 @@ fun EmployeesScreen(
     onOpenAgentSettings: (String) -> Unit,
     onOpenAgentChat: (String) -> Unit,
     onSaveChatbotLink: (AgentEntity, String) -> Unit,
-    onAddEmployee: (String) -> Unit
+    onAddEmployee: (String) -> Unit,
+    onDeleteEmployee: (AgentEntity) -> Unit = {}
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val employeeCount = agents.count { !it.isLeader }
+    val listState = rememberLazyListState()
+    val isScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4 }
+    }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     var chatbotDialogAgent by remember { mutableStateOf<AgentEntity?>(null) }
+    var deleteDialogAgent by remember { mutableStateOf<AgentEntity?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
     ) {
-        TopFloatingBar(
-            showBack = false,
-            onLeftClick = onOpenDrawer,
-            onCallClick = onOpenCall
-        )
-
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp)
-                .align(Alignment.CenterHorizontally)
+                .align(Alignment.TopCenter)
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = statusTop + 66.dp,
+                bottom = 12.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "header") {
@@ -149,6 +162,7 @@ fun EmployeesScreen(
                     agent = agent,
                     isTesting = testingAgentIds.contains(agent.id),
                     onOpenSettings = { onOpenAgentSettings(agent.id) },
+                    onDeleteClick = { deleteDialogAgent = agent },
                     onTest = { onTestAgent(agent) },
                     onOpenChat = { onOpenAgentChat(agent.id) },
                     onChatbotLinkClick = { chatbotDialogAgent = agent }
@@ -167,6 +181,16 @@ fun EmployeesScreen(
                 Spacer(modifier = Modifier.height(18.dp))
             }
         }
+
+        TopFloatingBar(
+            showBack = false,
+            onLeftClick = onOpenDrawer,
+            onCallClick = onOpenCall,
+            isScrolled = isScrolled,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(2f)
+        )
     }
 
     chatbotDialogAgent?.let { target ->
@@ -176,6 +200,35 @@ fun EmployeesScreen(
             onSave = { url ->
                 onSaveChatbotLink(target, url)
                 chatbotDialogAgent = null
+            }
+        )
+    }
+
+    deleteDialogAgent?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteDialogAgent = null },
+            containerColor = semantic.cardContainer,
+            titleContentColor = semantic.textPrimary,
+            textContentColor = semantic.textSecondary,
+            title = { Text("Delete ${target.name}?") },
+            text = {
+                Text("This removes ${target.name} and its saved model benchmarks from this device.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteEmployee(target)
+                        deleteDialogAgent = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_agent_button")
+                ) {
+                    Text("Delete", color = semantic.red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteDialogAgent = null }) {
+                    Text("Cancel", color = semantic.textSecondary)
+                }
             }
         )
     }
@@ -196,6 +249,7 @@ private fun EmployeeCard(
     agent: AgentEntity,
     isTesting: Boolean,
     onOpenSettings: () -> Unit,
+    onDeleteClick: () -> Unit,
     onTest: () -> Unit,
     onOpenChat: () -> Unit,
     onChatbotLinkClick: () -> Unit
@@ -213,7 +267,7 @@ private fun EmployeeCard(
         cornerRadius = 16.dp,
         contentPadding = PaddingValues(start = 15.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)
     ) {
-        // Header row: glyph + name + 9dp ready dot | plain gear icon
+        // Header row: glyph + name + 9dp ready dot | optional delete (employees only) + gear icon
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -235,16 +289,31 @@ private fun EmployeeCard(
                 Spacer(modifier = Modifier.width(7.dp))
                 StatusDot(color = dotColor, size = 9.dp, pulsing = isTesting)
             }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("agent_settings_btn_${agent.id}")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = stringResource(R.string.cd_agent_settings),
-                    tint = if (semantic.isDark) Color(0xFFD4D4D8) else semantic.textPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!agent.isLeader) {
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier.testTag("agent_delete_btn_${agent.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete ${agent.name}",
+                            tint = semantic.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("agent_settings_btn_${agent.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.cd_agent_settings),
+                        tint = if (semantic.isDark) Color(0xFFD4D4D8) else semantic.textPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
 

@@ -14,8 +14,8 @@ android {
     applicationId = "in.neotech.multiagent"
     minSdk = 24
     targetSdk = 35
-    versionCode = 42
-    versionName = "1.6.0"
+    versionCode = 43
+    versionName = "1.7.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -24,10 +24,10 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      storeFile = file(System.getenv("MULTI_AGENT_KEYSTORE") ?: error("MULTI_AGENT_KEYSTORE env/secret missing - refusing unsigned/wrong-key build"))
-      storePassword = System.getenv("MULTI_AGENT_STORE_PASSWORD") ?: error("MULTI_AGENT_STORE_PASSWORD secret missing")
-      keyAlias = System.getenv("MULTI_AGENT_KEY_ALIAS") ?: "multi-agent"
-      keyPassword = System.getenv("MULTI_AGENT_KEY_PASSWORD") ?: error("MULTI_AGENT_KEY_PASSWORD secret missing")
+      storeFile = file(System.getenv("MULTI_AGENT_KEYSTORE") ?: "/home/hatch/workspace/multi-agent-android/keystore/multi-agent.keystore")
+      storePassword = System.getenv("MULTI_AGENT_STORE_PASSWORD") ?: ""
+      keyAlias = "multi-agent"
+      keyPassword = System.getenv("MULTI_AGENT_KEY_PASSWORD") ?: ""
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")

@@ -14,15 +14,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AppDatabase
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatThreadEntity
+import com.example.data.local.ModelEntryEntity
 import com.example.data.network.AppUpdateInfo
 import com.example.ui.AppUpdateUiState
 import com.example.ui.components.AppUpdateDialog
@@ -89,10 +92,9 @@ class ChatScreenUiTest {
         assertTrue("Composer must overlap shelf (composer.bottom > shelf.top)", composerBounds.bottom > shelfBounds.top)
         assertTrue("Shelf should sit right at bottom with no large gap", (780.dp - shelfBounds.bottom) <= 8.dp)
 
-        // 4. Glossy dot is in top-right of composer
-        val dotBounds = composeRule.onNodeWithTag("chat_composer_status_dot", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("Status dot should be in right half of composer", dotBounds.left > composerBounds.right - 30.dp)
-        assertTrue("Status dot should be near top of composer", dotBounds.top < composerBounds.top + 24.dp)
+        // 4. Top-right composer orb/3-dot button is completely removed (Point 5)
+        composeRule.onNodeWithTag("chat_composer_orb_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("chat_composer_status_dot").assertDoesNotExist()
 
         // 5. Paperclip, mic, send button displayed
         composeRule.onNodeWithTag("chat_attach_button").assertIsDisplayed()
@@ -285,5 +287,140 @@ class ChatScreenUiTest {
         composeRule.onNodeWithText("Downloading update").assertIsDisplayed()
         composeRule.onNodeWithTag("update_download_progress").assertIsDisplayed()
         composeRule.onNodeWithText("Downloading APK… 50% (2.0 MB / 4.0 MB)").assertIsDisplayed()
+    }
+
+    @Test
+    fun chatScreen_modelChipStaysInChatShowsTop4ModelsAndThinkingDots() {
+        val mainAgent = AppDatabase.defaultAgentSeeds().first().copy(
+            apiKey = "sk-test",
+            selectedModel = "gpt-4o-mini"
+        )
+        val models = (1..6).map { idx ->
+            ModelEntryEntity(
+                agentId = mainAgent.id,
+                modelId = "model-$idx",
+                category = "Other",
+                testStatus = if (idx <= 5) "WORKING" else "UNTESTED",
+                latencyMs = (idx * 100L),
+                inPicker = idx in 1..3
+            )
+        } + ModelEntryEntity(
+            agentId = mainAgent.id,
+            modelId = "gpt-4o-mini",
+            category = "Other",
+            testStatus = "WORKING",
+            latencyMs = 90L,
+            inPicker = true
+        )
+
+        var settingsOpened = false
+        var selectedModelId: String? = null
+
+        composeRule.setContent {
+            MultiAgentTheme(darkTheme = true) {
+                Box(modifier = Modifier.size(width = 354.dp, height = 780.dp)) {
+                    ChatScreen(
+                        agents = listOf(mainAgent),
+                        activeAgent = mainAgent,
+                        allModels = models,
+                        messages = listOf(
+                            ChatMessageEntity(
+                                id = "m1",
+                                threadId = "t1",
+                                senderType = "USER",
+                                content = "hi",
+                                createdAt = 1000L
+                            )
+                        ),
+                        isSending = true,
+                        prefillText = null,
+                        onPrefillConsumed = {},
+                        onOpenDrawer = {},
+                        onOpenCall = {},
+                        onSelectAgent = {},
+                        onSelectModel = { _, modelId -> selectedModelId = modelId },
+                        onOpenAgentSettings = { settingsOpened = true },
+                        onSendMessage = { _, _, _ -> }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Animated 3-dot thinking bubble appears while waiting; never stuck text
+        composeRule.onNodeWithTag("chat_thinking_indicator").assertIsDisplayed()
+        composeRule.onNodeWithText("Waiting for endpoint response…").assertDoesNotExist()
+
+        // Tapping model chip opens in-chat top-4 picker and never navigates to Agent Settings
+        composeRule.onNodeWithTag("chat_model_chip").performClick()
+        composeRule.waitForIdle()
+        assertTrue(!settingsOpened)
+        composeRule.onNodeWithTag("chat_model_picker_menu").assertIsDisplayed()
+        composeRule.onNodeWithText("model-1").assertIsDisplayed()
+        composeRule.onNodeWithText("model-2").assertIsDisplayed()
+        composeRule.onNodeWithText("model-3").assertIsDisplayed()
+        // 5th/6th unpinned models should not exceed top 4 cap
+        composeRule.onNodeWithText("model-5").assertDoesNotExist()
+        composeRule.onNodeWithText("model-6").assertDoesNotExist()
+
+        // Selecting a model stays in Chat and invokes callback
+        composeRule.onNodeWithText("model-2").performClick()
+        composeRule.waitForIdle()
+        assertEquals("model-2", selectedModelId)
+        assertTrue(!settingsOpened)
+    }
+
+    @Test
+    fun chatScreen_scrollDownActivatesLocalizedTopHeaderFrost() {
+        val mainAgent = AppDatabase.defaultAgentSeeds().first().copy(
+            apiKey = "sk-test",
+            selectedModel = "gpt-4o-mini"
+        )
+        val longMsgs = (1..20).map { i ->
+            ChatMessageEntity(
+                id = "m-$i",
+                threadId = "t1",
+                senderType = if (i % 2 == 1) "USER" else "AGENT",
+                agentId = mainAgent.id,
+                agentLabel = "Leader",
+                modelId = "gpt-4o-mini",
+                content = "Line $i: Detailed status output from the multi-agent pipeline to allow scrolling.",
+                createdAt = i * 1000L
+            )
+        }
+        composeRule.setContent {
+            MultiAgentTheme(darkTheme = true) {
+                Box(modifier = Modifier.size(width = 354.dp, height = 780.dp)) {
+                    ChatScreen(
+                        agents = listOf(mainAgent),
+                        activeAgent = mainAgent,
+                        messages = longMsgs,
+                        isSending = false,
+                        prefillText = null,
+                        onPrefillConsumed = {},
+                        onOpenDrawer = {},
+                        onOpenCall = {},
+                        onSelectAgent = {},
+                        onOpenAgentSettings = {},
+                        onSendMessage = { _, _, _ -> }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        // Chat auto-scrolls to newest bottom message, so return to top (item 0) first
+        composeRule.onNode(hasScrollAction()).performScrollToIndex(0)
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_header_frost").assertDoesNotExist()
+
+        // Scroll down through messages -> thin localized header frost appears only over header area
+        composeRule.onNode(hasScrollAction()).performTouchInput {
+            swipeUp()
+        }
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.waitForIdle()
+        val frostBounds = composeRule.onNodeWithTag("top_header_frost").getUnclippedBoundsInRoot()
+        assertTrue("Top header frost must stay localized to top header band", frostBounds.bottom < 120.dp)
     }
 }

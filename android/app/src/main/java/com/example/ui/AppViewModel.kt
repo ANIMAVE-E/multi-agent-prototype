@@ -210,6 +210,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _isSendingMessage.value = true
+            var resolvedThreadId: String? = null
+            var resolvedAgent: AgentEntity? = null
             try {
                 val agent = agents.value.firstOrNull { it.id == activeAgentId.value }
                     ?: agents.value.firstOrNull()
@@ -217,8 +219,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _snackbarMessage.value = "No agent available."
                     return@launch
                 }
+                resolvedAgent = agent
                 val currentThread = threads.value.firstOrNull { it.id == activeThreadId.value }
                     ?: repo.createNewThread(agent.id, trimmed.take(36).ifBlank { "New chat" })
+                resolvedThreadId = currentThread.id
 
                 repo.sendMessageWithDelegation(
                     thread = currentThread,
@@ -228,6 +232,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     attachmentName = attachmentName,
                     attachmentMimeType = attachmentMimeType
                 )
+            } catch (t: Throwable) {
+                val errText = t.message?.take(180)?.ifBlank { null } ?: "Request failed or timed out."
+                if (resolvedThreadId != null) {
+                    runCatching { repo.recordErrorMessage(resolvedThreadId, resolvedAgent, errText) }
+                } else {
+                    _snackbarMessage.value = errText
+                }
             } finally {
                 _isSendingMessage.value = false
             }
@@ -297,9 +308,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteEmployee(agentId: String) {
         viewModelScope.launch {
-            repo.deleteAgent(agentId)
-            _snackbarMessage.value = "Employee removed"
+            val deleted = repo.deleteAgent(agentId)
+            if (deleted) {
+                if (activeAgentId.value == agentId) {
+                    repo.setActiveAgentId("main-agent")
+                }
+                _snackbarMessage.value = "Employee removed"
+            } else {
+                _snackbarMessage.value = "Main Agent cannot be deleted"
+            }
         }
+    }
+
+    fun selectModelForAgent(agentId: String, modelId: String) {
+        viewModelScope.launch {
+            repo.selectModelForAgent(agentId, modelId)
+        }
+    }
+
+    fun addManualModel(agentId: String, modelId: String) {
+        val clean = modelId.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            repo.addManualModel(agentId, clean, pinInPicker = true)
+            _snackbarMessage.value = "Added $clean to picker"
+        }
+    }
+
+    fun toggleModelPinned(agentId: String, modelId: String, pinned: Boolean) {
+        viewModelScope.launch {
+            repo.toggleModelPinned(agentId, modelId, pinned)
+        }
+    }
+
+    fun selectAgentModel(agent: AgentEntity, modelId: String, effort: String? = null) {
+        viewModelScope.launch { repo.selectAgentModel(agent, modelId, effort) }
+    }
+
+    fun toggleModelInPicker(entry: ModelEntryEntity) {
+        viewModelScope.launch { repo.toggleModelInPicker(entry) }
+    }
+
+    fun persistAgentDraft(agent: AgentEntity) {
+        viewModelScope.launch { repo.saveAgent(agent) }
     }
 
     fun saveAgentConfig(agent: AgentEntity) {

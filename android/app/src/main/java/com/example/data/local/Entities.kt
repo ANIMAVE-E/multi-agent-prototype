@@ -57,7 +57,8 @@ data class ModelEntryEntity(
     val testStatus: String = "UNTESTED", // "UNTESTED", "WORKING", "FAILED", "TIMEOUT"
     val latencyMs: Long? = null,
     val errorCode: String? = null,
-    val lastTestedAt: Long? = null
+    val lastTestedAt: Long? = null,
+    val inPicker: Boolean = false
 )
 
 @Entity(tableName = "chat_threads")

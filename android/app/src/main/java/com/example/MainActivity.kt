@@ -182,6 +182,7 @@ private fun MultiAgentRootApp(
                         ChatScreen(
                             agents = agents,
                             activeAgent = activeAgent,
+                            allModels = allModels,
                             messages = currentMessages,
                             isSending = isSending,
                             prefillText = chatPrefillText,
@@ -189,6 +190,7 @@ private fun MultiAgentRootApp(
                             onOpenDrawer = openDrawer,
                             onOpenCall = { showVoiceSheet = true },
                             onSelectAgent = { vm.selectActiveAgent(it) },
+                            onSelectModel = { agentId, modelId -> vm.selectModelForAgent(agentId, modelId) },
                             onOpenAgentSettings = { id -> navController.navigate("agent_settings/$id") },
                             onSendMessage = { text, name, mime -> vm.sendChatMessage(text, name, mime) }
                         )
@@ -209,6 +211,7 @@ private fun MultiAgentRootApp(
                                 navigateTopLevel(DrawerDestination.CHAT.route)
                             },
                             onSaveChatbotLink = { agent, url -> vm.saveChatbotLink(agent, url) },
+                            onDeleteEmployee = { agent -> vm.deleteEmployee(agent.id) },
                             onAddEmployee = { vm.addEmployee(it) }
                         )
                     }
@@ -268,6 +271,10 @@ private fun MultiAgentRootApp(
                                 onBack = { navController.popBackStack() },
                                 onOpenCall = { showVoiceSheet = true },
                                 onRefreshModels = { vm.refreshModelsForAgent(it) },
+                                onAddManualModel = { id, modelId -> vm.addManualModel(id, modelId) },
+                                onToggleModelPinned = { id, modelId, pinned ->
+                                    vm.toggleModelPinned(id, modelId, pinned)
+                                },
                                 onStartOrStopBatchTest = { draft, models ->
                                     vm.startOrStopBatchModelTest(draft, models)
                                 },

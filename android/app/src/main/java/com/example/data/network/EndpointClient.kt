@@ -83,7 +83,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
     private val client: OkHttpClient = (baseClient ?: OkHttpClient.Builder().build())
         .newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
@@ -109,7 +109,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
 
     private fun normalizeBaseUrl(raw: String): String {
         var base = raw.trim().trimEnd('/')
-        for (suffix in listOf("/chat/completions", "/messages", "/models")) {
+        for (suffix in listOf("/chat/completions", "/messages", "/models", "/responses")) {
             if (base.endsWith(suffix, ignoreCase = true)) { base = base.dropLast(suffix.length).trimEnd('/'); break }
         }
         return base
@@ -118,20 +118,28 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
         val host = base.toHttpUrlOrNull()?.host?.lowercase() ?: return false
         return host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2" || host.startsWith("192.168.") || host.startsWith("10.")
     }
+    internal fun cleanKey(raw: String): String =
+        raw.trim().filter { it.code in 33..126 }
+
+    private fun effectiveBase(agent: AgentEntity): String {
+        var base = normalizeBaseUrl(agent.baseUrl)
+        val preset = ProviderPresets.findByName(agent.provider)
+        if (preset?.name == "Meta" && base.contains("api.llama.com")) base = "https://api.meta.ai/v1"
+        if (base.isBlank() && preset != null) base = preset.defaultBaseUrl
+        return base
+    }
+
     private fun missingKeyError(agent: AgentEntity, base: String): String? =
         if (agent.apiKey.isBlank() && !isLocalBase(base)) "API key missing for ${agent.provider}. Enter your API key in Agent Settings." else null
 
     private fun readBoundedBody(response: okhttp3.Response): String {
         val body = response.body ?: return ""
-        return body.source().use { source ->
-            source.request(maxResponseBytes)
-            val bytes = source.buffer.readByteArray(minOf(source.buffer.size, maxResponseBytes))
-            bytes.toString(Charsets.UTF_8)
-        }
+        val text = body.string()
+        return if (text.length > maxResponseBytes) text.substring(0, maxResponseBytes.toInt()) else text
     }
 
     suspend fun fetchModels(agent: AgentEntity): FetchModelsResult = withContext(Dispatchers.IO) {
-        val base = normalizeBaseUrl(agent.baseUrl)
+        val base = effectiveBase(agent)
         if (!isValidHttpUrl(base)) {
             return@withContext FetchModelsResult(emptyList(), error = "Enter a valid http:// or https:// Base URL.")
         }
@@ -139,7 +147,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
 
         val format = ProviderPresets.inferApiFormat(agent.provider, base)
         val url = when (format) {
-            ApiFormat.GEMINI_NATIVE -> "$base/models?key=${agent.apiKey.trim()}"
+            ApiFormat.GEMINI_NATIVE -> "$base/models?key=${cleanKey(agent.apiKey)}"
             else -> "$base/models"
         }
 
@@ -189,7 +197,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
     }
 
     suspend fun pingModel(agent: AgentEntity, modelId: String): PingResult = withContext(Dispatchers.IO) {
-        val base = normalizeBaseUrl(agent.baseUrl)
+        val base = effectiveBase(agent)
         if (!isValidHttpUrl(base)) {
             return@withContext PingResult(false, 0, error = "Invalid Base URL")
         }
@@ -335,7 +343,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
     suspend fun sendChatCompletion(
         agent: AgentEntity,
         turns: List<SimpleChatTurn>,
-        maxTokens: Int = 1024,
+        maxTokens: Int = 0,
         tools: List<AgentToolDefinition> = emptyList()
     ): ChatCompletionResult = withContext(Dispatchers.IO) {
         executeCompletion(
@@ -378,6 +386,40 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
         }
 
         return when (format) {
+            ApiFormat.RESPONSES -> {
+                val inputArr = JSONArray()
+                cleaned.forEach { turn ->
+                    when {
+                        turn.role == "assistant" && turn.toolCalls.isNotEmpty() -> {
+                            if (turn.content.isNotBlank()) inputArr.put(JSONObject().put("role","assistant").put("content",turn.content))
+                            turn.toolCalls.forEach { tc ->
+                                inputArr.put(JSONObject().put("type","function_call").put("call_id",tc.id).put("name",tc.name).put("arguments",tc.argumentsJson))
+                            }
+                        }
+                        turn.role == "tool" && !turn.toolCallId.isNullOrBlank() ->
+                            inputArr.put(JSONObject().put("type","function_call_output").put("call_id",turn.toolCallId).put("output",turn.content))
+                        else -> inputArr.put(JSONObject().put("role",turn.role).put("content",turn.content))
+                    }
+                }
+                val ev = when (effort.trim().lowercase()) { "medium"->"medium"; "high","max"->"high"; "none"->"none"; else->"low" }
+                val floors = mapOf("low" to 2500, "medium" to 4000, "high" to 8000, "none" to 2500)
+                JSONObject()
+                    .put("model", modelId.trim())
+                    .put("input", inputArr)
+                    .apply { if (ev != "none") put("reasoning", JSONObject().put("effort", ev)) }
+                    .put("max_output_tokens", if (maxTokens > 0) maxOf(maxTokens, 256) else floors[ev])
+                    .put("stream", false)
+                    .apply {
+                        if (tools.isNotEmpty()) {
+                            val arr = JSONArray()
+                            tools.forEach { t ->
+                                val paramsObj = runCatching { JSONObject(t.parametersJson) }.getOrElse { JSONObject().put("type","object") }
+                                arr.put(JSONObject().put("type","function").put("name",t.name).put("description",t.description).put("parameters",paramsObj))
+                            }
+                            put("tools", arr)
+                        }
+                    }
+            }
             ApiFormat.OPENAI_COMPATIBLE -> {
                 val messagesArr = JSONArray()
                 cleaned.forEach { turn ->
@@ -410,12 +452,12 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                 JSONObject()
                     .put("model", modelId.trim())
                     .put("messages", messagesArr)
-                    .put("max_tokens", maxTokens)
                     .apply {
-                        val ev = when (effort.trim().lowercase()) { "low" -> "low"; "medium" -> "medium"; "high" -> "high"; else -> null }
-                        if (ev != null) {
-                            if (provider.contains("meta", true)) put("reasoning", JSONObject().put("effort", ev))
-                            else put("reasoning_effort", ev)
+                        if (maxTokens > 0) put("max_tokens", maxTokens)
+                        val ev = when (effort.trim().lowercase()) { "medium" -> "medium"; "high", "max" -> "high"; "none" -> null; else -> "low" }
+                        val pname = ProviderPresets.findByName(provider)?.name ?: provider
+                        if (ev != null && pname in listOf("OpenAI", "xAI Grok", "OpenRouter", "Google Gemini")) {
+                            put("reasoning_effort", ev)
                         }
                         if (tools.isNotEmpty()) {
                             val toolsArr = JSONArray()
@@ -479,13 +521,14 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                         }
                     }
                 }
+                val aBudget = when (effort.trim().lowercase()) { "medium" -> 4096; "high", "max" -> 8192; "none" -> 0; else -> 1024 }
+                val aMax = if (maxTokens > 0) maxTokens else aBudget + 2048
                 JSONObject()
                     .put("model", modelId.trim())
-                    .put("max_tokens", maxTokens)
+                    .put("max_tokens", aMax)
                     .put("messages", messagesArr)
                     .apply {
-                        val budget = when (effort.trim().lowercase()) { "low" -> 1024; "medium" -> 4096; "high" -> 8192; else -> null }
-                        if (budget != null && maxTokens > budget) put("thinking", JSONObject().put("type", "enabled").put("budget_tokens", budget))
+                        if (aBudget > 0 && (maxTokens == 0 || maxTokens > aBudget)) put("thinking", JSONObject().put("type", "enabled").put("budget_tokens", aBudget))
                         if (systemText.isNotBlank()) put("system", systemText)
                         if (tools.isNotEmpty()) {
                             val toolsArr = JSONArray()
@@ -548,7 +591,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                 }
                 JSONObject()
                     .put("contents", contentsArr)
-                    .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
+                    .apply { if (maxTokens > 0) put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens)) }
                     .apply {
                         if (systemText.isNotBlank()) {
                             put(
@@ -582,7 +625,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
         httpClient: OkHttpClient,
         tools: List<AgentToolDefinition> = emptyList()
     ): ChatCompletionResult {
-        val base = normalizeBaseUrl(agent.baseUrl)
+        val base = effectiveBase(agent)
         if (!isValidHttpUrl(base)) {
             return ChatCompletionResult(false, error = "Enter a valid http:// or https:// Base URL in Agent Settings.")
         }
@@ -608,11 +651,14 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
 
         return try {
             val reqBuilder = when (format) {
+                ApiFormat.RESPONSES -> Request.Builder()
+                    .url("$base/responses")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
                 ApiFormat.ANTHROPIC -> Request.Builder()
                     .url(if (base.endsWith("/v1")) "$base/messages" else "$base/v1/messages")
                     .post(payload.toString().toRequestBody(jsonMediaType))
                 ApiFormat.GEMINI_NATIVE -> Request.Builder()
-                    .url("$base/models/${targetModel.removePrefix("models/")}:generateContent?key=${agent.apiKey.trim()}")
+                    .url("$base/models/${targetModel.removePrefix("models/")}:generateContent?key=${cleanKey(agent.apiKey)}")
                     .post(payload.toString().toRequestBody(jsonMediaType))
                 ApiFormat.OPENAI_COMPATIBLE -> Request.Builder()
                     .url("$base/chat/completions")
@@ -624,9 +670,16 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                 val latency = System.currentTimeMillis() - start
                 val raw = readBoundedBody(response)
                 if (!response.isSuccessful) {
-                    if (response.code == 400 && agent.thinkingEffort.isNotBlank() &&
-                        listOf("reasoning", "effort", "thinking", "budget").any { raw.contains(it, ignoreCase = true) }) {
-                        return executeCompletion(agent.copy(thinkingEffort = ""), turns, maxTokens, httpClient, tools)
+                    if ((response.code == 400 || response.code == 422) &&
+                        listOf("reasoning", "effort", "thinking", "budget", "max_tokens", "max_output_tokens").any { raw.contains(it, ignoreCase = true) }) {
+                        // Web step-down: effort -> low -> drop field (never retry same payload).
+                        val cur = agent.thinkingEffort.trim().lowercase()
+                        if (cur != "low" && cur.isNotBlank()) {
+                            return executeCompletion(agent.copy(thinkingEffort = "Low"), turns, maxTokens, httpClient, tools)
+                        }
+                        if (cur == "low") {
+                            return executeCompletion(agent.copy(thinkingEffort = "none"), turns, maxTokens, httpClient, tools)
+                        }
                     }
                     return ChatCompletionResult(
                         success = false,
@@ -635,13 +688,16 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                         error = extractErrorMessage(raw, response.code)
                     )
                 }
-                parseCompletionResponse(raw, format, latency, response.code)
+                val parsed = parseCompletionResponse(raw, format, latency, response.code)
+                if (parsed.success && parsed.content.isBlank() && parsed.toolCalls.isEmpty()) {
+                    parsed.copy(success = false, error = "HTTP ${response.code}: ${agent.provider} returned an empty reply for model $targetModel. Try again or pick another model.")
+                } else parsed
             }
         } catch (e: SocketTimeoutException) {
             ChatCompletionResult(
                 success = false,
                 latencyMs = System.currentTimeMillis() - start,
-                error = "Request timed out"
+                error = "Timed out after 90s waiting for ${agent.provider} ($targetModel). No reply received — check connection/model and try again."
             )
         } catch (e: IOException) {
             ChatCompletionResult(
@@ -659,14 +715,14 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
     }
 
     private fun applyAuthHeaders(builder: Request.Builder, format: ApiFormat, apiKey: String) {
-        val key = apiKey.trim()
+        val key = cleanKey(apiKey)
         when (format) {
             ApiFormat.ANTHROPIC -> {
                 if (key.isNotEmpty()) builder.header("x-api-key", key)
                 builder.header("anthropic-version", "2023-06-01")
             }
             ApiFormat.GEMINI_NATIVE -> Unit // key sent as query param
-            ApiFormat.OPENAI_COMPATIBLE -> {
+            ApiFormat.RESPONSES, ApiFormat.OPENAI_COMPATIBLE -> {
                 if (key.isNotEmpty()) builder.header("Authorization", "Bearer $key")
             }
         }
@@ -705,6 +761,43 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
     ): ChatCompletionResult {
         val root = JSONObject(raw)
         return when (format) {
+            ApiFormat.RESPONSES -> {
+                val items = root.optJSONArray("output")
+                val parsedToolCalls = mutableListOf<ToolCallRequest>()
+                var text = root.optString("output_text")
+                if (text.isBlank() && items != null) {
+                    text = buildString {
+                        for (i in 0 until items.length()) {
+                            val item = items.optJSONObject(i) ?: continue
+                            if (item.optString("type") == "function_call") {
+                                parsedToolCalls.add(ToolCallRequest(
+                                    id = item.optString("call_id").ifBlank { item.optString("id") }.ifBlank { UUID.randomUUID().toString() },
+                                    name = item.optString("name"),
+                                    argumentsJson = item.optString("arguments").ifBlank { "{}" }
+                                ))
+                            }
+                            val contentArr = item.optJSONArray("content")
+                            if (contentArr != null) for (j in 0 until contentArr.length()) {
+                                append(contentArr.optJSONObject(j)?.optString("text").orEmpty())
+                            }
+                        }
+                    }
+                } else if (items != null) {
+                    for (i in 0 until items.length()) {
+                        val item = items.optJSONObject(i) ?: continue
+                        if (item.optString("type") == "function_call") {
+                            parsedToolCalls.add(ToolCallRequest(
+                                id = item.optString("call_id").ifBlank { item.optString("id") }.ifBlank { UUID.randomUUID().toString() },
+                                name = item.optString("name"),
+                                argumentsJson = item.optString("arguments").ifBlank { "{}" }
+                            ))
+                        }
+                    }
+                }
+                val usage = root.optJSONObject("usage")
+                ChatCompletionResult(true, text.trim(), usage?.optInt("input_tokens") ?: 0,
+                    usage?.optInt("output_tokens") ?: 0, latency, statusCode, null, parsedToolCalls)
+            }
             ApiFormat.ANTHROPIC -> {
                 val arr = root.optJSONArray("content")
                 val parsedToolCalls = mutableListOf<ToolCallRequest>()
@@ -782,7 +875,16 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                 val choices = root.optJSONArray("choices")
                 val msg = choices?.optJSONObject(0)?.optJSONObject("message")
                 val rawContent = msg?.opt("content")
-                val text = if (rawContent == null || rawContent == JSONObject.NULL) "" else rawContent.toString()
+                val text = when (rawContent) {
+                    null, JSONObject.NULL -> ""
+                    is JSONArray -> buildString {
+                        for (i in 0 until rawContent.length()) {
+                            val part = rawContent.optJSONObject(i)
+                            append(part?.optString("text")?.ifBlank { part.optString("content") }.orEmpty())
+                        }
+                    }
+                    else -> rawContent.toString()
+                }
                 val parsedToolCalls = mutableListOf<ToolCallRequest>()
                 val tcArr = msg?.optJSONArray("tool_calls")
                 if (tcArr != null) {

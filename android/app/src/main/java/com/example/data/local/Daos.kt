@@ -30,6 +30,9 @@ interface AgentDao {
     @Update
     suspend fun update(agent: AgentEntity)
 
+    @Query("UPDATE agents SET selectedModel = :modelId WHERE id = :agentId")
+    suspend fun updateSelectedModel(agentId: String, modelId: String)
+
     @Query("DELETE FROM agents WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -56,6 +59,9 @@ interface ModelEntryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: ModelEntryEntity)
+
+    @Query("UPDATE model_entries SET inPicker = :pinned WHERE agentId = :agentId AND modelId = :modelId")
+    suspend fun setPinned(agentId: String, modelId: String, pinned: Boolean)
 
     @Query("DELETE FROM model_entries WHERE agentId = :agentId")
     suspend fun deleteByAgent(agentId: String)

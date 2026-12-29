@@ -75,7 +75,7 @@ class ChatPayloadBuilderTest {
                     .code(200)
                     .message("OK")
                     .body(
-                        """{"id":"resp-1","choices":[{"message":{"role":"assistant","content":"Hello!"}}],"usage":{"prompt_tokens":12,"completion_tokens":2}}"""
+                        """{"id":"resp-1","output_text":"Hello!","output":[{"type":"message","content":[{"type":"output_text","text":"Hello!"}]}],"usage":{"input_tokens":12,"output_tokens":2}}"""
                             .toResponseBody("application/json".toMediaType())
                     )
                     .build()
@@ -130,11 +130,11 @@ class ChatPayloadBuilderTest {
 
         assertEquals("AGENT", outcome.replyMessage.senderType)
         assertEquals("Hello!", outcome.replyMessage.content)
-        assertEquals("https://api.meta.ai/v1/chat/completions", capturedUrl)
+        assertEquals("https://api.meta.ai/v1/responses", capturedUrl)
 
         val payload = capturedJson!!
         assertEquals("muse", payload.getString("model"))
-        val messages = payload.getJSONArray("messages")
+        val messages = payload.getJSONArray("input")
         assertEquals(2, messages.length())
 
         val roles = (0 until messages.length()).map { messages.getJSONObject(it).getString("role") }

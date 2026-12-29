@@ -2,10 +2,12 @@ package com.example.ui.components
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -52,17 +56,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -74,6 +91,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -182,37 +200,246 @@ fun TopFloatingBar(
     onLeftClick: () -> Unit,
     onCallClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showLeftButton: Boolean = true
+    showLeftButton: Boolean = true,
+    isScrolled: Boolean = false
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val frostedBorder = semantic.borderSubtle
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (showLeftButton) {
-            CircularActionButton(
-                icon = if (showBack) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Menu,
-                contentDescription = stringResource(
-                    if (showBack) R.string.cd_navigate_back else R.string.cd_open_menu
-                ),
-                onClick = onLeftClick,
-                containerColor = semantic.frostedContainer,
-                contentColor = if (semantic.isDark) Color.White else semantic.textPrimary,
-                borderColor = frostedBorder,
-                testTag = if (showBack) "top_back_button" else "top_menu_button"
-            )
-        } else {
-            Spacer(modifier = Modifier.size(48.dp))
+    val bgColor = MaterialTheme.colorScheme.background
+    val frostAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "headerFrostAlpha"
+    )
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (frostAlpha > 0.01f) {
+            // Thin localized frosted header backdrop behind status bar + top controls, feathered softly at bottom
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to bgColor.copy(alpha = 0.78f * frostAlpha),
+                                0.70f to bgColor.copy(alpha = 0.62f * frostAlpha),
+                                0.88f to bgColor.copy(alpha = 0.24f * frostAlpha),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                    )
+                    .testTag("top_header_frost")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(bottom = 10.dp)
+                        .blur(radius = 12.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    semantic.frostedContainer.copy(alpha = 0.42f * frostAlpha),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+            }
         }
-        FrostedCallPillButton(
-            contentDescription = stringResource(R.string.cd_voice_call),
-            onClick = onCallClick,
-            testTag = "top_call_button"
-        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showLeftButton) {
+                CircularActionButton(
+                    icon = if (showBack) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Menu,
+                    contentDescription = stringResource(
+                        if (showBack) R.string.cd_navigate_back else R.string.cd_open_menu
+                    ),
+                    onClick = onLeftClick,
+                    containerColor = semantic.frostedContainer,
+                    contentColor = if (semantic.isDark) Color.White else semantic.textPrimary,
+                    borderColor = frostedBorder,
+                    testTag = if (showBack) "top_back_button" else "top_menu_button"
+                )
+            } else {
+                Spacer(modifier = Modifier.size(48.dp))
+            }
+            FrostedCallPillButton(
+                contentDescription = stringResource(R.string.cd_voice_call),
+                onClick = onCallClick,
+                testTag = "top_call_button"
+            )
+        }
+    }
+}
+
+@Composable
+fun ProviderGlyphIcon(
+    providerName: String,
+    size: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    val semantic = MultiAgentThemeTokens.semantic
+    val key = providerName.trim().lowercase()
+    val glyphColor = if (semantic.isDark) Color.White else semantic.textPrimary
+    val bgCutout = semantic.menuContainer
+
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val strokeW = (w * 0.095f).coerceAtLeast(1.5.dp.toPx())
+
+        when {
+            key == "meta" -> {
+                // Crisp white continuous infinity figure-8 loop
+                val path = Path().apply {
+                    moveTo(cx, cy)
+                    cubicTo(w * 0.30f, h * 0.14f, w * 0.06f, h * 0.36f, w * 0.14f, h * 0.64f)
+                    cubicTo(w * 0.22f, h * 0.84f, w * 0.41f, h * 0.72f, cx, cy)
+                    cubicTo(w * 0.59f, h * 0.28f, w * 0.78f, h * 0.16f, w * 0.86f, h * 0.36f)
+                    cubicTo(w * 0.94f, h * 0.64f, w * 0.70f, h * 0.86f, cx, cy)
+                }
+                drawPath(
+                    path = path,
+                    color = glyphColor,
+                    style = Stroke(width = strokeW * 1.15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+            key.contains("gemini") || key == "google" -> {
+                // Solid 4-pointed Gemini star
+                val path = Path().apply {
+                    moveTo(cx, h * 0.07f)
+                    quadraticTo(cx, cy, w * 0.93f, cy)
+                    quadraticTo(cx, cy, cx, h * 0.93f)
+                    quadraticTo(cx, cy, w * 0.07f, cy)
+                    quadraticTo(cx, cy, cx, h * 0.07f)
+                    close()
+                }
+                drawPath(path = path, color = glyphColor)
+            }
+            key == "openai" -> {
+                // OpenAI 6-petal interwoven knot
+                val petal = Path().apply {
+                    moveTo(cx - w * 0.07f, cy - h * 0.10f)
+                    lineTo(cx - w * 0.07f, h * 0.16f)
+                    cubicTo(cx - w * 0.07f, h * 0.06f, cx + w * 0.18f, h * 0.06f, cx + w * 0.21f, h * 0.24f)
+                    lineTo(cx + w * 0.09f, cy - h * 0.02f)
+                }
+                for (i in 0 until 6) {
+                    rotate(degrees = i * 60f, pivot = Offset(cx, cy)) {
+                        drawPath(
+                            path = petal,
+                            color = glyphColor,
+                            style = Stroke(width = strokeW * 0.82f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+                }
+            }
+            key.contains("anthropic") || key.contains("claude") -> {
+                // Claude 12-ray starburst asterisk
+                val rays = 12
+                for (i in 0 until rays) {
+                    val angle = Math.toRadians(i * (360.0 / rays) - 90.0)
+                    val outerR = if (i % 2 == 0) w * 0.44f else w * 0.36f
+                    val innerR = w * 0.09f
+                    val x1 = cx + (innerR * kotlin.math.cos(angle)).toFloat()
+                    val y1 = cy + (innerR * kotlin.math.sin(angle)).toFloat()
+                    val x2 = cx + (outerR * kotlin.math.cos(angle)).toFloat()
+                    val y2 = cy + (outerR * kotlin.math.sin(angle)).toFloat()
+                    drawLine(
+                        color = glyphColor,
+                        start = Offset(x1, y1),
+                        end = Offset(x2, y2),
+                        strokeWidth = strokeW * 0.9f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            key == "openrouter" -> {
+                // Branching fork with two arrowheads pointing top-right and bottom-right
+                val topBranch = Path().apply {
+                    moveTo(w * 0.14f, cy)
+                    lineTo(w * 0.34f, cy)
+                    quadraticTo(w * 0.48f, cy, w * 0.78f, h * 0.26f)
+                }
+                val bottomBranch = Path().apply {
+                    moveTo(w * 0.14f, cy)
+                    lineTo(w * 0.34f, cy)
+                    quadraticTo(w * 0.48f, cy, w * 0.78f, h * 0.74f)
+                }
+                val arrowTop = Path().apply {
+                    moveTo(w * 0.65f, h * 0.18f)
+                    lineTo(w * 0.83f, h * 0.24f)
+                    lineTo(w * 0.70f, h * 0.39f)
+                }
+                val arrowBottom = Path().apply {
+                    moveTo(w * 0.70f, h * 0.61f)
+                    lineTo(w * 0.83f, h * 0.76f)
+                    lineTo(w * 0.65f, h * 0.82f)
+                }
+                drawPath(topBranch, glyphColor, style = Stroke(strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(bottomBranch, glyphColor, style = Stroke(strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(arrowTop, glyphColor, style = Stroke(strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(arrowBottom, glyphColor, style = Stroke(strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            key == "groq" -> {
+                // Groq rounded lowercase 'g' / 9 loop
+                drawCircle(
+                    color = glyphColor,
+                    radius = w * 0.21f,
+                    center = Offset(w * 0.48f, h * 0.41f),
+                    style = Stroke(width = strokeW * 1.05f)
+                )
+                val stem = Path().apply {
+                    moveTo(w * 0.69f, h * 0.41f)
+                    lineTo(w * 0.69f, h * 0.68f)
+                    cubicTo(w * 0.69f, h * 0.86f, w * 0.42f, h * 0.88f, w * 0.32f, h * 0.78f)
+                }
+                drawPath(
+                    path = stem,
+                    color = glyphColor,
+                    style = Stroke(width = strokeW * 1.05f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+            key == "deepseek" -> {
+                // DeepSeek left-facing whale silhouette with raised tail fluke and spout fin
+                val whale = Path().apply {
+                    moveTo(w * 0.14f, h * 0.56f)
+                    cubicTo(w * 0.14f, h * 0.28f, w * 0.46f, h * 0.22f, w * 0.62f, h * 0.42f)
+                    // top fin
+                    lineTo(w * 0.67f, h * 0.30f)
+                    lineTo(w * 0.72f, h * 0.44f)
+                    // tail stem & upper fluke
+                    cubicTo(w * 0.77f, h * 0.42f, w * 0.82f, h * 0.28f, w * 0.87f, h * 0.24f)
+                    cubicTo(w * 0.89f, h * 0.32f, w * 0.86f, h * 0.42f, w * 0.80f, h * 0.48f)
+                    // lower fluke
+                    cubicTo(w * 0.87f, h * 0.50f, w * 0.90f, h * 0.58f, w * 0.84f, h * 0.63f)
+                    cubicTo(w * 0.78f, h * 0.62f, w * 0.74f, h * 0.57f, w * 0.70f, h * 0.62f)
+                    // belly back to nose
+                    cubicTo(w * 0.56f, h * 0.82f, w * 0.18f, h * 0.80f, w * 0.14f, h * 0.56f)
+                    close()
+                }
+                drawPath(path = whale, color = glyphColor)
+                // Eye/smile cutout
+                drawCircle(color = bgCutout, radius = w * 0.055f, center = Offset(w * 0.33f, h * 0.52f))
+            }
+            key == "grok" || key == "xai" -> {
+                drawCircle(glyphColor, radius = w * 0.40f, center = Offset(cx, cy), style = Stroke(width = strokeW * 0.95f))
+                drawLine(glyphColor, Offset(w * 0.24f, h * 0.76f), Offset(w * 0.78f, h * 0.22f), strokeWidth = strokeW * 1.2f, cap = StrokeCap.Round)
+            }
+            else -> {
+                drawCircle(semantic.textSecondary, radius = w * 0.34f, center = Offset(cx, cy), style = Stroke(width = strokeW))
+                drawCircle(semantic.textSecondary, radius = w * 0.11f, center = Offset(cx, cy))
+            }
+        }
     }
 }
 
@@ -504,10 +731,19 @@ fun DarkDropdownField(
     monospace: Boolean = false,
     cornerRadius: Dp = 16.dp,
     containerColor: Color = MultiAgentThemeTokens.semantic.cardContainer,
+    optionLeadingIcon: (@Composable (String) -> Unit)? = null,
+    matchTriggerWidth: Boolean = false,
+    showSelectionCheck: Boolean = true,
+    maxMenuHeight: Dp = 320.dp,
+    textMaxLines: Int = 1,
+    itemVerticalPadding: Dp = 8.dp,
     testTag: String = ""
 ) {
     val semantic = MultiAgentThemeTokens.semantic
+    val density = LocalDensity.current
     var expanded by remember { mutableStateOf(false) }
+    var triggerWidthPx by remember { mutableIntStateOf(0) }
+    val triggerWidthDp = with(density) { triggerWidthPx.toDp() }
 
     Column(modifier = modifier) {
         if (!label.isNullOrBlank()) {
@@ -521,11 +757,18 @@ fun DarkDropdownField(
                 modifier = Modifier.padding(bottom = 6.dp)
             )
         }
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { triggerWidthPx = it.width }
+        ) {
             Surface(
                 shape = RoundedCornerShape(cornerRadius),
                 color = containerColor,
-                border = BorderStroke(1.dp, if (expanded) semantic.amber else semantic.borderSubtle),
+                border = BorderStroke(
+                    1.dp,
+                    if (expanded && showSelectionCheck) semantic.amber else semantic.borderSubtle
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
@@ -539,17 +782,24 @@ fun DarkDropdownField(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = selected.ifBlank { "Select" },
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = if (monospace) JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily
-                        ),
-                        color = if (selected.isBlank()) semantic.textTertiary else semantic.textPrimary,
-                        maxLines = 1,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
-                    )
+                    ) {
+                        if (optionLeadingIcon != null && selected.isNotBlank()) {
+                            optionLeadingIcon(selected)
+                        }
+                        Text(
+                            text = selected.ifBlank { "Select" },
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = if (monospace) JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily
+                            ),
+                            color = if (selected.isBlank()) semantic.textTertiary else semantic.textPrimary,
+                            maxLines = 1
+                        )
+                    }
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                         contentDescription = null,
                         tint = semantic.textSecondary,
                         modifier = Modifier.size(18.dp)
@@ -557,40 +807,67 @@ fun DarkDropdownField(
                 }
             }
 
+            val menuWidthModifier = if (matchTriggerWidth && triggerWidthPx > 0) {
+                Modifier
+                    .width(triggerWidthDp)
+                    .heightIn(max = maxMenuHeight)
+            } else {
+                Modifier.heightIn(max = maxMenuHeight)
+            }
+
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                containerColor = semantic.cardContainer,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, semantic.borderSubtle)
+                offset = if (matchTriggerWidth) DpOffset(0.dp, 6.dp) else DpOffset(0.dp, 2.dp),
+                containerColor = semantic.menuContainer,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, semantic.menuBorder),
+                modifier = menuWidthModifier
             ) {
                 options.forEach { option ->
                     val isSelected = option == selected
                     DropdownMenuItem(
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        contentPadding = if (showSelectionCheck) {
+                            PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                        } else {
+                            PaddingValues(horizontal = 8.dp, vertical = 1.dp)
+                        },
                         text = {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(11.dp))
                                     .background(
-                                        if (isSelected && semantic.isDark) Color.White.copy(alpha = 0.07f)
+                                        if (isSelected && semantic.isDark) Color.White.copy(alpha = 0.06f)
                                         else Color.Transparent
                                     )
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(
+                                        horizontal = if (showSelectionCheck) 10.dp else 10.dp,
+                                        vertical = itemVerticalPadding
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = option,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = if (monospace) JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                    ),
-                                    color = semantic.textPrimary,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
-                                )
-                                if (isSelected) {
+                                ) {
+                                    if (optionLeadingIcon != null) {
+                                        optionLeadingIcon(option)
+                                    }
+                                    Text(
+                                        text = option,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = if (showSelectionCheck) 14.sp else 14.5.sp,
+                                            lineHeight = 18.sp,
+                                            fontFamily = if (monospace) JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = semantic.textPrimary,
+                                        maxLines = textMaxLines
+                                    )
+                                }
+                                if (showSelectionCheck && isSelected) {
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Box(
                                         contentAlignment = Alignment.Center,

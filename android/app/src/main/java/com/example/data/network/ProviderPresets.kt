@@ -10,7 +10,8 @@ data class ProviderPreset(
 enum class ApiFormat {
     OPENAI_COMPATIBLE,
     ANTHROPIC,
-    GEMINI_NATIVE
+    GEMINI_NATIVE,
+    RESPONSES
 }
 
 data class McpPreset(
@@ -24,20 +25,38 @@ data class McpPreset(
 )
 
 object ProviderPresets {
+    // Exact web PROVIDERS order/names/bases (index.html).
     val knownProviders: List<ProviderPreset> = listOf(
+        ProviderPreset("Meta", "https://api.meta.ai/v1", ApiFormat.RESPONSES),
+        ProviderPreset("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", ApiFormat.OPENAI_COMPATIBLE),
         ProviderPreset("OpenAI", "https://api.openai.com/v1", ApiFormat.OPENAI_COMPATIBLE),
-        ProviderPreset("Anthropic", "https://api.anthropic.com/v1", ApiFormat.ANTHROPIC),
-        ProviderPreset(
-            "Google Gemini",
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-            ApiFormat.OPENAI_COMPATIBLE
-        ),
-        ProviderPreset("Meta", "https://api.meta.ai/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("Anthropic Claude", "https://api.anthropic.com/v1", ApiFormat.ANTHROPIC),
         ProviderPreset("OpenRouter", "https://openrouter.ai/api/v1", ApiFormat.OPENAI_COMPATIBLE),
         ProviderPreset("Groq", "https://api.groq.com/openai/v1", ApiFormat.OPENAI_COMPATIBLE),
-        ProviderPreset("Mistral", "https://api.mistral.ai/v1", ApiFormat.OPENAI_COMPATIBLE),
         ProviderPreset("DeepSeek", "https://api.deepseek.com/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("Mistral", "https://api.mistral.ai/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("xAI Grok", "https://api.x.ai/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("Together AI", "https://api.together.xyz/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("Fireworks", "https://api.fireworks.ai/inference/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("Cerebras", "https://api.cerebras.ai/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("Perplexity", "https://api.perplexity.ai", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("SambaNova", "https://api.sambanova.ai/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("Hugging Face", "https://router.huggingface.co/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("Ollama (local)", "http://localhost:11434/v1", ApiFormat.OPENAI_COMPATIBLE),
+        ProviderPreset("LM Studio (local)", "http://localhost:1234/v1", ApiFormat.OPENAI_COMPATIBLE),
         ProviderPreset("Custom OpenAI-compatible", "", ApiFormat.OPENAI_COMPATIBLE, isKnownProvider = false)
+    )
+
+    private val aliases = mapOf(
+        "meta" to "Meta", "muse" to "Meta", "llama" to "Meta", "meta ai" to "Meta",
+        "gemini" to "Google Gemini", "google" to "Google Gemini", "ai studio" to "Google Gemini",
+        "chatgpt" to "OpenAI", "gpt" to "OpenAI",
+        "anthropic" to "Anthropic Claude", "claude" to "Anthropic Claude",
+        "grok" to "xAI Grok", "xai" to "xAI Grok", "x.ai" to "xAI Grok",
+        "together" to "Together AI", "fireworks ai" to "Fireworks",
+        "pplx" to "Perplexity", "huggingface" to "Hugging Face", "hf" to "Hugging Face",
+        "ollama" to "Ollama (local)", "lm studio" to "LM Studio (local)", "lmstudio" to "LM Studio (local)",
+        "mistral ai" to "Mistral"
     )
 
     val mcpPresets: List<McpPreset> = listOf(
@@ -80,8 +99,11 @@ object ProviderPresets {
         )
     )
 
-    fun findByName(name: String): ProviderPreset? =
-        knownProviders.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+    fun findByName(name: String): ProviderPreset? {
+        val key = name.trim().lowercase()
+        return knownProviders.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
+            ?: aliases[key]?.let { canonical -> knownProviders.firstOrNull { it.name == canonical } }
+    }
 
     fun isKnownProviderName(name: String): Boolean {
         val preset = findByName(name)
@@ -93,6 +115,7 @@ object ProviderPresets {
         if (preset != null && preset.isKnownProvider) return preset.apiFormat
         val lowerUrl = baseUrl.lowercase()
         return when {
+            lowerUrl.contains("api.meta.ai") || lowerUrl.contains("api.llama.com") -> ApiFormat.RESPONSES
             lowerUrl.contains("anthropic.com") -> ApiFormat.ANTHROPIC
             lowerUrl.contains("generativelanguage.googleapis.com") && !lowerUrl.contains("/openai") ->
                 ApiFormat.GEMINI_NATIVE

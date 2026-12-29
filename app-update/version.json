@@ -1,6 +1,6 @@
 {
-  "versionCode": 42,
-  "versionName": "1.6.0",
-  "directApkUrl": "https://github.com/ANIMAVE-E/multi-agent-prototype/releases/download/v1.6.0/multi-agent-v1.6.0.apk",
-  "notes": "Multi Agent 1.6.0 - Design 2 architecture + HTTP 400 fix"
+  "versionCode": 43,
+  "versionName": "1.7.0",
+  "directApkUrl": "https://github.com/ANIMAVE-E/multi-agent-prototype/releases/download/v1.7.0/multi-agent-v1.7.0.apk",
+  "notes": "Multi Agent 1.7.0"
 }

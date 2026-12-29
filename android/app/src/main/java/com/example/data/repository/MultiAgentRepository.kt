@@ -91,7 +91,20 @@ class MultiAgentRepository(
         return entity
     }
 
-    suspend fun deleteAgent(agentId: String) = db.agentDao().deleteById(agentId)
+    suspend fun deleteAgent(agentId: String): Boolean {
+        val existing = db.agentDao().getById(agentId) ?: return false
+        if (agentId == "main-agent" || existing.isLeader) return false
+        db.agentDao().deleteById(agentId)
+        return true
+    }
+
+    suspend fun recordErrorMessage(threadId: String, agent: AgentEntity?, message: String) {
+        db.chatDao().insertMessage(ChatMessageEntity(
+            id = java.util.UUID.randomUUID().toString(), threadId = threadId, senderType = "ERROR",
+            agentId = agent?.id, agentLabel = agent?.role ?: "Agent",
+            modelId = agent?.selectedModel?.ifBlank { "not configured" } ?: "not configured",
+            content = message.ifBlank { "Request timed out or failed." }, createdAt = System.currentTimeMillis()))
+    }
 
     suspend fun createNewThread(targetAgentId: String, initialTitle: String = "New chat"): ChatThreadEntity {
         val now = System.currentTimeMillis()
@@ -121,7 +134,8 @@ class MultiAgentRepository(
                         testStatus = prev.testStatus,
                         latencyMs = prev.latencyMs,
                         errorCode = prev.errorCode,
-                        lastTestedAt = prev.lastTestedAt
+                        lastTestedAt = prev.lastTestedAt,
+                        inPicker = prev.inPicker
                     )
                 } else fresh
             }
@@ -139,6 +153,32 @@ class MultiAgentRepository(
             )
         )
         return res
+    }
+
+    suspend fun toggleModelInPicker(entry: ModelEntryEntity) {
+        db.modelEntryDao().upsert(entry.copy(inPicker = !entry.inPicker))
+    }
+
+    suspend fun selectAgentModel(agent: AgentEntity, modelId: String, effort: String? = null) {
+        db.agentDao().upsert(agent.copy(selectedModel = modelId, thinkingEffort = effort ?: agent.thinkingEffort))
+        val existing = db.modelEntryDao().getByAgent(agent.id).firstOrNull { it.modelId == modelId }
+        if (existing != null && !existing.inPicker) db.modelEntryDao().upsert(existing.copy(inPicker = true))
+    }
+
+
+    suspend fun selectModelForAgent(agentId: String, modelId: String) {
+        db.agentDao().updateSelectedModel(agentId, modelId)
+        val existing = db.modelEntryDao().getByAgent(agentId).firstOrNull { it.modelId == modelId }
+        if (existing != null && !existing.inPicker) db.modelEntryDao().setPinned(agentId, modelId, true)
+    }
+
+    suspend fun addManualModel(agentId: String, modelId: String, pinInPicker: Boolean = true) {
+        val existing = db.modelEntryDao().getByAgent(agentId).firstOrNull { it.modelId == modelId }
+        db.modelEntryDao().upsert((existing ?: ModelEntryEntity(agentId = agentId, modelId = modelId, category = "Fast everyday")).copy(inPicker = pinInPicker || (existing?.inPicker ?: false)))
+    }
+
+    suspend fun toggleModelPinned(agentId: String, modelId: String, pinned: Boolean) {
+        db.modelEntryDao().setPinned(agentId, modelId, pinned)
     }
 
     suspend fun pingAndRecordAgent(agent: AgentEntity): PingResult {
@@ -323,9 +363,9 @@ class MultiAgentRepository(
                     }.joinToString(", ")
                     "${emp.name} ($extras)"
                 }
-                "Access: Configured employees: $roster. Tools: give_task_to_agent, plan_pipeline, run_pipeline, [[DELEGATE:Exact Employee Name]] message [[/DELEGATE]]."
+                "Access: Configured employees: $roster. Tools: give_task_to_agent, plan_pipeline, run_pipeline, show_output, [[DELEGATE:Exact Employee Name]] message [[/DELEGATE]]."
             } else {
-                "Access: Direct endpoint (${activeAgent.provider}); no employees configured. Tools: plan_pipeline, run_pipeline."
+                "Access: Direct endpoint (${activeAgent.provider}); no employees configured. Tools: give_task_to_agent, plan_pipeline, run_pipeline, show_output."
             }
             val mcpAccess = if (enabledMcpServers.isNotEmpty()) {
                 val mcpList = enabledMcpServers.joinToString("; ") {
@@ -432,9 +472,7 @@ class MultiAgentRepository(
             leaderName = leaderName
         ).toMutableList()
 
-        val toolsToOffer = if (activeAgent.isLeader && configuredEmployees.isNotEmpty()) {
-            mainAgentTools()
-        } else emptyList()
+        val toolsToOffer = if (activeAgent.isLeader) mainAgentTools() else emptyList()
 
         val primaryRes = client.sendChatCompletion(
             agent = activeAgent,
@@ -588,6 +626,17 @@ class MultiAgentRepository(
                                         .toString()
                                 }
                             }
+                        }
+
+                        "show_output" -> {
+                            val argsObj = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            diagramJson = JSONObject()
+                                .put("kind", argsObj.optString("kind", "diagram"))
+                                .put("title", argsObj.optString("title"))
+                                .put("content", argsObj.optString("content"))
+                                .put("url", argsObj.optString("url"))
+                                .toString()
+                            JSONObject().put("success", true).put("shown", argsObj.optString("kind", "diagram")).toString()
                         }
 
                         "plan_pipeline" -> {

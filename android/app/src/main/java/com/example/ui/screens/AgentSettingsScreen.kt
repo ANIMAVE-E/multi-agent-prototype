@@ -7,9 +7,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,14 +21,18 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.outlined.Eco
 import androidx.compose.material.icons.outlined.FilterAlt
@@ -33,16 +41,21 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -61,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.local.AgentEntity
 import com.example.data.local.ModelEntryEntity
@@ -72,6 +87,7 @@ import com.example.ui.components.DarkSurfaceCard
 import com.example.ui.components.DarkTextField
 import com.example.ui.components.OutlinedPillButton
 import com.example.ui.components.PrimaryPillButton
+import com.example.ui.components.ProviderGlyphIcon
 import com.example.ui.components.TickCircleBadge
 import com.example.ui.components.TopFloatingBar
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -84,6 +100,7 @@ private enum class ModelFilterMode(val label: String) {
     VISION("Vision capable")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AgentSettingsScreen(
     agent: AgentEntity,
@@ -96,9 +113,16 @@ fun AgentSettingsScreen(
     onOpenCall: () -> Unit,
     onRefreshModels: (AgentEntity) -> Unit,
     onStartOrStopBatchTest: (AgentEntity, List<ModelEntryEntity>) -> Unit,
-    onSave: (AgentEntity) -> Unit
+    onSave: (AgentEntity) -> Unit,
+    onAddManualModel: (agentId: String, modelId: String) -> Unit = { _, _ -> },
+    onToggleModelPinned: (agentId: String, modelId: String, pinned: Boolean) -> Unit = { _, _, _ -> }
 ) {
     val semantic = MultiAgentThemeTokens.semantic
+    val listState = rememberLazyListState()
+    val isScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4 }
+    }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     var name by remember(agent.id) { mutableStateOf(agent.name) }
     var role by remember(agent.id) { mutableStateOf(agent.role) }
@@ -110,7 +134,8 @@ fun AgentSettingsScreen(
     var persona by remember(agent.id) { mutableStateOf(agent.persona) }
     var customContext by remember(agent.id) { mutableStateOf(agent.customContext) }
 
-    var manualModelEntry by remember(agent.id) { mutableStateOf(models.isEmpty()) }
+    // Never latch models.isEmpty() at initial frame before Room emits cached models!
+    var manualModelEntry by remember(agent.id) { mutableStateOf(false) }
     var searchQuery by remember(agent.id) { mutableStateOf("") }
     var filterMode by remember(agent.id) { mutableStateOf(ModelFilterMode.ALL) }
     var showFilterMenu by remember { mutableStateOf(false) }
@@ -156,6 +181,7 @@ fun AgentSettingsScreen(
     val workingModels = remember(models) { models.filter { it.testStatus == "WORKING" } }
     val failedCount = remember(models) { models.count { it.testStatus == "FAILED" || it.testStatus == "TIMEOUT" } }
     val hasAnyTests = remember(models) { models.any { it.testStatus != "UNTESTED" } }
+    val pinnedModels = remember(models) { models.filter { it.inPicker } }
     val fastestModel = remember(workingModels) { workingModels.minByOrNull { it.latencyMs ?: Long.MAX_VALUE } }
     val bestOverallModel = remember(workingModels) {
         workingModels.filter { it.category == "Best overall" }.minByOrNull { it.latencyMs ?: Long.MAX_VALUE }
@@ -173,24 +199,27 @@ fun AgentSettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
             .imePadding()
     ) {
-        TopFloatingBar(
-            showBack = true,
-            onLeftClick = onBack,
-            onCallClick = onOpenCall
-        )
-
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .widthIn(max = 720.dp)
-                .align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .align(Alignment.TopCenter),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = statusTop + 66.dp,
+                    bottom = 12.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // Header
             item(key = "header") {
                 Column(modifier = Modifier.padding(top = 4.dp)) {
@@ -271,6 +300,17 @@ fun AgentSettingsScreen(
                                     baseUrl = preset.defaultBaseUrl
                                 }
                             },
+                            optionLeadingIcon = { provName ->
+                                if (ProviderPresets.isKnownProviderName(provName)) {
+                                    ProviderGlyphIcon(providerName = provName, size = 20.dp)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                }
+                            },
+                            matchTriggerWidth = true,
+                            showSelectionCheck = false,
+                            maxMenuHeight = 440.dp,
+                            textMaxLines = 2,
+                            itemVerticalPadding = 7.dp,
                             modifier = Modifier.weight(1f),
                             testTag = "settings_provider_dropdown"
                         )
@@ -335,6 +375,17 @@ fun AgentSettingsScreen(
                                 modifier = Modifier.weight(1f),
                                 testTag = "settings_model_manual_input"
                             )
+                            CircularActionButton(
+                                icon = Icons.Rounded.Add,
+                                contentDescription = "Add model to picker",
+                                onClick = {
+                                    val clean = selectedModel.trim()
+                                    if (clean.isNotEmpty()) {
+                                        onAddManualModel(agent.id, clean)
+                                    }
+                                },
+                                testTag = "settings_add_model_button"
+                            )
                         } else {
                             DarkDropdownField(
                                 label = null,
@@ -364,6 +415,66 @@ fun AgentSettingsScreen(
                         )
                     }
 
+                    // Chosen Chat picker models (multi-model)
+                    if (pinnedModels.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Chat picker models (${pinnedModels.size}/4 shown in Chat)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = semantic.textSecondary
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                pinnedModels.forEach { pm ->
+                                    val active = pm.modelId == selectedModel
+                                    Surface(
+                                        onClick = { selectedModel = pm.modelId },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (active) semantic.amberContainer else semantic.cardContainer,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (active) semantic.amber else semantic.borderSubtle
+                                        )
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = pm.modelId,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 11.5.sp
+                                                ),
+                                                color = if (active) semantic.amber else semantic.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { onToggleModelPinned(agent.id, pm.modelId, false) }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Close,
+                                                    contentDescription = "Remove ${pm.modelId} from picker",
+                                                    tint = semantic.textSecondary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Status counts + manual toggle link
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -391,21 +502,24 @@ fun AgentSettingsScreen(
                             )
                         }
 
-                        Text(
-                            text = if (manualModelEntry) "Pick from list" else "Type manually instead",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = semantic.amber,
-                                fontWeight = FontWeight.Medium,
-                                textDecoration = TextDecoration.Underline
-                            ),
-                            modifier = Modifier
-                                .clickable { manualModelEntry = !manualModelEntry }
-                                .padding(vertical = 4.dp)
-                        )
+                        if (models.isNotEmpty()) {
+                            Text(
+                                text = if (manualModelEntry) "Pick from list" else "Add / type model manually",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = semantic.amber,
+                                    fontWeight = FontWeight.Medium,
+                                    textDecoration = TextDecoration.Underline
+                                ),
+                                modifier = Modifier
+                                    .clickable { manualModelEntry = !manualModelEntry }
+                                    .padding(vertical = 4.dp)
+                                    .testTag("settings_toggle_manual_model")
+                            )
+                        }
                     }
 
                     Text(
-                        text = "Test icon pings every model, 6 at a time · each max 1:30 then auto-stops (timed out, separate from 404/429/503) · tap a model to select it.",
+                        text = "Test icon pings every model, 6 at a time · bookmark models below to choose multiple models for the Chat picker.",
                         style = MaterialTheme.typography.bodySmall,
                         color = semantic.textSecondary
                     )
@@ -557,9 +671,9 @@ fun AgentSettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = model.modelId,
@@ -570,13 +684,26 @@ fun AgentSettingsScreen(
                                 color = semantic.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier.weight(1f)
                             )
                             Text(
                                 text = "not tested",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = semantic.textSecondary
                             )
+                            IconButton(
+                                onClick = {
+                                    onToggleModelPinned(agent.id, model.modelId, !model.inPicker)
+                                },
+                                modifier = Modifier.testTag("model_pin_btn_${model.modelId}")
+                            ) {
+                                Icon(
+                                    imageVector = if (model.inPicker) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                                    contentDescription = if (model.inPicker) "Remove from picker" else "Add to picker",
+                                    tint = if (model.inPicker) semantic.amber else semantic.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -676,7 +803,10 @@ fun AgentSettingsScreen(
                                                 model = model,
                                                 isSelected = model.modelId == selectedModel,
                                                 isFastest = model.modelId == fastestModel?.modelId,
-                                                onClick = { selectedModel = model.modelId }
+                                                onClick = { selectedModel = model.modelId },
+                                                onTogglePinned = {
+                                                    onToggleModelPinned(agent.id, model.modelId, !model.inPicker)
+                                                }
                                             )
                                         }
                                 }
@@ -765,6 +895,17 @@ fun AgentSettingsScreen(
             }
         }
 
+            TopFloatingBar(
+                showBack = true,
+                onLeftClick = onBack,
+                onCallClick = onOpenCall,
+                isScrolled = isScrolled,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(2f)
+            )
+        }
+
         // Clean bottom Cancel / Save agent row (no heavy black bar / divider matching web .sheet-actions-fixed)
         Row(
             modifier = Modifier
@@ -838,7 +979,8 @@ private fun GroupedModelCard(
     model: ModelEntryEntity,
     isSelected: Boolean,
     isFastest: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onTogglePinned: () -> Unit
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val borderColor = if (isSelected) semantic.amber else semantic.borderSubtle
@@ -852,7 +994,7 @@ private fun GroupedModelCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -901,10 +1043,10 @@ private fun GroupedModelCard(
                 )
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (model.latencyMs != null) {
                     Text(
@@ -921,6 +1063,17 @@ private fun GroupedModelCard(
                     "FAILED", "TIMEOUT" -> TickCircleBadge(
                         passed = false,
                         contentDescription = "Failed"
+                    )
+                }
+                IconButton(
+                    onClick = onTogglePinned,
+                    modifier = Modifier.testTag("model_pin_btn_${model.modelId}")
+                ) {
+                    Icon(
+                        imageVector = if (model.inPicker) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (model.inPicker) "Remove from picker" else "Add to picker",
+                        tint = if (model.inPicker) semantic.amber else semantic.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

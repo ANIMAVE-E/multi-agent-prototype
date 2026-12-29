@@ -4,6 +4,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,7 +31,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -58,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,21 +90,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.local.AgentEntity
 import com.example.data.local.ChatMessageEntity
+import com.example.data.local.ModelEntryEntity
+import com.example.ui.AppViewModel
 import com.example.ui.components.AgentGlyph
 import com.example.ui.components.FormattedMarkdownText
 import com.example.ui.components.OutlinedPillButton
 import com.example.ui.components.PrimaryPillButton
 import com.example.ui.components.TopFloatingBar
-import com.example.ui.theme.BlueGreyBorder
-import com.example.ui.theme.BlueGreyDeep
-import com.example.ui.theme.BlueGreyHighlight
-import com.example.ui.theme.BlueGreyMid
 import com.example.ui.theme.ComposerContextPurple
 import com.example.ui.theme.ComposerSendDisabled
 import com.example.ui.theme.ComposerSendDisabledText
@@ -108,11 +111,45 @@ import com.example.ui.theme.ComposerSendEnabled
 import com.example.ui.theme.ComposerSendEnabledText
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MultiAgentThemeTokens
+import kotlin.math.PI
+import kotlin.math.sin
+
+internal fun computeTopPickerModels(
+    agent: AgentEntity?,
+    agentModels: List<ModelEntryEntity>
+): List<ModelEntryEntity> {
+    if (agent == null) return emptyList()
+    val ordered = linkedMapOf<String, ModelEntryEntity>()
+    val current = agent.selectedModel.trim()
+
+    // 1. User-pinned multi-models
+    agentModels.filter { it.inPicker }
+        .sortedWith(compareBy({ it.modelId != current }, { it.testStatus != "WORKING" }, { it.latencyMs ?: Long.MAX_VALUE }))
+        .forEach { ordered.putIfAbsent(it.modelId, it) }
+
+    // 2. Currently active model on agent
+    if (current.isNotBlank() && !ordered.containsKey(current)) {
+        val existing = agentModels.firstOrNull { it.modelId == current }
+            ?: ModelEntryEntity(agentId = agent.id, modelId = current, category = "Fast everyday")
+        ordered.putIfAbsent(current, existing)
+    }
+
+    // 3. Working models (fastest first)
+    agentModels.filter { it.testStatus == "WORKING" }
+        .sortedBy { it.latencyMs ?: Long.MAX_VALUE }
+        .forEach { ordered.putIfAbsent(it.modelId, it) }
+
+    // 4. Remaining cached models
+    agentModels.forEach { ordered.putIfAbsent(it.modelId, it) }
+
+    return ordered.values.take(4)
+}
 
 @Composable
 fun ChatScreen(
     agents: List<AgentEntity>,
     activeAgent: AgentEntity?,
+    allModels: List<ModelEntryEntity> = emptyList(),
     messages: List<ChatMessageEntity>,
     isSending: Boolean,
     prefillText: String?,
@@ -120,17 +157,30 @@ fun ChatScreen(
     onOpenDrawer: () -> Unit,
     onOpenCall: () -> Unit,
     onSelectAgent: (String) -> Unit,
+    onSelectModel: (agentId: String, modelId: String) -> Unit = { _, _ -> },
     onOpenAgentSettings: (String) -> Unit,
     onSendMessage: (text: String, attachmentName: String?, attachmentMime: String?) -> Unit
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val isScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4 }
+    }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     var inputText by remember { mutableStateOf("") }
     var attachedName by remember { mutableStateOf<String?>(null) }
     var attachedMime by remember { mutableStateOf<String?>(null) }
     var showAgentMenu by remember { mutableStateOf(false) }
+    var showModelMenu by remember { mutableStateOf(false) }
+
+    val agentModels = remember(allModels, activeAgent?.id) {
+        if (activeAgent == null) emptyList() else allModels.filter { it.agentId == activeAgent.id }
+    }
+    val pickerModels = remember(activeAgent, agentModels) {
+        computeTopPickerModels(activeAgent, agentModels)
+    }
 
     LaunchedEffect(prefillText) {
         if (!prefillText.isNullOrBlank()) {
@@ -140,8 +190,9 @@ fun ChatScreen(
     }
 
     LaunchedEffect(messages.size, isSending) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+        val total = messages.size + (if (isSending) 1 else 0)
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
         }
     }
 
@@ -168,19 +219,8 @@ fun ChatScreen(
             .background(bgColor)
             .imePadding()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
-            TopFloatingBar(
-                showBack = false,
-                showLeftButton = false,
-                onLeftClick = onOpenDrawer,
-                onCallClick = onOpenCall
-            )
-
-            // Message Thread or Clean Not-Configured Empty State
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Message Thread or Clean Not-Configured Empty State + Localized Frosted Top Header
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -193,7 +233,8 @@ fun ChatScreen(
                             val id = activeAgent?.id ?: "main-agent"
                             onOpenAgentSettings(id)
                         },
-                        onSwitchPrompt = { prompt -> inputText = prompt }
+                        onSwitchPrompt = { prompt -> inputText = prompt },
+                        modifier = Modifier.padding(top = statusTop + 56.dp)
                     )
                 } else {
                     LazyColumn(
@@ -205,7 +246,7 @@ fun ChatScreen(
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
-                            top = 12.dp,
+                            top = statusTop + 66.dp,
                             bottom = 18.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -220,11 +261,22 @@ fun ChatScreen(
                         }
                         if (isSending) {
                             item(key = "sending_indicator") {
-                                SendingBubble(activeAgent = activeAgent)
+                                ThinkingDotsBubble(activeAgent = activeAgent)
                             }
                         }
                     }
                 }
+
+                TopFloatingBar(
+                    showBack = false,
+                    showLeftButton = false,
+                    onLeftClick = onOpenDrawer,
+                    onCallClick = onOpenCall,
+                    isScrolled = isScrolled,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(2f)
+                )
             }
 
             // Bottom Backdrop (exact web fade: 0 -> .55 -> .92 -> solid to bottom) + Overlapping Composer & Shelf
@@ -255,6 +307,7 @@ fun ChatScreen(
                     ComposerWithOverlaidShelf(
                         agents = agents,
                         activeAgent = activeAgent,
+                        pickerModels = pickerModels,
                         inputText = inputText,
                         onInputChange = { inputText = it },
                         attachedName = attachedName,
@@ -265,13 +318,18 @@ fun ChatScreen(
                         isSending = isSending,
                         showAgentMenu = showAgentMenu,
                         onToggleAgentMenu = { showAgentMenu = it },
+                        showModelMenu = showModelMenu,
+                        onToggleModelMenu = { showModelMenu = it },
                         onSelectAgent = onSelectAgent,
+                        onSelectModel = { modelId ->
+                            val agentId = activeAgent?.id
+                            if (agentId != null) {
+                                onSelectModel(agentId, modelId)
+                            }
+                        },
                         onOpenDrawer = onOpenDrawer,
                         onAttachClick = { documentPicker.launch(arrayOf("*/*")) },
                         onMicClick = onOpenCall,
-                        onOpenAgentSettings = {
-                            onOpenAgentSettings(activeAgent?.id ?: "main-agent")
-                        },
                         onSend = {
                             val canSend = (inputText.isNotBlank() || !attachedName.isNullOrBlank()) && !isSending
                             if (canSend) {
@@ -292,6 +350,7 @@ fun ChatScreen(
 private fun ComposerWithOverlaidShelf(
     agents: List<AgentEntity>,
     activeAgent: AgentEntity?,
+    pickerModels: List<ModelEntryEntity>,
     inputText: String,
     onInputChange: (String) -> Unit,
     attachedName: String?,
@@ -299,11 +358,13 @@ private fun ComposerWithOverlaidShelf(
     isSending: Boolean,
     showAgentMenu: Boolean,
     onToggleAgentMenu: (Boolean) -> Unit,
+    showModelMenu: Boolean,
+    onToggleModelMenu: (Boolean) -> Unit,
     onSelectAgent: (String) -> Unit,
+    onSelectModel: (String) -> Unit,
     onOpenDrawer: () -> Unit,
     onAttachClick: () -> Unit,
     onMicClick: () -> Unit,
-    onOpenAgentSettings: () -> Unit,
     onSend: () -> Unit
 ) {
     val semantic = MultiAgentThemeTokens.semantic
@@ -387,10 +448,13 @@ private fun ComposerWithOverlaidShelf(
                             DropdownMenu(
                                 expanded = showAgentMenu,
                                 onDismissRequest = { onToggleAgentMenu(false) },
+                                offset = DpOffset(0.dp, (-6).dp),
                                 containerColor = semantic.menuContainer,
                                 shape = RoundedCornerShape(16.dp),
                                 border = BorderStroke(1.dp, semantic.menuBorder),
-                                modifier = Modifier.widthIn(min = 196.dp, max = 260.dp)
+                                modifier = Modifier
+                                    .widthIn(min = 212.dp, max = 250.dp)
+                                    .testTag("chat_agent_picker_menu")
                             ) {
                                 agents.forEach { agent ->
                                     val isSelected = agent.id == activeAgent?.id
@@ -464,42 +528,141 @@ private fun ComposerWithOverlaidShelf(
                         }
                     }
 
-                    // Right: Exact web #modelBtn — CPU chip icon + model name or "Add API"
-                    val isConfigured = activeAgent?.isConfigured == true && activeAgent.selectedModel.isNotBlank()
-                    val modelOrAddApiText = if (isConfigured) {
-                        activeAgent.selectedModel
-                    } else {
-                        "Add API"
-                    }
+                    // Right: In-Chat Model Picker (CPU chip + model name / "Add API") — ALWAYS stays in Chat
+                    val hasSelectedModel = !activeAgent?.selectedModel.isNullOrBlank()
+                    val modelOrAddApiText = activeAgent?.selectedModel?.ifBlank { "Add API" } ?: "Add API"
 
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenAgentSettings)
-                            .padding(horizontal = 6.dp)
-                            .testTag("chat_model_chip"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Memory,
-                            contentDescription = null,
-                            tint = semantic.shelfText,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = modelOrAddApiText,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = if (isConfigured) JetBrainsMonoFamily else MaterialTheme.typography.bodySmall.fontFamily,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = if (isConfigured) semantic.textPrimary else semantic.shelfText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 160.dp)
-                        )
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onToggleModelMenu(true) }
+                                .padding(horizontal = 6.dp)
+                                .testTag("chat_model_chip"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Memory,
+                                contentDescription = null,
+                                tint = semantic.shelfText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = modelOrAddApiText,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = if (hasSelectedModel) JetBrainsMonoFamily else MaterialTheme.typography.bodySmall.fontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = if (hasSelectedModel) semantic.textPrimary else semantic.shelfText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 160.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showModelMenu,
+                            onDismissRequest = { onToggleModelMenu(false) },
+                            offset = DpOffset(0.dp, (-6).dp),
+                            containerColor = semantic.menuContainer,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, semantic.menuBorder),
+                            modifier = Modifier
+                                .widthIn(min = 216.dp, max = 256.dp)
+                                .testTag("chat_model_picker_menu")
+                        ) {
+                            if (pickerModels.isEmpty()) {
+                                DropdownMenuItem(
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = "No models saved yet",
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = semantic.textPrimary
+                                            )
+                                            Text(
+                                                text = "Load or add models in Agent Settings",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                                color = semantic.textSecondary
+                                            )
+                                        }
+                                    },
+                                    onClick = { onToggleModelMenu(false) }
+                                )
+                            } else {
+                                pickerModels.take(4).forEach { modelEntry ->
+                                    val isSelected = modelEntry.modelId == activeAgent?.selectedModel
+                                    DropdownMenuItem(
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        text = {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(
+                                                        if (isSelected && semantic.isDark) Color.White.copy(alpha = 0.06f)
+                                                        else Color.Transparent
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = modelEntry.modelId,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                                            fontFamily = JetBrainsMonoFamily,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                                        ),
+                                                        color = if (isSelected) semantic.textPrimary else semantic.textSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (modelEntry.testStatus == "WORKING" && modelEntry.latencyMs != null) {
+                                                        Text(
+                                                            text = AppViewModel.formatLatency(modelEntry.latencyMs),
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                            color = semantic.green
+                                                        )
+                                                    }
+                                                }
+                                                if (isSelected) {
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .size(22.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                if (semantic.isDark) Color.White else semantic.textPrimary
+                                                            )
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = "Model selected",
+                                                            tint = if (semantic.isDark) Color.Black else Color.White,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onClick = {
+                                            onToggleModelMenu(false)
+                                            onSelectModel(modelEntry.modelId)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -546,25 +709,6 @@ private fun ComposerWithOverlaidShelf(
                     }
                     .testTag("chat_composer_card")
             ) {
-                // Glossy blue-grey orb (.composer-orb) top-right, clickable to open drawer like web
-                Box(
-                    contentAlignment = Alignment.TopEnd,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(topEnd = 16.dp, bottomStart = 20.dp))
-                        .clickable(
-                            onClickLabel = stringResource(R.string.cd_open_menu),
-                            onClick = onOpenDrawer
-                        )
-                        .testTag("chat_composer_orb_button")
-                ) {
-                    GlossyBlueGreyOrb(
-                        pulsing = isSending,
-                        modifier = Modifier.padding(top = 6.dp, end = 6.dp)
-                    )
-                }
-
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -574,7 +718,7 @@ private fun ComposerWithOverlaidShelf(
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = if (semantic.isDark) Color.White.copy(alpha = 0.08f) else semantic.pillContainer,
-                            modifier = Modifier.padding(bottom = 8.dp, end = 26.dp)
+                            modifier = Modifier.padding(bottom = 8.dp, end = 10.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -620,7 +764,7 @@ private fun ComposerWithOverlaidShelf(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 34.dp)
-                            .padding(start = 2.dp, end = 28.dp, top = 2.dp, bottom = 6.dp)
+                            .padding(start = 2.dp, end = 10.dp, top = 2.dp, bottom = 6.dp)
                             .testTag("chat_message_input"),
                         decorationBox = { innerTextField ->
                             Box {
@@ -699,60 +843,7 @@ private fun ComposerWithOverlaidShelf(
     }
 }
 
-@Composable
-private fun GlossyBlueGreyOrb(
-    pulsing: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val alpha = if (pulsing) {
-        val transition = rememberInfiniteTransition(label = "glossyOrbPulse")
-        val value by transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.45f,
-            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-            label = "glossyOrbAlpha"
-        )
-        value
-    } else 1f
-
-    Canvas(
-        modifier = modifier
-            .size(11.dp) // exact web .composer-orb::before width/height: 11px
-            .alpha(alpha)
-            .testTag("chat_composer_status_dot")
-    ) {
-        val r = size.minDimension / 2f
-        val center = Offset(size.width / 2f, size.height / 2f)
-        // Exact web radial-gradient(circle at 31% 22%, #7d879c, #374359 45%, #1b2535 96%)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to BlueGreyHighlight,
-                    0.45f to BlueGreyMid,
-                    0.96f to BlueGreyDeep,
-                    1.0f to BlueGreyDeep
-                ),
-                center = Offset(size.width * 0.31f, size.height * 0.22f),
-                radius = r * 1.45f
-            ),
-            radius = r,
-            center = center
-        )
-        // Exact web border: 0.5px solid #9590b5
-        drawCircle(
-            color = BlueGreyBorder,
-            radius = r - 0.3.dp.toPx(),
-            center = center,
-            style = Stroke(width = 0.6.dp.toPx())
-        )
-        // Subtle specular sheen matching inset 0 1px 1px #ffffff2b
-        drawCircle(
-            color = Color.White.copy(alpha = 0.24f),
-            radius = r * 0.20f,
-            center = Offset(size.width * 0.33f, size.height * 0.28f)
-        )
-    }
-}
+// (Removed top-right composer orb button per user request)
 
 @Composable
 private fun DoubleRingSendButton(
@@ -860,11 +951,12 @@ private fun DoubleRingSendButton(
 private fun ChatEmptyState(
     activeAgent: AgentEntity?,
     onConfigure: () -> Unit,
-    onSwitchPrompt: (String) -> Unit
+    onSwitchPrompt: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1061,7 +1153,9 @@ private fun MessageBubbleItem(
                                 )
                             }
                         }
-                        if (!message.diagramJson.isNullOrBlank()) {
+                        if (!message.diagramJson.isNullOrBlank() && message.diagramJson.contains("\"kind\"")) {
+                            UniversalOutputWindow(outputJson = message.diagramJson, modifier = Modifier.padding(bottom = 10.dp))
+                        } else if (!message.diagramJson.isNullOrBlank()) {
                             PipelineDiagramWindow(
                                 diagramJson = message.diagramJson,
                                 modifier = Modifier.padding(bottom = 10.dp)
@@ -1097,6 +1191,32 @@ private data class DiagramEdgeVisual(
  * Strictly diagram-only window inside chat message for showing pipeline DAG work.
  * Contains zero pills, zero buttons, and zero editing controls.
  */
+@Composable
+private fun UniversalOutputWindow(outputJson: String, modifier: Modifier = Modifier) {
+    val semantic = MultiAgentThemeTokens.semantic
+    val parsed = remember(outputJson) {
+        runCatching { org.json.JSONObject(outputJson) }.getOrNull()
+    } ?: return
+    val kind = parsed.optString("kind", "diagram")
+    val title = parsed.optString("title")
+    val content = parsed.optString("content")
+    val url = parsed.optString("url")
+    Surface(shape = RoundedCornerShape(14.dp), color = semantic.inputContainer,
+        border = BorderStroke(1.dp, semantic.borderSubtle), modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleSmall, color = semantic.textPrimary)
+            when (kind) {
+                "image", "video" -> Text(url.ifBlank { content }, color = semantic.textPrimary,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp))
+                else -> Text(content, color = semantic.textPrimary,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = if (kind == "table" || kind == "code" || kind == "html") JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
+                        fontSize = 13.sp, lineHeight = 19.sp))
+            }
+        }
+    }
+}
+
 @Composable
 private fun PipelineDiagramWindow(
     diagramJson: String,
@@ -1250,9 +1370,24 @@ private fun PipelineDiagramWindow(
 }
 
 @Composable
-private fun SendingBubble(activeAgent: AgentEntity?) {
+private fun ThinkingDotsBubble(activeAgent: AgentEntity?) {
     val semantic = MultiAgentThemeTokens.semantic
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val infiniteTransition = rememberInfiniteTransition(label = "thinkingDots")
+    val phase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "thinkingPhase"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chat_thinking_indicator")
+    ) {
         Text(
             text = "${activeAgent?.name ?: "Leader"}  •  ${activeAgent?.selectedModel.orEmpty()}",
             style = MaterialTheme.typography.labelMedium,
@@ -1267,18 +1402,21 @@ private fun SendingBubble(activeAgent: AgentEntity?) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = semantic.textPrimary
-                )
-                Text(
-                    text = "Waiting for endpoint response…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = semantic.textSecondary
-                )
+                for (index in 0..2) {
+                    val shifted = (phase + index * 0.22f) % 1f
+                    val wave = ((sin(shifted * 2f * PI.toFloat()) + 1f) * 0.5f)
+                    val dotAlpha = 0.28f + 0.72f * wave
+                    val dotScale = 0.80f + 0.35f * wave
+                    Box(
+                        modifier = Modifier
+                            .size((7f * dotScale).dp)
+                            .alpha(dotAlpha)
+                            .clip(CircleShape)
+                            .background(semantic.textPrimary)
+                    )
+                }
             }
         }
     }
