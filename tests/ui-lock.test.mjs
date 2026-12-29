@@ -125,6 +125,8 @@ check('diagram always in chat connected or not', ['board-card','mountConnectedCa
 check('board card edits go to connected board', ['boardCardSend','refreshConnectedCard','stateToElements','Add note','Laser'].every(x=>html.includes(x)));
 check('rich chat cards table code chart', ['rich-card','rich-table','code-card','chart-card','draw_chart','DRAW_CHART','data-rich','Preview'].every(x=>html.includes(x)));
 check('cards persist close/open re-render', html.includes('Persistence fix: chat history is first rendered') && html.includes('renderChatForTarget();}catch(e){}') && html.includes('spec.uid') && html.includes('flushState();'));
+check('displayed model equals selected everywhere', ['displayed model = selected model','Displayed = selected: active model always in picker','model-name','model:leader.model','opts.model||leader.model'].every(x=>html.includes(x)));
+check('chat window bugs fit table scroll stale', ['Readable first: never shrink text tiny','data-cact=\"fit\"','data-cact=\"expand\"','white-space:normal;overflow-wrap:anywhere','cleanStale','fitComposerSpace','nearBottom'].every(x=>html.includes(x)));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

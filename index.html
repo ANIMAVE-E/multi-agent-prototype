@@ -2155,7 +2155,7 @@ function loadState(){
       if(Array.isArray(data.histories[k]))
         histories[k]=data.histories[k].filter(function(m){
           return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';
-        }).slice(-100);
+        }).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};}).slice(-100);
     });
   }
   if(!histories[agents[0].id])histories[agents[0].id]=[];
@@ -3078,7 +3078,7 @@ function renderChatForTarget(){
   chatBoxEl.innerHTML='';
   hist.forEach(function(m){
     if(m.role==='user')addUserMsg(m.content);
-    else if(m.role==='assistant')addAgentMsg(m.content,{},a);
+    else if(m.role==='assistant')addAgentMsg(m.content,{model:m.model||''},a);
   });
 }
 function addUserMsg(text){
@@ -3094,7 +3094,7 @@ function addAgentMsg(text,opts,agent){
   var d=document.createElement('div');d.className='msg'+(opts.error?' is-error':'');
   d.innerHTML='<span class="avatar">'+esc((leader.name||'M').trim().charAt(0).toUpperCase())+'</span>'
     +'<div class="body"><div class="who">'+esc(leader.leader?'Leader':leader.name)
-    +(leader.model?' <span>· '+esc(leader.model)+'</span>':'')+'</div>'
+    +((opts.model||leader.model)?' <span>· '+esc(opts.model||leader.model)+'</span>':'')+'</div>'
     +'<div class="text">'+(opts.thinking
         ? '<span class="thinking" aria-label="'+esc(leader.name)+' is thinking"><i></i><i></i><i></i></span>'
         : fmtText(text))+'</div>'
@@ -3901,8 +3901,8 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
         return text;});
   work.then(function(reply){
     thinking.remove();
-    hist.push({role:'assistant',content:reply});saveState();
-    if(targetAgent()===leader)addAgentMsg(reply,{},leader);
+    hist.push({role:'assistant',content:reply,model:leader.model});saveState();
+    if(targetAgent()===leader)addAgentMsg(reply,{model:leader.model},leader);
     if(onReply)onReply(reply,null);
   }).catch(function(err){
     if(onReply)onReply(null,err);
@@ -4354,7 +4354,7 @@ function renderShelf(){
       +providerIcon(a)+'<span>'+esc(a.name)+'</span><small>'+esc(a.leader?'Leader':(a.role||'Employee'))+(a.model?' · '+esc(a.model):'')+'</small>'
       +(a.id===targetId?'<span class="kc-check" aria-hidden="true">✓</span>':'')+'</button>';}).join('');
   var provAgent=cur.provider?cur:(ready[0]||cur); /* selected agent provider icon */
-  $('modelBtn').innerHTML=(providerIcon(provAgent)||cicon('spark'));
+  $('modelBtn').innerHTML=(providerIcon(provAgent)||cicon('spark'))+(cur.model?'<span class="model-name">'+esc(cur.model)+'</span>':'<span class="model-name">Add API</span>'); /* displayed model = selected model */
   $('modelBtn').title=(cur.model?'Model: '+cur.model+' · Effort '+effort:'Please enter your API in settings');
   $('modelBtn').setAttribute('aria-label',$('modelBtn').title);
   var effortHTML='<div class="kc-menu-heading">Thinking effort · <span id="effortVal">'+esc(effort)+'</span></div>'
@@ -4362,7 +4362,9 @@ function renderShelf(){
     +'<div class="effort-ticks">'+EFFORTS.map(function(v){return '<span class="'+(v===effort?'is-on':'')+'">'+v+'</span>';}).join('')+'</div>';
   var top4=(cur.apiKey&&cur.provider)?pickerTopModels(cur):[];
   var userPicks=(cur.pickerModels||[]).filter(Boolean);
-  var pickerList=userPicks.length?userPicks.map(function(m){var t=top4.filter(function(x){return x.model===m;})[0];return {model:m,label:t?t.label:'Added by you',ms:t?t.ms:0};}):top4;
+  var pickerList=userPicks.length?userPicks.map(function(m){var t=top4.filter(function(x){return x.model===m;})[0];return {model:m,label:t?t.label:'Added by you',ms:t?t.ms:0};}):top4.slice();
+  /* Displayed = selected: active model always in picker with checkmark, even if not user-added (fable-5.1 vs gpt-6.2-astra mismatch fix). */
+  if(cur.model&&!pickerList.some(function(x){return x.model===cur.model;}))pickerList.unshift({model:cur.model,label:'Selected',ms:0});
   var addRow='<div class="picker-add-row"><button type="button" class="picker-add-btn" data-picker-add aria-label="Add models to picker">+ Add models</button></div>';
   $('modelMenu').innerHTML=(pickerList.length
     ? '<div class="kc-menu-heading">'+esc(cur.name)+' · '+esc(cur.provider)+(userPicks.length?' — your models':' — top models')+'</div>'
@@ -4390,7 +4392,7 @@ $('modelMenu').addEventListener('click',function(e){
      Never open Agent Settings from the picker. */
   var a=targetAgent();a.model=b.dataset.pickerModel;
   closeMenus();controlsSig='';shelfSig='';
-  renderAgents();renderControls();renderShelf();saveState();
+  renderAgents();renderControls();renderShelf();flushState();
   toast('Model selected: '+a.model+' ('+a.name+').');
 });
 $('modelMenu').addEventListener('input',function(e){
@@ -6508,7 +6510,7 @@ function drawDiagramTool(args){
   var fence='```diagram\n'+JSON.stringify(spec)+'\n```';
   try{
     var hist=histFor(targetAgent());
-    hist.push({role:'assistant',content:fence});flushState();
+    hist.push({role:'assistant',content:fence,model:targetAgent().model});flushState();
     addAgentMsg(fence,{},targetAgent());
     hydrateDiagrams(document);
   }catch(e){}
@@ -6601,7 +6603,14 @@ function specToElements(spec){
   var L=diagramLayout(spec),els=[];
   L.edges.forEach(function(e,i){els.push({id:'e'+i,type:'arrow',from:e.from,to:e.to,label:e.label,color:'#E4E4E7'});});
   var shapeById={};(spec.nodes||[]).forEach(function(n){shapeById[String(n.id)]=n.shape;});
-  L.nodes.forEach(function(n){els.push({id:n.id,type:shapeById[n.id]||'rect',x:n.x,y:n.y+34,w:n.w,h:n.h,
+  var vertical=window.innerWidth<640&&Math.max.apply(null,L.nodes.map(function(n){return n.depth;}).concat([0]))>=2;
+  var rows={};L.nodes.forEach(function(n){(rows[n.depth]=rows[n.depth]||[]).push(n);});
+  var maxCols=Math.max.apply(null,Object.keys(rows).map(function(k){return rows[k].length;}).concat([1]));
+  L.nodes.forEach(function(n){
+    var x=n.x,y=n.y+34;
+    if(vertical){var row=rows[n.depth],idx=row.indexOf(n);
+      x=24+idx*190+(maxCols-row.length)*95;y=24+n.depth*104;}
+    els.push({id:n.id,type:shapeById[n.id]||'rect',x:x,y:y,w:n.w,h:n.h,
     label:n.label,fill:BOARD_FILLS[n.i%BOARD_FILLS.length],color:'#FFFFFF'});});
   return els;
 }
@@ -6609,10 +6618,10 @@ function boardElSVG(el,byId,sel,live,idx){
   var c=el.color||'#fff',g='<g class="board-el'+(sel?' sel':'')+(live?' live':'')+'" data-el="'+esc(el.id)+'"'+(live?' style="animation-delay:'+(idx*0.14)+'s"':'')+'>';
   if(el.type==='arrow'){
     var a=byId[el.from],b=byId[el.to],x1,y1,x2,y2;
-    if(a&&b){x1=a.x+a.w;y1=a.y+a.h/2;x2=b.x;y2=b.y+b.h/2;}
+    if(a&&b){if(b.y>a.y+a.h-4){x1=a.x+a.w/2;y1=a.y+a.h;x2=b.x+b.w/2;y2=b.y;}else{x1=a.x+a.w;y1=a.y+a.h/2;x2=b.x;y2=b.y+b.h/2;}}
     else{x1=el.x1;y1=el.y1;x2=el.x2;y2=el.y2;}
-    var mx=(x1+x2)/2;
-    g+='<path d="M'+x1+' '+y1+' C'+mx+' '+y1+','+mx+' '+y2+','+(x2-5)+' '+y2+'" fill="none" stroke="'+c+'" stroke-width="2.4" marker-end="url(#barr)"/>';
+    var mx=(x1+x2)/2,my=(y1+y2)/2,vert=Math.abs(y2-y1)>Math.abs(x2-x1);
+    g+='<path d="M'+x1+' '+y1+' C'+(vert?x1+' '+my+','+x2+' '+my+','+x2+' '+(y2-5):mx+' '+y1+','+mx+' '+y2+','+(x2-5)+' '+y2)+'" fill="none" stroke="'+c+'" stroke-width="2.4" marker-end="url(#barr)"/>';
     if(el.label)g+='<text x="'+mx+'" y="'+((y1+y2)/2-7)+'" fill="#FDE68A" font-size="12" font-weight="600" text-anchor="middle" font-family="Inter,sans-serif">'+esc(el.label)+'</text>';
   }else if(el.type==='pencil'){
     g+='<polyline points="'+el.points.map(function(p){return p[0]+','+p[1];}).join(' ')+'" fill="none" stroke="'+c+'" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>';
@@ -6678,6 +6687,8 @@ function mountConnectedCard(card,spec){
   card.className='board-card';
   /* Diagram ALWAYS renders in chat, connected or not. Connected board is extra. */
   card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Diagram')+'</b>'
+    +'<button type="button" data-cact="fit" title="Fit whole diagram / reset zoom">Fit</button><button type="button" data-cact="expand">Fullscreen</button>'
+    +'<button type="button" data-cact="mode">Move</button><button type="button" data-cact="undo" aria-label="Undo">↩</button><button type="button" data-cact="redo" aria-label="Redo">↪</button>'
     +(connected?'<button type="button" data-cact="draw">Draw on board</button>'
       +'<button type="button" data-cact="state">Refresh board</button>'
       +'<button type="button" data-cact="note">Add note</button>'
@@ -6688,21 +6699,86 @@ function mountConnectedCard(card,spec){
     +'<div class="board-status" style="padding:8px 12px;color:#A1A1AA;font-size:12.5px">'
     +(connected?'Also sent to connected Study Lab Board ('+esc(boardPairing.surface||'web')+').'
       :'Diagram in chat. Connect Study Lab Board via MCP only if you also want it there.')
-    +'</div>';
+    +'</div>'
+    +'<details class="board-outline"><summary>Text outline</summary><ul>'
+    +(spec.nodes||[]).map(function(n){return '<li>'+esc(n.label)+'</li>';}).join('')
+    +(spec.edges||[]).map(function(e){return '<li>'+esc(e.from)+' → '+esc(e.to)+(e.label?' ('+esc(e.label)+')':'')+'</li>';}).join('')
+    +'</ul></details>'
+    +'<div class="board-sheet" hidden><input type="text" aria-label="Edit label"><button type="button" data-sheet="save">Save</button><button type="button" data-sheet="cancel">Cancel</button></div>';
   var viewEl=card.querySelector('.board-view');
   var statusEl=card.querySelector('.board-status');
   function showEls(els,note){
-    var maxX=0,maxY=0;els.forEach(function(e){maxX=Math.max(maxX,(e.x||Math.max(e.x1||0,e.x2||0))+(e.w||0));maxY=Math.max(maxY,(e.y||Math.max(e.y1||0,e.y2||0))+(e.h||0));});
-    var vw=viewEl.clientWidth||card.clientWidth||330;var k=maxX>0?Math.max(0.18,Math.min(0.95,(vw-44)/maxX)):0.55;
-    viewEl.innerHTML=boardSVG(els,{x:8,y:8,k:k},null,false);
+    card._els=els;
+    var minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+    els.forEach(function(e){var x1=e.x!=null?e.x:Math.min(e.x1||0,e.x2||0),y1=e.y!=null?e.y:Math.min(e.y1||0,e.y2||0);
+      var x2=e.x!=null?e.x+(e.w||0):Math.max(e.x1||0,e.x2||0),y2=e.y!=null?e.y+(e.h||0):Math.max(e.y1||0,e.y2||0);
+      minX=Math.min(minX,x1);minY=Math.min(minY,y1);maxX=Math.max(maxX,x2);maxY=Math.max(maxY,y2);});
+    if(!isFinite(minX)){minX=0;minY=0;maxX=320;maxY=160;}
+    var w=Math.max(80,maxX-minX),h=Math.max(60,maxY-minY);
+    var vw=viewEl.clientWidth||card.clientWidth||330;
+    var kFit=Math.min(1,(vw-16)/w);
+    /* Readable first: never shrink text tiny. Wide flow pans sideways inside
+       card; Fit button shows whole diagram. Height fits content, no empty. */
+    var k=card._fit?kFit:Math.max(kFit,Math.min(0.85,Math.max(0.62,300/w)));
+    card._k=k;var iw=Math.ceil(w*k+16),ih=Math.ceil(h*k+16);
+    viewEl.innerHTML='<div class="board-pan" style="width:'+iw+'px;height:'+ih+'px">'
+      +boardSVG(els,{x:8-k*minX,y:8-k*minY,k:k},null,false)+'</div>';
+    var svg=viewEl.querySelector('svg');if(svg){svg.style.width=iw+'px';svg.style.height=ih+'px';}
+    viewEl.style.height=Math.min(ih,430)+'px';
     if(note)statusEl.textContent=note;
   }
-  showEls(specToElements(spec));requestAnimationFrame(function(){showEls(specToElements(spec));});
+  card._mode='edit';card._undo=[];card._redo=[];
+  function persistEls(){try{var all=JSON.parse(localStorage.getItem('multi-agent-board-edits')||'{}');
+    all[boardId(spec)]=card._els;localStorage.setItem('multi-agent-board-edits',JSON.stringify(all));}catch(e){}}
+  function savedEls(){try{var all=JSON.parse(localStorage.getItem('multi-agent-board-edits')||'{}');
+    var v=all[boardId(spec)];return Array.isArray(v)&&v.length?v:null;}catch(e){return null;}}
+  function applyEls(els,record){if(record&&card._els){card._undo.push(JSON.stringify(card._els));card._redo=[];}
+    showEls(els);persistEls();}
+  card._applyEls=applyEls;
+  var initial=savedEls()||specToElements(spec);
+  showEls(initial);requestAnimationFrame(function(){if(!card._touched)showEls(savedEls()||specToElements(spec));});
+  var sheet=card.querySelector('.board-sheet'),sheetInput=sheet.querySelector('input'),sheetEl=null;
+  sheet.querySelector('[data-sheet="cancel"]').onclick=function(){sheet.hidden=true;};
+  sheet.querySelector('[data-sheet="save"]').onclick=function(){
+    if(sheetEl){var els=JSON.parse(JSON.stringify(card._els));
+      var t=els.filter(function(e){return e.id===sheetEl;})[0];
+      if(t){t.label=sheetInput.value;card._touched=1;applyEls(els,true);}}
+    sheet.hidden=true;};
+  var dragEl=null,dragStart=null,dragOrig=null;
+  viewEl.addEventListener('pointerdown',function(e){
+    var g=e.target.closest?e.target.closest('.board-el'):null;if(!g)return;
+    var el=(card._els||[]).filter(function(x){return x.id===g.dataset.el;})[0];
+    if(!el||el.type==='arrow')return;
+    if(card._mode==='move'){dragEl=el;dragStart={x:e.clientX,y:e.clientY};
+      dragOrig=JSON.stringify(card._els);e.preventDefault();}
+  });
+  viewEl.addEventListener('pointermove',function(e){
+    if(!dragEl)return;var k=card._k||0.7;
+    dragEl.x+=(e.clientX-dragStart.x)/k;dragEl.y+=(e.clientY-dragStart.y)/k;
+    dragStart={x:e.clientX,y:e.clientY};card._touched=1;showEls(card._els);
+  });
+  viewEl.addEventListener('pointerup',function(e){
+    if(dragEl){card._undo.push(dragOrig);card._redo=[];persistEls();dragEl=null;return;}
+    if(card._mode!=='edit')return;
+    var g=e.target.closest?e.target.closest('.board-el'):null;if(!g)return;
+    var el=(card._els||[]).filter(function(x){return x.id===g.dataset.el;})[0];
+    if(el&&el.label!=null&&el.type!=='arrow'){sheetEl=el.id;sheetInput.value=el.label;
+      sheet.hidden=false;sheetInput.focus();}
+  });
   card._showEls=showEls;card._status=statusEl;
   if(connected)refreshConnectedCard(card,spec);
   card.querySelectorAll('[data-cact]').forEach(function(b){b.onclick=function(){
     var act=b.dataset.cact;
-    if(act==='connect'){if(typeof setView==='function')setView('mcp',true);if(typeof closeDrawer==='function')closeDrawer();}
+    if(act==='mode'){card._mode=card._mode==='edit'?'move':'edit';
+      b.textContent=card._mode==='edit'?'Move':'Edit';
+      statusEl.textContent=card._mode==='move'?'Move mode: drag boxes.':'Edit mode: tap a box to edit its text.';}
+    else if(act==='undo'){if(card._undo.length){card._redo.push(JSON.stringify(card._els));
+      card._touched=1;showEls(JSON.parse(card._undo.pop()));}}
+    else if(act==='redo'){if(card._redo.length){card._undo.push(JSON.stringify(card._els));
+      card._touched=1;showEls(JSON.parse(card._redo.pop()));}}
+    else if(act==='fit'){card._fit=!card._fit;b.textContent=card._fit?'Readable':'Fit';if(card._els)card._showEls(card._els);viewEl.scrollLeft=0;}
+    else if(act==='expand'){var full=document.createElement('div');full.className='board-full';full.innerHTML='<div class="board-bar"><b>'+esc(spec.title||'Diagram')+'</b><button type="button">Close</button></div><div class="board-view" style="flex:1;overflow:auto"></div>';var fv=full.querySelector('.board-view');fv.innerHTML=viewEl.innerHTML;var fs=fv.querySelector('svg');if(fs){fs.style.width='100%';fs.style.height='auto';}full.querySelector('button').onclick=function(){full.remove();};document.body.appendChild(full);}
+    else if(act==='connect'){if(typeof setView==='function')setView('mcp',true);if(typeof closeDrawer==='function')closeDrawer();}
     else if(act==='refresh')mountConnectedCard(card,spec);
     else if(act==='state')refreshConnectedCard(card,spec);
     else if(act==='draw')boardCardSend(card,spec,specToDSL(spec),'Drawing on connected board…');
@@ -6791,8 +6867,8 @@ function tableHTML(rows){
   var cells=rows.map(function(r){return r.replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim();});});
   var head=cells[0],body=cells.slice(2);
   return '<div class="rich-card rich-table"><table><thead><tr>'
-    +head.map(function(h){return '<th>'+esc(h)+'</th>';}).join('')+'</tr></thead><tbody>'
-    +body.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>';}).join('')+'</tr>';}).join('')
+    +head.map(function(h){return '<th>'+esc(h).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>')+'</th>';}).join('')+'</tr></thead><tbody>'
+    +body.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+esc(c).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>')+'</td>';}).join('')+'</tr>';}).join('')
     +'</tbody></table></div>';
 }
 var _fmtRichPrev=fmtText;
@@ -6835,7 +6911,7 @@ function drawChartTool(args){
   args=args||{};
   if(!args.data||!args.data.length)return Promise.resolve('draw_chart needs data [{label,value}].');
   var fence='```chart\n'+JSON.stringify({type:args.type||'bar',title:args.title||'Chart',data:args.data})+'\n```';
-  try{var hist=histFor(targetAgent());hist.push({role:'assistant',content:fence});flushState();
+  try{var hist=histFor(targetAgent());hist.push({role:'assistant',content:fence,model:targetAgent().model});flushState();
     addAgentMsg(fence,{},targetAgent());}catch(e){}
   return Promise.resolve('Chart card shown in chat: "'+(args.title||'Chart')+'". Now explain it briefly.');
 }
@@ -6853,6 +6929,66 @@ if(typeof EMPLOYEE_TOOLS!=='undefined')EMPLOYEE_TOOLS.push(DRAW_CHART);
    Card mirrors connected Study Lab Board; history fence restores card. */
 try{renderChatForTarget();}catch(e){}
 setTimeout(function(){hydrateDiagrams(document);},60);
+</script>
+
+<style>
+/* Chat window bug fixes 2026-12-29 (composer card design untouched) */
+.model-name{display:inline-block;max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 11.5px Inter,sans-serif;color:#E4E4E7}
+@media(max-width:470px){.as-mbtn .model-name{display:inline-block;max-width:92px}}
+.board-card{scroll-margin-top:96px;max-width:100%}
+.board-bar b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.35}
+.board-bar button{min-height:44px;padding:10px 14px}
+.board-outline{padding:6px 12px;color:#A1A1AA;font-size:13px}.board-outline summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:#E4E4E7}
+.board-sheet{display:flex;gap:8px;padding:10px;border-top:1px solid #27272A}.board-sheet[hidden]{display:none}
+.board-sheet input{flex:1;min-width:0;min-height:44px;border-radius:10px;border:1px solid #3F3F46;background:#111116;color:#fff;padding:0 12px;font-size:15px}
+.board-sheet button{min-height:44px;border-radius:999px;border:1px solid #27272A;background:#fff;color:#000;padding:0 16px;font-weight:700}
+.board-view{height:auto;min-height:120px;overflow-x:auto;overflow-y:hidden;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+.board-view svg{position:relative;inset:auto;display:block}
+.board-pan{position:relative}
+.rich-table{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.rich-table table{table-layout:auto;min-width:0}
+.rich-table th,.rich-table td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:76px;vertical-align:top}
+.msg .body,.msg .text{min-width:0;overflow-wrap:anywhere}
+main#main{scroll-behavior:auto}
+body[data-view="chat"] #mainAgent{padding-bottom:170px}
+</style>
+<script>
+/* Scroll reliable + composer spacing measured + stale Add API cleanup */
+(function(){
+  var nearBottom=true;
+  function toBottom(){if(mainEl)mainEl.scrollTop=mainEl.scrollHeight;}
+  if(mainEl)mainEl.addEventListener('scroll',function(){
+    nearBottom=(mainEl.scrollHeight-mainEl.scrollTop-mainEl.clientHeight)<260;
+  },{passive:true});
+  var _scrollChat=scrollChat;
+  scrollChat=function(){nearBottom=true;requestAnimationFrame(toBottom);
+    setTimeout(toBottom,90);setTimeout(toBottom,320);};
+  if(window.MutationObserver&&chatBoxEl){
+    new MutationObserver(function(){if(nearBottom)requestAnimationFrame(toBottom);})
+      .observe(chatBoxEl,{childList:true,subtree:true});
+  }
+  function fitComposerSpace(){
+    var wrap=document.querySelector('.composer-wrap'),panel=$('mainAgent');
+    if(!wrap||!panel)return;
+    var h=wrap.offsetHeight||150;
+    panel.style.paddingBottom=(h+28)+'px';
+  }
+  fitComposerSpace();window.addEventListener('resize',fitComposerSpace);
+  if(window.ResizeObserver){var w=document.querySelector('.composer-wrap');
+    if(w)new ResizeObserver(fitComposerSpace).observe(w);}
+  setTimeout(fitComposerSpace,400);setTimeout(fitComposerSpace,1500);
+  function cleanStale(){
+    var leader=agents[0];
+    if(!(leader&&leader.apiKey&&leader.model&&leader.baseUrl))return;
+    document.querySelectorAll('#chatBox .act').forEach(function(act){
+      var labels=Array.prototype.map.call(act.querySelectorAll('button'),function(b){return b.textContent;});
+      if(labels.indexOf('Add API Key')>=0)act.remove();
+    });
+  }
+  var _renderShelf=renderShelf;
+  renderShelf=function(){_renderShelf();cleanStale();fitComposerSpace();};
+  cleanStale();setInterval(cleanStale,4000);
+})();
 </script>
 </body>
 </html>
