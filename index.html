@@ -4,6 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="dark" />
+<meta name="board-version" content="board-pan-v3-20261229" />
+<meta http-equiv="Cache-Control" content="no-cache, must-revalidate" />
 <link rel="icon" href="data:," />
 <title>Multi Agent Prototype</title>
 <script>
@@ -7192,10 +7194,14 @@ function specToElements(spec){
 </script>
 
 <style>
-/* BOARD_PAN_ZOOM_20261229: large canvas, pan all axes, no shrink-to-fit */
+/* BOARD_PAN_V3: chat board only, no tools/pills. Delegated handlers so
+   saved/existing diagrams and re-renders always drag. Zoom 10%-1000%,
+   default 100% (layout already sized to screen width mobile+PC). */
 .board-view{pointer-events:auto!important;overflow:hidden!important;touch-action:none!important;scrollbar-width:none;
-  overscroll-behavior:contain;cursor:grab;max-height:72dvh;position:relative;user-select:none;-webkit-user-select:none}
+  overscroll-behavior:contain;cursor:grab;max-height:72dvh;position:relative;user-select:none;-webkit-user-select:none;
+  -webkit-touch-callout:none}
 .board-view *{touch-action:none!important}
+.board-view .board-pan,.board-view svg,.board-view svg *{pointer-events:none!important}
 .tok-k{color:#C792EA}.tok-s{color:#A5D6A7}.tok-n{color:#F78C6C}.tok-c{color:#6A737D;font-style:italic}
 .tok-f{color:#82AAFF}.tok-t{color:#FFCB6B}.tok-tag{color:#F07178}.tok-a{color:#FFCB6B}
 .rich-preview iframe{width:100%;min-height:240px;max-height:70dvh;border:0;background:#fff;display:block}
@@ -7205,94 +7211,130 @@ function specToElements(spec){
 .board-pan{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
 </style>
 <script>
-/* BOARD_PAN_ZOOM_20261229 transform pan: drag moves board even when it
-   fits the card (scroll-pan had no range then, so touch did nothing). */
+/* BOARD_PAN_V3 delegated: document capture handlers, state on the view
+   element itself. No per-card binding to lose on re-render/restore. */
 (function(){
+  window.__BOARD_VER='board-pan-v3-20261229';
+  document.documentElement.dataset.boardVer=window.__BOARD_VER;
   if(typeof DRAW_DIAGRAM!=='undefined'&&DRAW_DIAGRAM.description.indexOf('BOARD IS LARGE')<0)
-    DRAW_DIAGRAM.description+=' BOARD IS LARGE/INFINITE: user drags/pans through any axis (no scrollbars) and pinch-zooms inside the diagram card; do NOT fit/shrink to screen, draw at ideal readable size, use as much room as needed, anywhere comfortably, full free will. Mermaid subgraph/classDef/class/style/linkStyle are supported syntax.';
-  var _mount=mountConnectedCard;
-  mountConnectedCard=function(card,spec){
-    _mount(card,spec);
-    var st={tx:0,ty:0,scale:1,pts:{},pinchD:0,vx:0,vy:0,lastT:0,glide:0};
-    card._panState=st;
-    function setup(){
-      var view=card.querySelector('.board-view'),pan=card.querySelector('.board-pan');
-      if(!view||!pan)return false;
-      if(pan.dataset.panReady)return true;
-      pan.dataset.panReady='1';
-      var baseH=pan.offsetHeight||320;
-      var k=card._k||1;
-      if(k<0.9&&st.scale===1)st.scale=0.9/k; /* readable floor, no shrink-fit */
-      view.style.height=Math.min(Math.max(baseH,240),Math.round(window.innerHeight*0.72))+'px';
-      view.scrollLeft=0;view.scrollTop=0;
-      function apply(){
-        pan.style.transform='translate('+st.tx+'px,'+st.ty+'px) scale('+st.scale+')';
-        view.dataset.transform='translate('+Math.round(st.tx)+','+Math.round(st.ty)+') scale('+st.scale.toFixed(3)+')';
-      }
-      st.apply=apply;apply();
-      if(view.dataset.panBound)return true;
-      view.dataset.panBound='1';
-      view.addEventListener('pointerdown',function(e){
-        cancelAnimationFrame(st.glide);
-        st.pts[e.pointerId]=[e.clientX,e.clientY];
-        st.vx=0;st.vy=0;st.lastT=Date.now();st.pinchD=0;
-        try{view.setPointerCapture(e.pointerId);}catch(_){}
-        e.preventDefault();e.stopPropagation();
-      });
-      view.addEventListener('pointermove',function(e){
-        if(!st.pts[e.pointerId])return;
-        var prev=st.pts[e.pointerId];
-        st.pts[e.pointerId]=[e.clientX,e.clientY];
-        var ids=Object.keys(st.pts);
-        if(ids.length===1){
-          var dx=e.clientX-prev[0],dy=e.clientY-prev[1];
-          st.tx+=dx;st.ty+=dy;
-          var now=Date.now(),dt=Math.max(1,now-st.lastT);st.lastT=now;
-          st.vx=dx/dt*8;st.vy=dy/dt*8;
-        }else if(ids.length===2){
-          var a=st.pts[ids[0]],b=st.pts[ids[1]];
-          var d=Math.hypot(a[0]-b[0],a[1]-b[1]);
-          var mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;
-          if(st.pinchD>0&&d>0){
-            var rect=view.getBoundingClientRect();
-            var cx=mx-rect.left,cy=my-rect.top;
-            var ns=Math.max(0.3,Math.min(4,st.scale*d/st.pinchD));
-            var f=ns/st.scale;
-            st.tx=cx-(cx-st.tx)*f;st.ty=cy-(cy-st.ty)*f;st.scale=ns;
-          }
-          st.pinchD=d;st.vx=0;st.vy=0;
-        }
-        apply();e.preventDefault();e.stopPropagation();
-      });
-      function endPt(e){
-        delete st.pts[e.pointerId];
-        if(Object.keys(st.pts).length<2)st.pinchD=0;
-        if(!Object.keys(st.pts).length&&(Math.abs(st.vx)>0.6||Math.abs(st.vy)>0.6)){
-          var glide=function(){st.vx*=0.92;st.vy*=0.92;st.tx+=st.vx;st.ty+=st.vy;apply();
-            if(Math.abs(st.vx)>0.4||Math.abs(st.vy)>0.4)st.glide=requestAnimationFrame(glide);};
-          st.glide=requestAnimationFrame(glide);
-        }
-      }
-      view.addEventListener('pointerup',endPt);
-      view.addEventListener('pointercancel',endPt);
-      view.addEventListener('wheel',function(e){
-        e.preventDefault();
+    DRAW_DIAGRAM.description+=' BOARD IS LARGE/INFINITE: user drags/pans through any axis (no scrollbars, no tools) and pinch-zooms 10%-1000% inside the diagram card, default 100%; do NOT fit/shrink to screen, draw at ideal readable size, use as much room as needed, anywhere comfortably, full free will. Mermaid subgraph/classDef/class/style/linkStyle are supported syntax.';
+  function clampK(k){return Math.max(0.1,Math.min(10,k));}
+  function state(view){
+    if(!view._pan) view._pan={tx:0,ty:0,scale:1,pts:{},pinchD:0,vx:0,vy:0,lastT:0,glide:0,lastTap:0};
+    return view._pan;
+  }
+  function apply(view){
+    var st=state(view),pan=view.querySelector('.board-pan');
+    if(pan)pan.style.transform='translate('+st.tx+'px,'+st.ty+'px) scale('+st.scale+')';
+    view.dataset.transform='translate('+Math.round(st.tx)+','+Math.round(st.ty)+') scale('+st.scale.toFixed(3)+')';
+    view.dataset.zoom=Math.round(st.scale*100)+'%';
+  }
+  function init(view){
+    if(!view||view.dataset.boardVer===window.__BOARD_VER&&view.querySelector('.board-pan')){if(view)apply(view);return;}
+    view.dataset.boardVer=window.__BOARD_VER;
+    var pan=view.querySelector('.board-pan');
+    if(pan&&pan.offsetHeight)
+      view.style.height=Math.min(Math.max(pan.offsetHeight,240),Math.round(window.innerHeight*0.72))+'px';
+    view.scrollLeft=0;view.scrollTop=0;apply(view);
+  }
+  function initAll(root){
+    (root||document).querySelectorAll('.board-view').forEach(init);
+  }
+  function viewOf(e){
+    var t=e.target;
+    return t&&t.closest?t.closest('.board-view'):null;
+  }
+  document.addEventListener('pointerdown',function(e){
+    var view=viewOf(e);if(!view)return;
+    init(view);
+    var st=state(view);
+    cancelAnimationFrame(st.glide);
+    var now=Date.now();
+    if(Object.keys(st.pts).length===0){st.downT=now;st.downX=e.clientX;st.downY=e.clientY;st.moved=0;st.maxPts=1;}
+    st.pts[e.pointerId]=[e.clientX,e.clientY];
+    st.maxPts=Math.max(st.maxPts||1,Object.keys(st.pts).length);
+    st.vx=0;st.vy=0;st.lastT=now;st.pinchD=0;
+    try{view.setPointerCapture(e.pointerId);}catch(_){}
+    e.preventDefault();e.stopPropagation();
+  },true);
+  document.addEventListener('pointermove',function(e){
+    var view=viewOf(e);
+    /* pointer capture retargets to view; also find view holding this pointer */
+    if(!view||!state(view).pts[e.pointerId]){
+      view=null;
+      document.querySelectorAll('.board-view').forEach(function(v){
+        if(v._pan&&v._pan.pts[e.pointerId])view=v;});
+      if(!view)return;
+    }
+    var st=state(view),prev=st.pts[e.pointerId];
+    st.pts[e.pointerId]=[e.clientX,e.clientY];
+    var ids=Object.keys(st.pts);
+    if(ids.length===1){
+      var dx=e.clientX-prev[0],dy=e.clientY-prev[1];
+      st.moved=(st.moved||0)+Math.abs(dx)+Math.abs(dy);
+      st.tx+=dx;st.ty+=dy;
+      var now=Date.now(),dt=Math.max(1,now-st.lastT);st.lastT=now;
+      st.vx=dx/dt*8;st.vy=dy/dt*8;
+    }else if(ids.length>=2){
+      var a=st.pts[ids[0]],b=st.pts[ids[1]];
+      var d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+      var mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2;
+      if(st.pinchD>0&&d>0){
         var rect=view.getBoundingClientRect();
-        var cx=e.clientX-rect.left,cy=e.clientY-rect.top;
-        var ns=Math.max(0.3,Math.min(4,st.scale*(e.deltaY<0?1.1:0.9)));
-        var f=ns/st.scale;st.tx=cx-(cx-st.tx)*f;st.ty=cy-(cy-st.ty)*f;st.scale=ns;apply();
-      },{passive:false});
-      return true;
+        var cx=mx-rect.left,cy=my-rect.top;
+        var ns=clampK(st.scale*d/st.pinchD),f=ns/st.scale;
+        st.tx=cx-(cx-st.tx)*f;st.ty=cy-(cy-st.ty)*f;st.scale=ns;
+      }
+      st.pinchD=d;st.vx=0;st.vy=0;
     }
-    var tries=0;
-    (function wait(){if(setup()||++tries>30)return;requestAnimationFrame(wait);})();
-    /* showEls re-renders pan on refresh: rebind, keep transform */
-    var view0=card.querySelector('.board-view');
-    if(view0&&window.MutationObserver){
-      new MutationObserver(function(){setup();if(st.apply)st.apply();})
-        .observe(view0,{childList:true});
-    }
-  };
+    apply(view);e.preventDefault();e.stopPropagation();
+  },true);
+  function endPt(e){
+    document.querySelectorAll('.board-view').forEach(function(view){
+      var st=view._pan;if(!st||!st.pts[e.pointerId])return;
+      delete st.pts[e.pointerId];
+      if(Object.keys(st.pts).length<2)st.pinchD=0;
+      if(!Object.keys(st.pts).length&&Date.now()-(st.downT||0)<250&&(st.moved||0)<10&&(st.maxPts||1)===1){
+        if(Date.now()-st.lastTap<350){st.tx=0;st.ty=0;st.scale=1;st.lastTap=0;apply(view);}
+        else st.lastTap=Date.now();
+      }
+      if(!Object.keys(st.pts).length&&(Math.abs(st.vx)>0.6||Math.abs(st.vy)>0.6)){
+        var glide=function(){st.vx*=0.92;st.vy*=0.92;st.tx+=st.vx;st.ty+=st.vy;apply(view);
+          if(Math.abs(st.vx)>0.4||Math.abs(st.vy)>0.4)st.glide=requestAnimationFrame(glide);};
+        st.glide=requestAnimationFrame(glide);
+      }
+    });
+  }
+  document.addEventListener('pointerup',endPt,true);
+  document.addEventListener('pointercancel',endPt,true);
+  document.addEventListener('wheel',function(e){
+    var view=viewOf(e);if(!view)return;
+    e.preventDefault();e.stopPropagation();
+    init(view);
+    var st=state(view),rect=view.getBoundingClientRect();
+    var cx=e.clientX-rect.left,cy=e.clientY-rect.top;
+    var ns=clampK(st.scale*Math.exp(-e.deltaY*0.0015)),f=ns/st.scale;
+    st.tx=cx-(cx-st.tx)*f;st.ty=cy-(cy-st.ty)*f;st.scale=ns;apply(view);
+  },{capture:true,passive:false});
+  document.addEventListener('gesturestart',function(e){
+    if(viewOf(e))e.preventDefault();
+  },{capture:true,passive:false});
+  /* existing + future diagrams (restore, re-render, new messages) */
+  initAll(document);
+  if(window.MutationObserver){
+    new MutationObserver(function(muts){
+      muts.forEach(function(m){
+        m.addedNodes.forEach(function(n){
+          if(n.nodeType!==1)return;
+          if(n.classList&&n.classList.contains('board-view'))init(n);
+          if(n.querySelectorAll)n.querySelectorAll('.board-view').forEach(init);
+        });
+        var v=m.target&&m.target.closest?m.target.closest('.board-view'):null;
+        if(v){v.dataset.boardVer='';init(v);}
+      });
+    }).observe(document.body,{childList:true,subtree:true});
+  }
+  setInterval(function(){initAll(document);},1500);
 })();
 </script>
 </body>

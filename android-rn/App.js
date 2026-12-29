@@ -117,7 +117,7 @@ function Diagram({code}){
   onPanResponderGrant:()=>{tfRef.current.d=0;},
   onPanResponderMove:(e,g)=>{const ts=e.nativeEvent.touches||[];
    if(ts.length===2){const d=Math.hypot(ts[0].pageX-ts[1].pageX,ts[0].pageY-ts[1].pageY);
-    if(tfRef.current.d>0)tfRef.current.k=Math.max(0.3,Math.min(4,tfRef.current.k*d/tfRef.current.d));
+    if(tfRef.current.d>0)tfRef.current.k=Math.max(0.1,Math.min(10,tfRef.current.k*d/tfRef.current.d));
     tfRef.current.d=d;}
    else{tfRef.current.x+=g.dx-(tfRef.current.lx||0);tfRef.current.y+=g.dy-(tfRef.current.ly||0);}
    tfRef.current.lx=g.dx;tfRef.current.ly=g.dy;
