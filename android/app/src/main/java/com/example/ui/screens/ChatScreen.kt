@@ -1061,11 +1061,187 @@ private fun MessageBubbleItem(
                                 )
                             }
                         }
+                        if (!message.diagramJson.isNullOrBlank()) {
+                            PipelineDiagramWindow(
+                                diagramJson = message.diagramJson,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                        }
                         FormattedMarkdownText(
                             markdown = message.content,
                             textColor = semantic.textPrimary,
                             mutedColor = semantic.textSecondary
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class DiagramNodeVisual(
+    val id: String,
+    val title: String,
+    val owner: String,
+    val layer: Int,
+    val status: String,
+    val isCritical: Boolean
+)
+
+private data class DiagramEdgeVisual(
+    val from: String,
+    val to: String
+)
+
+/**
+ * Strictly diagram-only window inside chat message for showing pipeline DAG work.
+ * Contains zero pills, zero buttons, and zero editing controls.
+ */
+@Composable
+private fun PipelineDiagramWindow(
+    diagramJson: String,
+    modifier: Modifier = Modifier
+) {
+    val semantic = MultiAgentThemeTokens.semantic
+    val parsed = remember(diagramJson) {
+        runCatching {
+            val root = org.json.JSONObject(diagramJson)
+            val nodesArr = root.optJSONArray("nodes") ?: org.json.JSONArray()
+            val edgesArr = root.optJSONArray("edges") ?: org.json.JSONArray()
+            val nodes = buildList {
+                for (i in 0 until nodesArr.length()) {
+                    val o = nodesArr.optJSONObject(i) ?: continue
+                    add(
+                        DiagramNodeVisual(
+                            id = o.optString("id"),
+                            title = o.optString("title").ifBlank { o.optString("id") },
+                            owner = o.optString("owner"),
+                            layer = o.optInt("layer", 0),
+                            status = o.optString("status", "DONE"),
+                            isCritical = o.optBoolean("isCritical", false)
+                        )
+                    )
+                }
+            }
+            val edges = buildList {
+                for (i in 0 until edgesArr.length()) {
+                    val e = edgesArr.optJSONObject(i) ?: continue
+                    add(DiagramEdgeVisual(from = e.optString("from"), to = e.optString("to")))
+                }
+            }
+            nodes to edges
+        }.getOrElse { emptyList<DiagramNodeVisual>() to emptyList() }
+    }
+
+    val nodes = parsed.first
+    val edges = parsed.second
+    if (nodes.isEmpty()) return
+
+    val layers = remember(nodes) {
+        nodes.groupBy { it.layer }.entries.sortedBy { it.key }.map { it.value }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = semantic.inputContainer,
+        border = BorderStroke(1.dp, semantic.borderSubtle),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("chat_pipeline_diagram_window")
+    ) {
+        Box(modifier = Modifier.padding(10.dp)) {
+            val edgeColor = semantic.borderStrong
+            val criticalEdgeColor = semantic.amber.copy(alpha = 0.75f)
+            val nodePositions = remember(diagramJson) { mutableMapOf<String, Pair<Int, Int>>() }
+            remember(layers) {
+                nodePositions.clear()
+                layers.forEachIndexed { li, layerNodes ->
+                    layerNodes.forEachIndexed { ni, n ->
+                        nodePositions[n.id] = li to ni
+                    }
+                }
+                true
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                layers.forEachIndexed { layerIdx, layerNodes ->
+                    if (layerIdx > 0 && edges.isNotEmpty()) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                        ) {
+                            val prevCount = layers[layerIdx - 1].size.coerceAtLeast(1)
+                            val currCount = layerNodes.size.coerceAtLeast(1)
+                            edges.forEach { edge ->
+                                val fromPos = nodePositions[edge.from] ?: return@forEach
+                                val toPos = nodePositions[edge.to] ?: return@forEach
+                                if (toPos.first == layerIdx && fromPos.first == layerIdx - 1) {
+                                    val x1 = size.width * ((fromPos.second + 0.5f) / prevCount.toFloat())
+                                    val x2 = size.width * ((toPos.second + 0.5f) / currCount.toFloat())
+                                    val isCrit = layerNodes[toPos.second].isCritical &&
+                                        layers[layerIdx - 1][fromPos.second].isCritical
+                                    drawLine(
+                                        color = if (isCrit) criticalEdgeColor else edgeColor,
+                                        start = Offset(x1, 0f),
+                                        end = Offset(x2, size.height),
+                                        strokeWidth = if (isCrit) 1.8.dp.toPx() else 1.dp.toPx()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        layerNodes.forEach { node ->
+                            val dotColor = when (node.status) {
+                                "DONE" -> semantic.green
+                                "CACHED" -> Color(0xFF60A5FA)
+                                "PROVIDER_ERROR", "QUALITY_FAILED" -> semantic.red
+                                else -> semantic.amber
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = semantic.cardContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (node.isCritical) semantic.amber.copy(alpha = 0.45f) else semantic.borderSubtle
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Canvas(modifier = Modifier.size(6.dp)) {
+                                            drawCircle(color = dotColor)
+                                        }
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = node.title,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = semantic.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (node.owner.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = node.owner,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                                            color = semantic.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

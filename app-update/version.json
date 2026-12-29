@@ -1,1 +1,6 @@
-{"versionCode":40,"versionName":"1.5.2","directApkUrl":"https://github.com/ANIMAVE-E/multi-agent-prototype/releases/download/v1.5.2/multi-agent-v1.5.2.apk","notes":"In-app update, chat hamburger removed"}
+{
+  "versionCode": 42,
+  "versionName": "1.6.0",
+  "directApkUrl": "https://github.com/ANIMAVE-E/multi-agent-prototype/releases/download/v1.6.0/multi-agent-v1.6.0.apk",
+  "notes": "Multi Agent 1.6.0 - Design 2 architecture + HTTP 400 fix"
+}

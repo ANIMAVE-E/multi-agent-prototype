@@ -16,6 +16,8 @@ data class AgentEntity(
     val apiKey: String,
     val selectedModel: String,
     val thinkingEffort: String, // "Low", "Medium", "High"
+    val persona: String = "",
+    val customContext: String = "",
     val chatbotLink: String = "",
     val chatbotVerified: Boolean = false,
     val chatbotLastStatus: String = "not checked", // "not checked", "ok", "failed"
@@ -90,6 +92,7 @@ data class ChatMessageEntity(
     val attachmentName: String? = null,
     val attachmentMimeType: String? = null,
     val delegationSummary: String? = null,
+    val diagramJson: String? = null,
     val promptTokens: Int = 0,
     val completionTokens: Int = 0,
     val latencyMs: Long = 0,
@@ -112,7 +115,29 @@ data class TelemetryEventEntity(
     val completionTokens: Int = 0,
     val wasDelegated: Boolean = false,
     val viaChatbot: Boolean = false,
+    val retryCount: Int = 0,
+    val escalated: Boolean = false,
+    val cacheHit: Boolean = false,
+    val tierUsed: String = "",
     val timestamp: Long
+)
+
+@Entity(tableName = "pipeline_runs")
+data class PipelineRunEntity(
+    @PrimaryKey val id: String,
+    val threadId: String,
+    val totalCards: Int,
+    val completedCards: Int,
+    val failedCards: Int,
+    val retriesTotal: Int,
+    val escalationsTotal: Int,
+    val cacheHits: Int,
+    val cacheMisses: Int,
+    val parallelPeak: Int,
+    val totalTokens: Int,
+    val durationMs: Long,
+    val status: String, // "COMPLETED", "PARTIAL", "FAILED"
+    val createdAt: Long
 )
 
 @Entity(tableName = "mcp_servers")

@@ -7,15 +7,27 @@ import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatThreadEntity
 import com.example.data.local.McpServerEntity
 import com.example.data.local.ModelEntryEntity
+import com.example.data.local.PipelineRunEntity
 import com.example.data.local.TelemetryEventEntity
+import com.example.data.network.AgentToolDefinition
+import com.example.data.network.ChatCompletionResult
 import com.example.data.network.EndpointClient
 import com.example.data.network.FetchModelsResult
 import com.example.data.network.McpTestResult
 import com.example.data.network.ParsedMcpImportResult
 import com.example.data.network.PingResult
 import com.example.data.network.SimpleChatTurn
+import com.example.data.network.ToolCallRequest
+import com.example.data.pipeline.ModelTier
+import com.example.data.pipeline.PipelinePlanner
+import com.example.data.pipeline.PipelineRunOutcome
+import com.example.data.pipeline.PipelineRunner
+import com.example.data.pipeline.PlanValidationResult
+import com.example.data.pipeline.SharedContextCache
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 data class SendMessageOutcome(
     val userMessage: ChatMessageEntity,
@@ -37,6 +49,10 @@ class MultiAgentRepository(
     val allMessages: Flow<List<ChatMessageEntity>> = db.chatDao().observeAllMessages()
     val telemetry: Flow<List<TelemetryEventEntity>> = db.telemetryDao().observeAll()
     val mcpServers: Flow<List<McpServerEntity>> = db.mcpDao().observeAll()
+    val pipelineRuns: Flow<List<PipelineRunEntity>> = db.pipelineRunDao().observeAll()
+
+    val sharedContextCache = SharedContextCache(maxEntries = 64)
+    private val chatbotAttemptsCounter = AtomicInteger(0)
 
     fun observeMessages(threadId: String): Flow<List<ChatMessageEntity>> =
         db.chatDao().observeMessages(threadId)
@@ -212,6 +228,166 @@ class MultiAgentRepository(
         return res
     }
 
+    fun planPipeline(rawPlanJson: String, availableAgents: List<AgentEntity>): PlanValidationResult {
+        val (packs, parseError) = PipelinePlanner.parsePlanJson(rawPlanJson)
+        if (parseError != null) {
+            return PlanValidationResult(
+                valid = false,
+                packs = emptyList(),
+                errors = listOf(parseError),
+                readyCardIds = emptyList(),
+                criticalPathIds = emptyList(),
+                layers = emptyList()
+            )
+        }
+        return PipelinePlanner.validateAndAnalyze(packs, availableAgents)
+    }
+
+    suspend fun runPipeline(
+        threadId: String,
+        leaderName: String,
+        validation: PlanValidationResult,
+        availableAgents: List<AgentEntity>,
+        allModels: List<ModelEntryEntity>,
+        mcpServers: List<McpServerEntity>,
+        maxConcurrency: Int = 6,
+        cardTimeoutMs: Long = 45_000L,
+        tokenBudget: Int = 100_000,
+        timeBudgetMs: Long = 180_000L
+    ): PipelineRunOutcome {
+        val runner = PipelineRunner(
+            client = client,
+            cache = sharedContextCache,
+            maxConcurrency = maxConcurrency,
+            cardTimeoutMs = cardTimeoutMs,
+            pipelineTimeoutMs = timeBudgetMs,
+            tokenBudget = tokenBudget,
+            timeBudgetMs = timeBudgetMs,
+            chatbotAttemptsCounter = chatbotAttemptsCounter
+        )
+        val outcome = runner.execute(
+            threadId = threadId,
+            leaderName = leaderName,
+            validation = validation,
+            agents = availableAgents,
+            allModels = allModels,
+            mcpServers = mcpServers
+        )
+        db.pipelineRunDao().insert(outcome.runEntity)
+        outcome.telemetryEvents.forEach { ev ->
+            db.telemetryDao().insert(ev)
+        }
+        return outcome
+    }
+
+    internal fun mainAgentTools(): List<AgentToolDefinition> = listOf(
+        AgentToolDefinition(
+            name = "give_task_to_agent",
+            description = "Assign a single task directly to a configured Employee.",
+            parametersJson = """{"type":"object","properties":{"employee":{"type":"string"},"task":{"type":"string"},"tier":{"type":"string","enum":["FAST","POWER","SPECIALIST"]},"modelOverride":{"type":"string"},"effortOverride":{"type":"string"}},"required":["employee","task"]}"""
+        ),
+        AgentToolDefinition(
+            name = "plan_pipeline",
+            description = "Split work into DAG Contract Packs (owner, dependsOn, area, instruction, example, checklist, outputSchema, tier, allowedTools) and validate dependencies/cycles/critical path.",
+            parametersJson = """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object"}}},"required":["tasks"]}"""
+        ),
+        AgentToolDefinition(
+            name = "run_pipeline",
+            description = "Execute a validated DAG pipeline in parallel with area locks, checker retries, Power escalation, and shared cache.",
+            parametersJson = """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object"}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""
+        )
+    )
+
+    internal fun buildTurnsForRequest(
+        activeAgent: AgentEntity,
+        configuredEmployees: List<AgentEntity>,
+        priorHistory: List<ChatMessageEntity>,
+        currentUserMessage: ChatMessageEntity,
+        enabledMcpServers: List<McpServerEntity> = emptyList(),
+        leaderName: String = "Main Agent"
+    ): List<SimpleChatTurn> {
+        val turns = mutableListOf<SimpleChatTurn>()
+
+        // Rule-free system turn: strictly Identity + Access information only
+        val systemContent = if (activeAgent.isLeader) {
+            val identity = "Identity: ${activeAgent.name} (${activeAgent.role}, provider: ${activeAgent.provider}, model: ${activeAgent.selectedModel.ifBlank { "unset" }})."
+            val empAccess = if (configuredEmployees.isNotEmpty()) {
+                val roster = configuredEmployees.joinToString("; ") { emp ->
+                    val extras = buildList {
+                        add(emp.role)
+                        add("model: ${emp.selectedModel}")
+                        add("effort: ${emp.thinkingEffort}")
+                        if (emp.persona.isNotBlank()) add("persona: ${emp.persona.take(60)}")
+                        if (emp.customContext.isNotBlank()) add("context: ${emp.customContext.take(60)}")
+                        if (emp.chatbotLink.isNotBlank()) add("chatbot: configured")
+                    }.joinToString(", ")
+                    "${emp.name} ($extras)"
+                }
+                "Access: Configured employees: $roster. Tools: give_task_to_agent, plan_pipeline, run_pipeline, [[DELEGATE:Exact Employee Name]] message [[/DELEGATE]]."
+            } else {
+                "Access: Direct endpoint (${activeAgent.provider}); no employees configured. Tools: plan_pipeline, run_pipeline."
+            }
+            val mcpAccess = if (enabledMcpServers.isNotEmpty()) {
+                val mcpList = enabledMcpServers.joinToString("; ") {
+                    "${it.name} (${it.discoveredToolsPreview.ifBlank { it.transport }})"
+                }
+                " MCP: $mcpList."
+            } else ""
+            "$identity\n$empAccess$mcpAccess"
+        } else {
+            buildString {
+                append("Identity: ${activeAgent.name} (${activeAgent.role}, provider: ${activeAgent.provider}, model: ${activeAgent.selectedModel.ifBlank { "unset" }}).")
+                append("\nAccess: Leader is $leaderName.")
+                if (activeAgent.persona.isNotBlank()) append(" Persona: ${activeAgent.persona.trim()}.")
+                if (activeAgent.customContext.isNotBlank()) append(" Context: ${activeAgent.customContext.trim()}.")
+            }
+        }
+
+        if (systemContent.isNotBlank()) {
+            turns.add(SimpleChatTurn(role = "system", content = systemContent))
+        }
+
+        val validHistoryTurns = priorHistory
+            .asSequence()
+            .filter { it.id != currentUserMessage.id }
+            .mapNotNull { m ->
+                when (m.senderType) {
+                    "USER" -> {
+                        val content = buildString {
+                            append(m.content.trim())
+                            if (!m.attachmentName.isNullOrBlank()) {
+                                if (isNotEmpty()) append("\n")
+                                append("[Attached: ${m.attachmentName}]")
+                            }
+                        }.trim()
+                        if (content.isEmpty()) null else SimpleChatTurn("user", content)
+                    }
+                    "AGENT" -> {
+                        val content = m.content.trim()
+                        if (content.isEmpty()) null else SimpleChatTurn("assistant", content)
+                    }
+                    else -> null
+                }
+            }
+            .toList()
+            .takeLast(14)
+
+        turns.addAll(validHistoryTurns)
+
+        val currentUserContent = buildString {
+            append(currentUserMessage.content.trim())
+            if (!currentUserMessage.attachmentName.isNullOrBlank()) {
+                if (isNotEmpty()) append("\n")
+                append("[Attached: ${currentUserMessage.attachmentName}]")
+            }
+        }.trim()
+
+        if (currentUserContent.isNotEmpty()) {
+            turns.add(SimpleChatTurn(role = "user", content = currentUserContent))
+        }
+        return turns
+    }
+
     suspend fun sendMessageWithDelegation(
         thread: ChatThreadEntity,
         activeAgent: AgentEntity,
@@ -221,64 +397,50 @@ class MultiAgentRepository(
         attachmentMimeType: String? = null
     ): SendMessageOutcome {
         val now = System.currentTimeMillis()
+        val safePrompt = promptText.trim().ifBlank {
+            if (!attachmentName.isNullOrBlank()) "Inspect attached file: $attachmentName" else ""
+        }
         val userMsg = ChatMessageEntity(
             id = UUID.randomUUID().toString(),
             threadId = thread.id,
             senderType = "USER",
             agentId = activeAgent.id,
-            content = promptText,
+            content = safePrompt,
             attachmentName = attachmentName,
             attachmentMimeType = attachmentMimeType,
             createdAt = now
         )
+        val priorMessages = db.chatDao().getMessages(thread.id)
         db.chatDao().insertMessage(userMsg)
 
         val updatedTitle = if (thread.title == "New chat") {
-            promptText.take(36).trim().ifBlank { "New chat" }
+            safePrompt.take(36).trim().ifBlank { "New chat" }
         } else thread.title
         db.chatDao().upsertThread(thread.copy(title = updatedTitle, updatedAt = now))
 
-        val priorMessages = db.chatDao().getMessages(thread.id)
-        val turns = mutableListOf<SimpleChatTurn>()
-
         val configuredEmployees = allAgents.filter { !it.isLeader && it.isConfigured }
-        if (activeAgent.isLeader && configuredEmployees.isNotEmpty()) {
-            val roster = configuredEmployees.joinToString("\n") {
-                "- ${it.name} (model: ${it.selectedModel}, role: ${it.role})"
-            }
-            turns.add(
-                SimpleChatTurn(
-                    role = "system",
-                    content = """
-                        You are ${activeAgent.name}, the Leader orchestrating a team of specialized Employee AI agents.
-                        Configured employees:
-                        $roster
-                        If the user asks to consult, ask, or delegate work to a specific employee, emit a single block:
-                        [[DELEGATE:Exact Employee Name]] concise question for the employee [[/DELEGATE]]
-                        Otherwise answer directly and concisely.
-                    """.trimIndent()
-                )
-            )
-        } else {
-            turns.add(
-                SimpleChatTurn(
-                    role = "system",
-                    content = "You are ${activeAgent.name} (${activeAgent.role}). Answer clearly and concisely."
-                )
-            )
-        }
+        val enabledMcp = db.mcpDao().observeAllSnapshot().filter { it.isEnabled }
+        val allModelsSnapshot = db.modelEntryDao().getAllSnapshot()
+        val leaderName = allAgents.firstOrNull { it.isLeader }?.name ?: "Main Agent"
 
-        priorMessages.takeLast(14).forEach { m ->
-            when (m.senderType) {
-                "USER" -> {
-                    val attNote = if (!m.attachmentName.isNullOrBlank()) "\n[Attached: ${m.attachmentName}]" else ""
-                    turns.add(SimpleChatTurn("user", m.content + attNote))
-                }
-                "AGENT" -> turns.add(SimpleChatTurn("assistant", m.content))
-            }
-        }
+        val turns = buildTurnsForRequest(
+            activeAgent = activeAgent,
+            configuredEmployees = configuredEmployees,
+            priorHistory = priorMessages,
+            currentUserMessage = userMsg,
+            enabledMcpServers = enabledMcp,
+            leaderName = leaderName
+        ).toMutableList()
 
-        val primaryRes = client.sendChatCompletion(activeAgent, turns)
+        val toolsToOffer = if (activeAgent.isLeader && configuredEmployees.isNotEmpty()) {
+            mainAgentTools()
+        } else emptyList()
+
+        val primaryRes = client.sendChatCompletion(
+            agent = activeAgent,
+            turns = turns,
+            tools = toolsToOffer
+        )
         val callTime = System.currentTimeMillis()
         db.telemetryDao().insert(
             TelemetryEventEntity(
@@ -310,57 +472,214 @@ class MultiAgentRepository(
             return SendMessageOutcome(userMsg, errMsg)
         }
 
+        var currentRes = primaryRes
         var finalContent = primaryRes.content
         var delegationSummary: String? = null
+        var diagramJson: String? = null
         var totalPromptTok = primaryRes.promptTokens
         var totalCompletionTok = primaryRes.completionTokens
         var totalLatency = primaryRes.latencyMs
 
-        // Check for real Leader -> Employee delegation tag
-        val delegateRegex = Regex("\\[\\[DELEGATE:([^\\]]+)\\]\\]([\\s\\S]*?)\\[\\[/DELEGATE\\]\\]")
-        val match = delegateRegex.find(primaryRes.content)
-        if (activeAgent.isLeader && match != null) {
-            val targetName = match.groupValues[1].trim()
-            val taskText = match.groupValues[2].trim()
-            val targetEmployee = configuredEmployees.firstOrNull {
-                it.name.equals(targetName, ignoreCase = true) ||
-                    it.name.contains(targetName, ignoreCase = true)
-            }
-            if (targetEmployee != null && taskText.isNotBlank()) {
-                val empRes = client.sendChatCompletion(
-                    targetEmployee,
-                    listOf(
-                        SimpleChatTurn("system", "You are ${targetEmployee.name} (${targetEmployee.role}), reporting back to ${activeAgent.name}."),
-                        SimpleChatTurn("user", taskText)
+        if (activeAgent.isLeader) {
+            var lastValidatedPlan: PlanValidationResult? = null
+            var round = 0
+            while (round < 6) {
+                val nativeTools = currentRes.toolCalls
+                val textTool = if (nativeTools.isEmpty()) extractTextToolCall(currentRes.content) else null
+                val pendingTools = if (nativeTools.isNotEmpty()) nativeTools else listOfNotNull(textTool)
+
+                if (pendingTools.isEmpty()) {
+                    // Check legacy [[DELEGATE:Name]]...[[/DELEGATE]]
+                    val delegateRegex = Regex("\\[\\[DELEGATE:([^\\]]+)\\]\\]([\\s\\S]*?)\\[\\[/DELEGATE\\]\\]")
+                    val match = delegateRegex.find(currentRes.content)
+                    if (match != null) {
+                        val targetName = match.groupValues[1].trim()
+                        val taskText = match.groupValues[2].trim()
+                        val targetEmployee = PipelinePlanner.resolveOwnerAgent(targetName, configuredEmployees)
+                        if (targetEmployee != null && taskText.isNotBlank()) {
+                            val empOutcome = executeDirectEmployeeTask(
+                                employee = targetEmployee,
+                                leaderName = activeAgent.name,
+                                taskText = taskText,
+                                modelOverride = null,
+                                effortOverride = null,
+                                tier = null,
+                                allModels = allModelsSnapshot
+                            )
+                            totalPromptTok += empOutcome.promptTokens
+                            totalCompletionTok += empOutcome.completionTokens
+                            totalLatency += empOutcome.latencyMs
+                            if (empOutcome.success) {
+                                val quoted = empOutcome.content.lines().joinToString("\n") { "> $it" }
+                                finalContent = "Here's what **${targetEmployee.name}** (${targetEmployee.provider} · `${empOutcome.effectiveModel}`) replied:\n\n$quoted"
+                                delegationSummary = "Delegated to ${targetEmployee.name} · ${empOutcome.latencyMs}ms"
+                            } else {
+                                finalContent = "Attempted to delegate to **${targetEmployee.name}**, but the request failed: ${empOutcome.error}"
+                                delegationSummary = "Delegation failed (${targetEmployee.name})"
+                            }
+                        }
+                    }
+                    break
+                }
+
+                // Append assistant turn carrying the tool call(s)
+                if (nativeTools.isNotEmpty()) {
+                    turns.add(
+                        SimpleChatTurn(
+                            role = "assistant",
+                            content = currentRes.content,
+                            toolCalls = nativeTools
+                        )
                     )
+                } else {
+                    turns.add(SimpleChatTurn(role = "assistant", content = currentRes.content))
+                }
+
+                var lastToolMergedSummary: String? = null
+                for (toolReq in pendingTools) {
+                    val toolOutput: String = when (toolReq.name.trim().lowercase()) {
+                        "give_task_to_agent" -> {
+                            val args = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val targetName = args.optString("employee")
+                                .ifBlank { args.optString("agent") }
+                                .ifBlank { args.optString("owner") }
+                                .ifBlank { args.optString("name") }
+                            val taskText = args.optString("task")
+                                .ifBlank { args.optString("message") }
+                                .ifBlank { args.optString("prompt") }
+                            val modelOverride = args.optString("modelOverride").trim().ifBlank { null }
+                            val effortOverride = args.optString("effortOverride").trim().ifBlank { null }
+                            val tier = ModelTier.fromStringOrNull(args.optString("tier"))
+                            val targetEmp = PipelinePlanner.resolveOwnerAgent(targetName, configuredEmployees)
+
+                            if (targetEmp == null) {
+                                JSONObject().put("success", false).put("error", "Employee '$targetName' not found or not configured.").toString()
+                            } else if (taskText.isBlank()) {
+                                JSONObject().put("success", false).put("error", "Task description is blank.").toString()
+                            } else {
+                                val empOutcome = executeDirectEmployeeTask(
+                                    employee = targetEmp,
+                                    leaderName = activeAgent.name,
+                                    taskText = taskText,
+                                    modelOverride = modelOverride,
+                                    effortOverride = effortOverride,
+                                    tier = tier,
+                                    allModels = allModelsSnapshot
+                                )
+                                totalPromptTok += empOutcome.promptTokens
+                                totalCompletionTok += empOutcome.completionTokens
+                                totalLatency += empOutcome.latencyMs
+                                if (empOutcome.success) {
+                                    delegationSummary = "Delegated to ${targetEmp.name} · ${empOutcome.latencyMs}ms"
+                                    JSONObject()
+                                        .put("success", true)
+                                        .put("employee", targetEmp.name)
+                                        .put("model", empOutcome.effectiveModel)
+                                        .put("viaChatbot", empOutcome.viaChatbot)
+                                        .put("selfRetried", empOutcome.retryCount > 0)
+                                        .put("output", empOutcome.content)
+                                        .toString()
+                                } else {
+                                    delegationSummary = "Delegation failed (${targetEmp.name})"
+                                    JSONObject()
+                                        .put("success", false)
+                                        .put("employee", targetEmp.name)
+                                        .put("error", empOutcome.error ?: "Failed")
+                                        .toString()
+                                }
+                            }
+                        }
+
+                        "plan_pipeline" -> {
+                            val plan = planPipeline(toolReq.argumentsJson, allAgents)
+                            if (plan.valid) lastValidatedPlan = plan
+                            PipelinePlanner.toPlanResponseJson(plan)
+                        }
+
+                        "run_pipeline" -> {
+                            val argsObj = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val hasExplicitTasks = argsObj.has("tasks") || argsObj.has("cards") || argsObj.has("packs")
+                            val planToRun = if (hasExplicitTasks || lastValidatedPlan == null) {
+                                planPipeline(toolReq.argumentsJson, allAgents)
+                            } else {
+                                lastValidatedPlan
+                            }
+                            if (!planToRun.valid) {
+                                PipelinePlanner.toPlanResponseJson(planToRun)
+                            } else {
+                                val reqConcurrency = argsObj.optInt("maxConcurrency", 6)
+                                val reqTokenBudget = argsObj.optInt("tokenBudget", 100_000).coerceAtLeast(1000)
+                                val outcome = runPipeline(
+                                    threadId = thread.id,
+                                    leaderName = activeAgent.name,
+                                    validation = planToRun,
+                                    availableAgents = allAgents,
+                                    allModels = allModelsSnapshot,
+                                    mcpServers = enabledMcp,
+                                    maxConcurrency = reqConcurrency,
+                                    tokenBudget = reqTokenBudget
+                                )
+                                totalPromptTok += outcome.summary.totalTokens
+                                totalLatency += outcome.summary.durationMs
+                                diagramJson = outcome.summary.diagramJson
+                                delegationSummary = "Pipeline: ${outcome.summary.completedCards}/${outcome.summary.totalCards} cards · peak ${outcome.summary.parallelPeak}x · ${outcome.summary.durationMs}ms"
+                                lastToolMergedSummary = outcome.summary.mergedContent
+                                outcome.summary.mergedContent
+                            }
+                        }
+
+                        else -> JSONObject().put("error", "Unknown tool '${toolReq.name}'").toString()
+                    }
+
+                    if (nativeTools.isNotEmpty()) {
+                        turns.add(
+                            SimpleChatTurn(
+                                role = "tool",
+                                content = toolOutput,
+                                toolCallId = toolReq.id,
+                                toolName = toolReq.name
+                            )
+                        )
+                    } else {
+                        turns.add(SimpleChatTurn(role = "user", content = "Tool '${toolReq.name}' output:\n$toolOutput"))
+                    }
+                }
+
+                val nextRes = client.sendChatCompletion(
+                    agent = activeAgent,
+                    turns = turns,
+                    tools = toolsToOffer
                 )
-                val empTime = System.currentTimeMillis()
+                val stepTime = System.currentTimeMillis()
                 db.telemetryDao().insert(
                     TelemetryEventEntity(
-                        agentId = targetEmployee.id,
-                        modelId = targetEmployee.selectedModel,
-                        callType = "DELEGATION",
-                        success = empRes.success,
-                        statusCode = empRes.statusCode,
-                        latencyMs = empRes.latencyMs,
-                        promptTokens = empRes.promptTokens,
-                        completionTokens = empRes.completionTokens,
-                        wasDelegated = true,
-                        timestamp = empTime
+                        agentId = activeAgent.id,
+                        modelId = activeAgent.selectedModel.ifBlank { "unset" },
+                        callType = "CHAT",
+                        success = nextRes.success,
+                        statusCode = nextRes.statusCode,
+                        latencyMs = nextRes.latencyMs,
+                        promptTokens = nextRes.promptTokens,
+                        completionTokens = nextRes.completionTokens,
+                        timestamp = stepTime
                     )
                 )
-                totalPromptTok += empRes.promptTokens
-                totalCompletionTok += empRes.completionTokens
-                totalLatency += empRes.latencyMs
-                if (empRes.success) {
-                    db.agentDao().upsert(targetEmployee.copy(lastActiveAt = empTime, lastPingPassed = true, lastPingLatencyMs = empRes.latencyMs))
-                    val quoted = empRes.content.lines().joinToString("\n") { "> $it" }
-                    finalContent = "Here's what **${targetEmployee.name}** (${targetEmployee.provider} · `${targetEmployee.selectedModel}`) replied:\n\n$quoted"
-                    delegationSummary = "Delegated to ${targetEmployee.name} · ${empRes.latencyMs}ms"
-                } else {
-                    finalContent = "Attempted to delegate to **${targetEmployee.name}**, but the request failed: ${empRes.error}"
-                    delegationSummary = "Delegation failed (${targetEmployee.name})"
+                totalPromptTok += nextRes.promptTokens
+                totalCompletionTok += nextRes.completionTokens
+                totalLatency += nextRes.latencyMs
+
+                if (!nextRes.success) {
+                    if (lastToolMergedSummary != null) {
+                        finalContent = "$lastToolMergedSummary\n\n*(Main synthesis error: ${nextRes.error})*"
+                    } else {
+                        finalContent = nextRes.error ?: "Main Agent follow-up failed."
+                    }
+                    break
                 }
+
+                currentRes = nextRes
+                finalContent = nextRes.content.ifBlank { lastToolMergedSummary.orEmpty() }
+                round++
             }
         }
 
@@ -381,6 +700,7 @@ class MultiAgentRepository(
             modelId = activeAgent.selectedModel,
             content = finalContent.ifBlank { "(Empty response returned by endpoint)" },
             delegationSummary = delegationSummary,
+            diagramJson = diagramJson,
             promptTokens = totalPromptTok,
             completionTokens = totalCompletionTok,
             latencyMs = totalLatency,
@@ -389,6 +709,181 @@ class MultiAgentRepository(
         db.chatDao().insertMessage(replyMsg)
         db.chatDao().upsertThread(thread.copy(title = updatedTitle, updatedAt = replyMsg.createdAt))
         return SendMessageOutcome(userMsg, replyMsg)
+    }
+
+    private data class DirectEmployeeOutcome(
+        val success: Boolean,
+        val content: String = "",
+        val error: String? = null,
+        val effectiveModel: String = "",
+        val viaChatbot: Boolean = false,
+        val retryCount: Int = 0,
+        val promptTokens: Int = 0,
+        val completionTokens: Int = 0,
+        val latencyMs: Long = 0L
+    )
+
+    private suspend fun executeDirectEmployeeTask(
+        employee: AgentEntity,
+        leaderName: String,
+        taskText: String,
+        modelOverride: String?,
+        effortOverride: String?,
+        tier: ModelTier?,
+        allModels: List<ModelEntryEntity>
+    ): DirectEmployeeOutcome {
+        val runner = PipelineRunner(
+            client = client,
+            cache = sharedContextCache,
+            chatbotAttemptsCounter = chatbotAttemptsCounter
+        )
+        val resolved = runner.resolveEphemeralAgent(
+            baseAgent = employee,
+            requestedTier = tier,
+            modelOverride = modelOverride,
+            effortOverride = effortOverride,
+            agentModels = allModels.filter { it.agentId == employee.id }
+        ).agent
+
+        val useChatbot = resolved.chatbotLink.isNotBlank() &&
+            (chatbotAttemptsCounter.getAndIncrement() % 10 != 9)
+
+        val sysPrompt = buildString {
+            append("Identity: ${resolved.name} (${resolved.role}, model: ${resolved.selectedModel}, effort: ${resolved.thinkingEffort}).\n")
+            append("Leader: $leaderName assigned this task. Deliver a complete result for $leaderName.")
+            if (resolved.persona.isNotBlank()) append("\nPersona: ${resolved.persona.trim()}")
+            if (resolved.customContext.isNotBlank()) append("\nContext: ${resolved.customContext.trim()}")
+        }
+
+        suspend fun invoke(turns: List<SimpleChatTurn>): ChatCompletionResult {
+            return if (useChatbot) {
+                client.callChatbotBridge(
+                    chatbotUrl = resolved.chatbotLink,
+                    payloadJson = JSONObject()
+                        .put("leader", leaderName)
+                        .put("employee", resolved.name)
+                        .put("role", resolved.role)
+                        .put("persona", resolved.persona)
+                        .put("context", resolved.customContext)
+                        .put("model", resolved.selectedModel)
+                        .put("effort", resolved.thinkingEffort)
+                        .put("task", turns.lastOrNull { it.role == "user" }?.content.orEmpty())
+                )
+            } else {
+                client.sendChatCompletion(resolved, turns)
+            }
+        }
+
+        val initialRes = invoke(
+            listOf(
+                SimpleChatTurn("system", sysPrompt),
+                SimpleChatTurn("user", taskText)
+            )
+        )
+
+        var totalPrompt = initialRes.promptTokens
+        var totalCompletion = initialRes.completionTokens
+        var totalLatency = initialRes.latencyMs
+        var selfRetryCount = 0
+        var finalRes = initialRes
+
+        // Employee decides self-fix if draft succeeds (HTTP 200) yet has obvious incomplete/placeholder markers; NEVER retries provider errors
+        if (initialRes.success && (initialRes.content.isBlank() || Regex("\\b(TODO|TBD|PLACEHOLDER)\\b", RegexOption.IGNORE_CASE).containsMatchIn(initialRes.content))) {
+            selfRetryCount = 1
+            val fixRes = invoke(
+                listOf(
+                    SimpleChatTurn("system", sysPrompt),
+                    SimpleChatTurn("user", "$taskText\n\nSelf-check found blank/TODO content in draft:\n${initialRes.content}\n\nFix and finalize the response for $leaderName.")
+                )
+            )
+            totalPrompt += fixRes.promptTokens
+            totalCompletion += fixRes.completionTokens
+            totalLatency += fixRes.latencyMs
+            if (fixRes.success) {
+                finalRes = fixRes
+            } else {
+                // Surface provider error clearly
+                val empTime = System.currentTimeMillis()
+                db.telemetryDao().insert(
+                    TelemetryEventEntity(
+                        agentId = employee.id,
+                        modelId = resolved.selectedModel,
+                        callType = "DELEGATION",
+                        success = false,
+                        statusCode = fixRes.statusCode,
+                        latencyMs = totalLatency,
+                        promptTokens = totalPrompt,
+                        completionTokens = totalCompletion,
+                        wasDelegated = true,
+                        viaChatbot = useChatbot,
+                        retryCount = selfRetryCount,
+                        tierUsed = tier?.name.orEmpty(),
+                        timestamp = empTime
+                    )
+                )
+                return DirectEmployeeOutcome(
+                    success = false,
+                    error = fixRes.error,
+                    effectiveModel = resolved.selectedModel,
+                    viaChatbot = useChatbot,
+                    retryCount = selfRetryCount,
+                    promptTokens = totalPrompt,
+                    completionTokens = totalCompletion,
+                    latencyMs = totalLatency
+                )
+            }
+        }
+
+        val empTime = System.currentTimeMillis()
+        db.telemetryDao().insert(
+            TelemetryEventEntity(
+                agentId = employee.id,
+                modelId = resolved.selectedModel,
+                callType = "DELEGATION",
+                success = finalRes.success,
+                statusCode = finalRes.statusCode,
+                latencyMs = totalLatency,
+                promptTokens = totalPrompt,
+                completionTokens = totalCompletion,
+                wasDelegated = true,
+                viaChatbot = useChatbot,
+                retryCount = selfRetryCount,
+                tierUsed = tier?.name.orEmpty(),
+                timestamp = empTime
+            )
+        )
+        if (finalRes.success) {
+            db.agentDao().upsert(
+                employee.copy(
+                    lastActiveAt = empTime,
+                    lastPingPassed = true,
+                    lastPingLatencyMs = totalLatency
+                )
+            )
+        }
+        return DirectEmployeeOutcome(
+            success = finalRes.success,
+            content = finalRes.content,
+            error = finalRes.error,
+            effectiveModel = resolved.selectedModel,
+            viaChatbot = useChatbot,
+            retryCount = selfRetryCount,
+            promptTokens = totalPrompt,
+            completionTokens = totalCompletion,
+            latencyMs = totalLatency
+        )
+    }
+
+    private fun extractTextToolCall(content: String): ToolCallRequest? {
+        val toolRegex = Regex("\\[\\[TOOL:([a-zA-Z0-9_]+)\\]\\]([\\s\\S]*?)\\[\\[/TOOL\\]\\]")
+        val match = toolRegex.find(content) ?: return null
+        val name = match.groupValues[1].trim()
+        val args = match.groupValues[2].trim().ifBlank { "{}" }
+        return ToolCallRequest(
+            id = "text_tool_${UUID.randomUUID().toString().take(8)}",
+            name = name,
+            argumentsJson = args
+        )
     }
 
     suspend fun saveMcpServer(server: McpServerEntity) = db.mcpDao().upsert(server)
@@ -417,6 +912,8 @@ class MultiAgentRepository(
         db.chatDao().clearThreads()
         db.telemetryDao().clearAll()
         db.mcpDao().clearAll()
+        db.pipelineRunDao().clearAll()
+        sharedContextCache.clear()
         db.agentDao().clearAll()
         db.agentDao().upsertAll(AppDatabase.defaultAgentSeeds())
         prefs.clearSelections()

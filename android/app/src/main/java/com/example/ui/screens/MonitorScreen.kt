@@ -38,10 +38,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
 import com.example.data.local.AgentEntity
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ModelEntryEntity
+import com.example.data.local.PipelineRunEntity
 import com.example.data.local.TelemetryEventEntity
+import com.example.data.pipeline.RebalancerEngine
 import com.example.ui.AppViewModel
 import com.example.ui.components.AgentGlyph
 import com.example.ui.components.DarkSurfaceCard
@@ -62,6 +65,7 @@ fun MonitorScreen(
     allModels: List<ModelEntryEntity>,
     allMessages: List<ChatMessageEntity>,
     telemetry: List<TelemetryEventEntity>,
+    pipelineRuns: List<PipelineRunEntity> = emptyList(),
     onOpenDrawer: () -> Unit,
     onOpenCall: () -> Unit
 ) {
@@ -77,9 +81,17 @@ fun MonitorScreen(
     val totalInTok = apiCalls.sumOf { it.promptTokens }
     val totalOutTok = apiCalls.sumOf { it.completionTokens }
     val totalTok = totalInTok + totalOutTok
-    val delegatedEvents = apiCalls.filter { it.callType == "DELEGATION" }
+    val delegatedEvents = apiCalls.filter { it.wasDelegated || it.callType == "DELEGATION" || it.callType == "PIPELINE_CARD" }
     val delegatedAssigned = delegatedEvents.size
     val delegatedDone = delegatedEvents.count { it.success }
+
+    val totalRetries = apiCalls.sumOf { it.retryCount }
+    val totalCacheHits = apiCalls.count { it.cacheHit }
+    val totalPipelineRuns = pipelineRuns.size
+    val latestRun = pipelineRuns.firstOrNull()
+    val suggestions = remember(agents, allModels, telemetry, pipelineRuns) {
+        RebalancerEngine.analyze(agents, allModels, telemetry, pipelineRuns)
+    }
 
     val maxAgentTokens = remember(agents, apiCalls) {
         agents.maxOfOrNull { agent ->
@@ -185,22 +197,81 @@ fun MonitorScreen(
                 }
             }
 
-            // Exact web .mon-flow 4-step pipeline
+            // Exact web .mon-flow 4-step pipeline + real Design 2+ pipeline metrics
             item(key = "pipeline") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    PipelineStep("You", "ask", isMain = false, modifier = Modifier.weight(1f))
-                    Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
-                    PipelineStep("Main", "$delegatedAssigned assigned", isMain = true, modifier = Modifier.weight(1f))
-                    Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
-                    PipelineStep("Employees", "$delegatedAssigned tasks", isMain = false, modifier = Modifier.weight(1.15f))
-                    Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
-                    PipelineStep("Result", "$delegatedDone done", isMain = false, modifier = Modifier.weight(1f))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        PipelineStep("You", "ask", isMain = false, modifier = Modifier.weight(1f))
+                        Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
+                        PipelineStep("Main", "$delegatedAssigned assigned", isMain = true, modifier = Modifier.weight(1f))
+                        Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
+                        PipelineStep("Employees", "$delegatedAssigned tasks", isMain = false, modifier = Modifier.weight(1.15f))
+                        Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
+                        PipelineStep("Result", "$delegatedDone done", isMain = false, modifier = Modifier.weight(1f))
+                    }
+
+                    DarkSurfaceCard(
+                        cornerRadius = 14.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.testTag("monitor_pipeline_summary_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            StatPair("$totalPipelineRuns", "pipelines", Modifier.weight(1f))
+                            StatPair("${latestRun?.parallelPeak ?: 0}x", "peak parallel", Modifier.weight(1f))
+                            StatPair("$totalRetries", "retries", Modifier.weight(1f))
+                            StatPair("$totalCacheHits", "cache hits", Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            if (suggestions.isNotEmpty()) {
+                item(key = "rebalancer_suggestions") {
+                    DarkSurfaceCard(
+                        cornerRadius = 16.dp,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.testTag("monitor_rebalancer_card")
+                    ) {
+                        Text(
+                            text = "Rebalancer suggestions (read-only)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                            color = semantic.amber
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        suggestions.forEachIndexed { idx, s ->
+                            if (idx > 0) {
+                                HorizontalDivider(
+                                    color = semantic.borderSubtle,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            }
+                            Text(
+                                text = s.title,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = semantic.textPrimary
+                            )
+                            Text(
+                                text = s.reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.textSecondary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = s.suggestedAction,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = semantic.textPrimary
+                            )
+                        }
+                    }
                 }
             }
 
@@ -437,6 +508,8 @@ private fun AgentTelemetryCard(
         Spacer(modifier = Modifier.height(9.dp))
 
         // Exact web .mon-nums (2 cols on compact phones <= 380dp, 4 cols on wider screens)
+        val agentRetries = calls.sumOf { it.retryCount }
+        val agentCacheHits = calls.count { it.cacheHit }
         val stats = listOf(
             "$totalCalls" to "calls",
             AppViewModel.formatLatency(avgReplyMs) to "avg reply",
@@ -447,6 +520,8 @@ private fun AgentTelemetryCard(
             )) to (if (agent.isLeader) "team done" else "avg task"),
             AppViewModel.formatCompactTokens(tokIn) to "tok in",
             AppViewModel.formatCompactTokens(tokOut) to "tok out",
+            "$agentRetries" to "retries",
+            "$agentCacheHits" to "cache hits",
             "$chatMsgCount" to "chat msgs",
             AppViewModel.formatLatency(agent.lastPingLatencyMs) to "last ping"
         )

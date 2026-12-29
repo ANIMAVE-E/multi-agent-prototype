@@ -11,6 +11,7 @@ import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatThreadEntity
 import com.example.data.local.McpServerEntity
 import com.example.data.local.ModelEntryEntity
+import com.example.data.local.PipelineRunEntity
 import com.example.data.local.TelemetryEventEntity
 import com.example.data.network.ApkDownloadResult
 import com.example.data.network.AppUpdateInfo
@@ -86,6 +87,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val mcpServers: StateFlow<List<McpServerEntity>> = repo.mcpServers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pipelineRuns: StateFlow<List<PipelineRunEntity>> = repo.pipelineRuns
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val activeThreadId: StateFlow<String?> = repo.activeThreadId

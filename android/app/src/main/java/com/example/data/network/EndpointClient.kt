@@ -32,6 +32,18 @@ data class PingResult(
     val isTimeout: Boolean = false
 )
 
+data class AgentToolDefinition(
+    val name: String,
+    val description: String,
+    val parametersJson: String
+)
+
+data class ToolCallRequest(
+    val id: String,
+    val name: String,
+    val argumentsJson: String
+)
+
 data class ChatCompletionResult(
     val success: Boolean,
     val content: String = "",
@@ -39,7 +51,8 @@ data class ChatCompletionResult(
     val completionTokens: Int = 0,
     val latencyMs: Long = 0,
     val statusCode: Int? = null,
-    val error: String? = null
+    val error: String? = null,
+    val toolCalls: List<ToolCallRequest> = emptyList()
 )
 
 data class McpTestResult(
@@ -56,15 +69,19 @@ data class ParsedMcpImportResult(
 )
 
 data class SimpleChatTurn(
-    val role: String, // "user", "assistant", "system"
-    val content: String
+    val role: String, // "user", "assistant", "system", "tool"
+    val content: String,
+    val toolCallId: String? = null,
+    val toolName: String? = null,
+    val toolCalls: List<ToolCallRequest> = emptyList()
 )
 
-class EndpointClient {
+class EndpointClient(baseClient: OkHttpClient? = null) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val maxResponseBytes = 2L * 1024L * 1024L
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = (baseClient ?: OkHttpClient.Builder().build())
+        .newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
@@ -92,26 +109,17 @@ class EndpointClient {
 
     private fun normalizeBaseUrl(raw: String): String {
         var base = raw.trim().trimEnd('/')
-        // Users often paste the full endpoint; strip it back to the base.
         for (suffix in listOf("/chat/completions", "/messages", "/models")) {
-            if (base.endsWith(suffix, ignoreCase = true)) {
-                base = base.dropLast(suffix.length).trimEnd('/')
-                break
-            }
+            if (base.endsWith(suffix, ignoreCase = true)) { base = base.dropLast(suffix.length).trimEnd('/'); break }
         }
         return base
     }
-
     private fun isLocalBase(base: String): Boolean {
         val host = base.toHttpUrlOrNull()?.host?.lowercase() ?: return false
-        return host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2" ||
-            host.startsWith("192.168.") || host.startsWith("10.")
+        return host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2" || host.startsWith("192.168.") || host.startsWith("10.")
     }
-
     private fun missingKeyError(agent: AgentEntity, base: String): String? =
-        if (agent.apiKey.isBlank() && !isLocalBase(base)) {
-            "API key missing for ${agent.provider}. Enter your API key in Agent Settings."
-        } else null
+        if (agent.apiKey.isBlank() && !isLocalBase(base)) "API key missing for ${agent.provider}. Enter your API key in Agent Settings." else null
 
     private fun readBoundedBody(response: okhttp3.Response): String {
         val body = response.body ?: return ""
@@ -127,10 +135,8 @@ class EndpointClient {
         if (!isValidHttpUrl(base)) {
             return@withContext FetchModelsResult(emptyList(), error = "Enter a valid http:// or https:// Base URL.")
         }
+        missingKeyError(agent, base)?.let { return@withContext FetchModelsResult(emptyList(), error = it) }
 
-        missingKeyError(agent, base)?.let {
-            return@withContext FetchModelsResult(emptyList(), error = it)
-        }
         val format = ProviderPresets.inferApiFormat(agent.provider, base)
         val url = when (format) {
             ApiFormat.GEMINI_NATIVE -> "$base/models?key=${agent.apiKey.trim()}"
@@ -233,12 +239,340 @@ class EndpointClient {
         }
     }
 
+    suspend fun callChatbotBridge(
+        chatbotUrl: String,
+        payloadJson: JSONObject
+    ): ChatCompletionResult = withContext(Dispatchers.IO) {
+        val normalized = chatbotUrl.trim().let {
+            if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it"
+        }
+        if (!isValidHttpUrl(normalized)) {
+            return@withContext ChatCompletionResult(
+                success = false,
+                error = "Invalid chatbot link URL."
+            )
+        }
+        val start = System.currentTimeMillis()
+        try {
+            val req = Request.Builder()
+                .url(normalized)
+                .header("Accept", "application/json, text/plain")
+                .post(payloadJson.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).execute().use { response ->
+                val latency = System.currentTimeMillis() - start
+                val raw = readBoundedBody(response)
+                if (!response.isSuccessful) {
+                    return@withContext ChatCompletionResult(
+                        success = false,
+                        latencyMs = latency,
+                        statusCode = response.code,
+                        error = extractErrorMessage(raw, response.code)
+                    )
+                }
+                val parsed = runCatching {
+                    val obj = JSONObject(raw)
+                    val replyText = obj.optString("reply")
+                        .ifBlank { obj.optString("content") }
+                        .ifBlank { obj.optString("output") }
+                        .ifBlank { obj.optString("message") }
+                        .ifBlank {
+                            obj.optJSONArray("choices")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("message")
+                                ?.optString("content")
+                                .orEmpty()
+                        }
+                    val usage = obj.optJSONObject("usage")
+                    ChatCompletionResult(
+                        success = true,
+                        content = replyText.trim(),
+                        promptTokens = usage?.optInt("prompt_tokens") ?: 0,
+                        completionTokens = usage?.optInt("completion_tokens") ?: 0,
+                        latencyMs = latency,
+                        statusCode = response.code
+                    )
+                }.getOrElse {
+                    ChatCompletionResult(
+                        success = true,
+                        content = raw.trim(),
+                        latencyMs = latency,
+                        statusCode = response.code
+                    )
+                }
+                if (parsed.content.isBlank()) {
+                    ChatCompletionResult(
+                        success = false,
+                        latencyMs = latency,
+                        statusCode = response.code,
+                        error = "Chatbot endpoint returned an empty response."
+                    )
+                } else {
+                    parsed
+                }
+            }
+        } catch (e: SocketTimeoutException) {
+            ChatCompletionResult(
+                success = false,
+                latencyMs = System.currentTimeMillis() - start,
+                error = "Chatbot request timed out"
+            )
+        } catch (e: IOException) {
+            ChatCompletionResult(
+                success = false,
+                latencyMs = System.currentTimeMillis() - start,
+                error = e.message ?: "Chatbot network error"
+            )
+        } catch (e: Exception) {
+            ChatCompletionResult(
+                success = false,
+                latencyMs = System.currentTimeMillis() - start,
+                error = e.message ?: "Chatbot bridge error"
+            )
+        }
+    }
+
     suspend fun sendChatCompletion(
         agent: AgentEntity,
         turns: List<SimpleChatTurn>,
-        maxTokens: Int = 8192
+        maxTokens: Int = 1024,
+        tools: List<AgentToolDefinition> = emptyList()
     ): ChatCompletionResult = withContext(Dispatchers.IO) {
-        executeCompletion(agent = agent, turns = turns, maxTokens = maxTokens, httpClient = client)
+        executeCompletion(
+            agent = agent,
+            turns = turns,
+            maxTokens = maxTokens,
+            httpClient = client,
+            tools = tools
+        )
+    }
+
+    internal fun sanitizeTurns(turns: List<SimpleChatTurn>): List<SimpleChatTurn> {
+        return turns.mapNotNull { turn ->
+            val trimmedContent = turn.content.trim()
+            val normalizedRole = when (turn.role.trim().lowercase()) {
+                "system" -> "system"
+                "assistant", "model" -> "assistant"
+                "tool" -> "tool"
+                else -> "user"
+            }
+            if (trimmedContent.isEmpty() && !(normalizedRole == "assistant" && turn.toolCalls.isNotEmpty())) {
+                return@mapNotNull null
+            }
+            turn.copy(role = normalizedRole, content = trimmedContent)
+        }
+    }
+
+    internal fun buildPayloadForFormat(
+        format: ApiFormat,
+        modelId: String,
+        turns: List<SimpleChatTurn>,
+        maxTokens: Int,
+        tools: List<AgentToolDefinition> = emptyList(),
+        effort: String = "",
+        provider: String = ""
+    ): JSONObject? {
+        val cleaned = sanitizeTurns(turns)
+        if (cleaned.none { it.role == "user" }) {
+            return null
+        }
+
+        return when (format) {
+            ApiFormat.OPENAI_COMPATIBLE -> {
+                val messagesArr = JSONArray()
+                cleaned.forEach { turn ->
+                    val msgObj = JSONObject().put("role", turn.role)
+                    if (turn.role == "assistant" && turn.toolCalls.isNotEmpty()) {
+                        msgObj.put("content", turn.content.ifBlank { JSONObject.NULL })
+                        val tcArr = JSONArray()
+                        turn.toolCalls.forEach { tc ->
+                            tcArr.put(
+                                JSONObject()
+                                    .put("id", tc.id)
+                                    .put("type", "function")
+                                    .put(
+                                        "function",
+                                        JSONObject()
+                                            .put("name", tc.name)
+                                            .put("arguments", tc.argumentsJson)
+                                    )
+                            )
+                        }
+                        msgObj.put("tool_calls", tcArr)
+                    } else if (turn.role == "tool" && !turn.toolCallId.isNullOrBlank()) {
+                        msgObj.put("tool_call_id", turn.toolCallId)
+                        msgObj.put("content", turn.content)
+                    } else {
+                        msgObj.put("content", turn.content)
+                    }
+                    messagesArr.put(msgObj)
+                }
+                JSONObject()
+                    .put("model", modelId.trim())
+                    .put("messages", messagesArr)
+                    .put("max_tokens", maxTokens)
+                    .apply {
+                        val ev = when (effort.trim().lowercase()) { "low" -> "low"; "medium" -> "medium"; "high" -> "high"; else -> null }
+                        if (ev != null) {
+                            if (provider.contains("meta", true)) put("reasoning", JSONObject().put("effort", ev))
+                            else put("reasoning_effort", ev)
+                        }
+                        if (tools.isNotEmpty()) {
+                            val toolsArr = JSONArray()
+                            tools.forEach { t ->
+                                val paramsObj = runCatching { JSONObject(t.parametersJson) }
+                                    .getOrElse { JSONObject().put("type", "object") }
+                                toolsArr.put(
+                                    JSONObject()
+                                        .put("type", "function")
+                                        .put(
+                                            "function",
+                                            JSONObject()
+                                                .put("name", t.name)
+                                                .put("description", t.description)
+                                                .put("parameters", paramsObj)
+                                        )
+                                )
+                            }
+                            put("tools", toolsArr)
+                        }
+                    }
+            }
+
+            ApiFormat.ANTHROPIC -> {
+                val systemText = cleaned.filter { it.role == "system" }.joinToString("\n") { it.content }
+                val messagesArr = JSONArray()
+                cleaned.filter { it.role != "system" }.forEach { turn ->
+                    when {
+                        turn.role == "assistant" && turn.toolCalls.isNotEmpty() -> {
+                            val contentArr = JSONArray()
+                            if (turn.content.isNotBlank()) {
+                                contentArr.put(JSONObject().put("type", "text").put("text", turn.content))
+                            }
+                            turn.toolCalls.forEach { tc ->
+                                val inputObj = runCatching { JSONObject(tc.argumentsJson) }.getOrElse { JSONObject() }
+                                contentArr.put(
+                                    JSONObject()
+                                        .put("type", "tool_use")
+                                        .put("id", tc.id)
+                                        .put("name", tc.name)
+                                        .put("input", inputObj)
+                                )
+                            }
+                            messagesArr.put(JSONObject().put("role", "assistant").put("content", contentArr))
+                        }
+                        turn.role == "tool" && !turn.toolCallId.isNullOrBlank() -> {
+                            val contentArr = JSONArray().put(
+                                JSONObject()
+                                    .put("type", "tool_result")
+                                    .put("tool_use_id", turn.toolCallId)
+                                    .put("content", turn.content)
+                            )
+                            messagesArr.put(JSONObject().put("role", "user").put("content", contentArr))
+                        }
+                        else -> {
+                            messagesArr.put(
+                                JSONObject()
+                                    .put("role", if (turn.role == "assistant") "assistant" else "user")
+                                    .put("content", turn.content)
+                            )
+                        }
+                    }
+                }
+                JSONObject()
+                    .put("model", modelId.trim())
+                    .put("max_tokens", maxTokens)
+                    .put("messages", messagesArr)
+                    .apply {
+                        val budget = when (effort.trim().lowercase()) { "low" -> 1024; "medium" -> 4096; "high" -> 8192; else -> null }
+                        if (budget != null && maxTokens > budget) put("thinking", JSONObject().put("type", "enabled").put("budget_tokens", budget))
+                        if (systemText.isNotBlank()) put("system", systemText)
+                        if (tools.isNotEmpty()) {
+                            val toolsArr = JSONArray()
+                            tools.forEach { t ->
+                                val schemaObj = runCatching { JSONObject(t.parametersJson) }
+                                    .getOrElse { JSONObject().put("type", "object") }
+                                toolsArr.put(
+                                    JSONObject()
+                                        .put("name", t.name)
+                                        .put("description", t.description)
+                                        .put("input_schema", schemaObj)
+                                )
+                            }
+                            put("tools", toolsArr)
+                        }
+                    }
+            }
+
+            ApiFormat.GEMINI_NATIVE -> {
+                val systemText = cleaned.filter { it.role == "system" }.joinToString("\n") { it.content }
+                val contentsArr = JSONArray()
+                cleaned.filter { it.role != "system" }.forEach { turn ->
+                    when {
+                        turn.role == "assistant" && turn.toolCalls.isNotEmpty() -> {
+                            val partsArr = JSONArray()
+                            if (turn.content.isNotBlank()) {
+                                partsArr.put(JSONObject().put("text", turn.content))
+                            }
+                            turn.toolCalls.forEach { tc ->
+                                val argsObj = runCatching { JSONObject(tc.argumentsJson) }.getOrElse { JSONObject() }
+                                partsArr.put(
+                                    JSONObject().put(
+                                        "functionCall",
+                                        JSONObject().put("name", tc.name).put("args", argsObj)
+                                    )
+                                )
+                            }
+                            contentsArr.put(JSONObject().put("role", "model").put("parts", partsArr))
+                        }
+                        turn.role == "tool" && !turn.toolName.isNullOrBlank() -> {
+                            val partsArr = JSONArray().put(
+                                JSONObject().put(
+                                    "functionResponse",
+                                    JSONObject()
+                                        .put("name", turn.toolName)
+                                        .put("response", JSONObject().put("result", turn.content))
+                                )
+                            )
+                            contentsArr.put(JSONObject().put("role", "user").put("parts", partsArr))
+                        }
+                        else -> {
+                            val role = if (turn.role == "assistant") "model" else "user"
+                            contentsArr.put(
+                                JSONObject()
+                                    .put("role", role)
+                                    .put("parts", JSONArray().put(JSONObject().put("text", turn.content)))
+                            )
+                        }
+                    }
+                }
+                JSONObject()
+                    .put("contents", contentsArr)
+                    .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
+                    .apply {
+                        if (systemText.isNotBlank()) {
+                            put(
+                                "systemInstruction",
+                                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemText)))
+                            )
+                        }
+                        if (tools.isNotEmpty()) {
+                            val decls = JSONArray()
+                            tools.forEach { t ->
+                                val schemaObj = runCatching { JSONObject(t.parametersJson) }
+                                    .getOrElse { JSONObject().put("type", "object") }
+                                decls.put(
+                                    JSONObject()
+                                        .put("name", t.name)
+                                        .put("description", t.description)
+                                        .put("parameters", schemaObj)
+                                )
+                            }
+                            put("tools", JSONArray().put(JSONObject().put("functionDeclarations", decls)))
+                        }
+                    }
+            }
+        }
     }
 
     private fun executeCompletion(
@@ -246,26 +580,43 @@ class EndpointClient {
         turns: List<SimpleChatTurn>,
         maxTokens: Int,
         httpClient: OkHttpClient,
-        allowEffortStepDown: Boolean = true
+        tools: List<AgentToolDefinition> = emptyList()
     ): ChatCompletionResult {
         val base = normalizeBaseUrl(agent.baseUrl)
         if (!isValidHttpUrl(base)) {
             return ChatCompletionResult(false, error = "Enter a valid http:// or https:// Base URL in Agent Settings.")
         }
-        if (agent.selectedModel.isBlank()) {
+        val targetModel = agent.selectedModel.trim()
+        if (targetModel.isEmpty()) {
             return ChatCompletionResult(false, error = "Select or type a model ID in Agent Settings.")
         }
-        missingKeyError(agent, base)?.let {
-            return ChatCompletionResult(false, error = it)
-        }
+        missingKeyError(agent, base)?.let { return ChatCompletionResult(false, error = it) }
         val format = ProviderPresets.inferApiFormat(agent.provider, base)
+        val payload = buildPayloadForFormat(
+            format = format,
+            modelId = targetModel,
+            turns = turns,
+            maxTokens = maxTokens,
+            tools = tools,
+            effort = agent.thinkingEffort,
+            provider = agent.provider
+        ) ?: return ChatCompletionResult(
+            success = false,
+            error = "Cannot send empty, system-only, or tool-only payload without a user message."
+        )
         val start = System.currentTimeMillis()
 
         return try {
             val reqBuilder = when (format) {
-                ApiFormat.ANTHROPIC -> buildAnthropicRequest(base, agent, turns, maxTokens)
-                ApiFormat.GEMINI_NATIVE -> buildGeminiNativeRequest(base, agent, turns, maxTokens)
-                ApiFormat.OPENAI_COMPATIBLE -> buildOpenAiRequest(base, agent, turns, maxTokens)
+                ApiFormat.ANTHROPIC -> Request.Builder()
+                    .url(if (base.endsWith("/v1")) "$base/messages" else "$base/v1/messages")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                ApiFormat.GEMINI_NATIVE -> Request.Builder()
+                    .url("$base/models/${targetModel.removePrefix("models/")}:generateContent?key=${agent.apiKey.trim()}")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                ApiFormat.OPENAI_COMPATIBLE -> Request.Builder()
+                    .url("$base/chat/completions")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
             }
             applyAuthHeaders(reqBuilder, format, agent.apiKey)
 
@@ -273,15 +624,9 @@ class EndpointClient {
                 val latency = System.currentTimeMillis() - start
                 val raw = readBoundedBody(response)
                 if (!response.isSuccessful) {
-                    // Step down once if provider rejects effort/thinking field (clear, not silent fallback for other errors).
-                    if (allowEffortStepDown && response.code == 400 &&
-                        agent.thinkingEffort.isNotBlank() &&
-                        listOf("reasoning", "effort", "thinking", "budget").any { raw.contains(it, ignoreCase = true) }
-                    ) {
-                        return executeCompletion(
-                            agent.copy(thinkingEffort = ""), turns, maxTokens, httpClient,
-                            allowEffortStepDown = false
-                        )
+                    if (response.code == 400 && agent.thinkingEffort.isNotBlank() &&
+                        listOf("reasoning", "effort", "thinking", "budget").any { raw.contains(it, ignoreCase = true) }) {
+                        return executeCompletion(agent.copy(thinkingEffort = ""), turns, maxTokens, httpClient, tools)
                     }
                     return ChatCompletionResult(
                         success = false,
@@ -328,105 +673,6 @@ class EndpointClient {
         builder.header("Accept", "application/json")
     }
 
-    private fun buildOpenAiRequest(
-        base: String,
-        agent: AgentEntity,
-        turns: List<SimpleChatTurn>,
-        maxTokens: Int
-    ): Request.Builder {
-        val messagesArr = JSONArray()
-        turns.forEach { turn ->
-            messagesArr.put(
-                JSONObject()
-                    .put("role", turn.role)
-                    .put("content", turn.content)
-            )
-        }
-        val payload = JSONObject()
-            .put("model", agent.selectedModel.trim())
-            .put("messages", messagesArr)
-            .put("max_tokens", maxTokens)
-        // Real thinking-effort payload (was never sent before).
-        val effort = agent.thinkingEffort.trim().lowercase()
-        val effortValue = when (effort) {
-            "low" -> "low"; "medium" -> "medium"; "high", "max" -> "high"; else -> null
-        }
-        if (effortValue != null) {
-            if (agent.provider.equals("Meta", ignoreCase = true)) {
-                payload.put("reasoning", JSONObject().put("effort", effortValue))
-            } else {
-                payload.put("reasoning_effort", effortValue)
-            }
-        }
-        return Request.Builder()
-            .url("$base/chat/completions")
-            .post(payload.toString().toRequestBody(jsonMediaType))
-    }
-
-    private fun buildAnthropicRequest(
-        base: String,
-        agent: AgentEntity,
-        turns: List<SimpleChatTurn>,
-        maxTokens: Int
-    ): Request.Builder {
-        val systemText = turns.filter { it.role == "system" }.joinToString("\n") { it.content }
-        val messagesArr = JSONArray()
-        turns.filter { it.role != "system" }.forEach { turn ->
-            messagesArr.put(
-                JSONObject()
-                    .put("role", if (turn.role == "assistant") "assistant" else "user")
-                    .put("content", turn.content)
-            )
-        }
-        val payload = JSONObject()
-            .put("model", agent.selectedModel.trim())
-            .put("max_tokens", maxTokens)
-            .put("messages", messagesArr)
-        if (systemText.isNotBlank()) payload.put("system", systemText)
-        val budget = when (agent.thinkingEffort.trim().lowercase()) {
-            "low" -> 1024; "medium" -> 4096; "high" -> 8192; "max" -> 16384; else -> null
-        }
-        if (budget != null && maxTokens > budget) {
-            payload.put("thinking", JSONObject().put("type", "enabled").put("budget_tokens", budget))
-        }
-        val anthropicBase = if (base.endsWith("/v1")) base else "$base/v1"
-        return Request.Builder()
-            .url("$anthropicBase/messages")
-            .post(payload.toString().toRequestBody(jsonMediaType))
-    }
-
-    private fun buildGeminiNativeRequest(
-        base: String,
-        agent: AgentEntity,
-        turns: List<SimpleChatTurn>,
-        maxTokens: Int
-    ): Request.Builder {
-        val systemText = turns.filter { it.role == "system" }.joinToString("\n") { it.content }
-        val contentsArr = JSONArray()
-        turns.filter { it.role != "system" }.forEach { turn ->
-            val role = if (turn.role == "assistant") "model" else "user"
-            contentsArr.put(
-                JSONObject()
-                    .put("role", role)
-                    .put("parts", JSONArray().put(JSONObject().put("text", turn.content)))
-            )
-        }
-        val payload = JSONObject()
-            .put("contents", contentsArr)
-            .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
-        if (systemText.isNotBlank()) {
-            payload.put(
-                "systemInstruction",
-                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemText)))
-            )
-        }
-        val modelId = agent.selectedModel.trim().removePrefix("models/")
-        val endpoint = "$base/models/$modelId:generateContent?key=${agent.apiKey.trim()}"
-        return Request.Builder()
-            .url(endpoint)
-            .post(payload.toString().toRequestBody(jsonMediaType))
-    }
-
     private fun parseModelIds(raw: String, format: ApiFormat): List<String> {
         val root = JSONObject(raw)
         val results = mutableListOf<String>()
@@ -461,11 +707,26 @@ class EndpointClient {
         return when (format) {
             ApiFormat.ANTHROPIC -> {
                 val arr = root.optJSONArray("content")
+                val parsedToolCalls = mutableListOf<ToolCallRequest>()
                 val text = buildString {
                     if (arr != null) {
                         for (i in 0 until arr.length()) {
                             val item = arr.optJSONObject(i) ?: continue
-                            if (item.optString("type") == "text") append(item.optString("text"))
+                            when (item.optString("type")) {
+                                "text" -> append(item.optString("text"))
+                                "tool_use" -> {
+                                    val name = item.optString("name").trim()
+                                    if (name.isNotEmpty()) {
+                                        parsedToolCalls.add(
+                                            ToolCallRequest(
+                                                id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                                name = name,
+                                                argumentsJson = item.optJSONObject("input")?.toString() ?: "{}"
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -476,17 +737,33 @@ class EndpointClient {
                     promptTokens = usage?.optInt("input_tokens") ?: 0,
                     completionTokens = usage?.optInt("output_tokens") ?: 0,
                     latencyMs = latency,
-                    statusCode = statusCode
+                    statusCode = statusCode,
+                    toolCalls = parsedToolCalls
                 )
             }
             ApiFormat.GEMINI_NATIVE -> {
                 val candidates = root.optJSONArray("candidates")
                 val first = candidates?.optJSONObject(0)
                 val parts = first?.optJSONObject("content")?.optJSONArray("parts")
+                val parsedToolCalls = mutableListOf<ToolCallRequest>()
                 val text = buildString {
                     if (parts != null) {
                         for (i in 0 until parts.length()) {
-                            append(parts.optJSONObject(i)?.optString("text").orEmpty())
+                            val part = parts.optJSONObject(i) ?: continue
+                            if (part.has("text")) append(part.optString("text"))
+                            val fc = part.optJSONObject("functionCall")
+                            if (fc != null) {
+                                val name = fc.optString("name").trim()
+                                if (name.isNotEmpty()) {
+                                    parsedToolCalls.add(
+                                        ToolCallRequest(
+                                            id = "call_${i}_${UUID.randomUUID().toString().take(6)}",
+                                            name = name,
+                                            argumentsJson = fc.optJSONObject("args")?.toString() ?: "{}"
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -497,25 +774,33 @@ class EndpointClient {
                     promptTokens = usage?.optInt("promptTokenCount") ?: 0,
                     completionTokens = usage?.optInt("candidatesTokenCount") ?: 0,
                     latencyMs = latency,
-                    statusCode = statusCode
+                    statusCode = statusCode,
+                    toolCalls = parsedToolCalls
                 )
             }
             ApiFormat.OPENAI_COMPATIBLE -> {
                 val choices = root.optJSONArray("choices")
                 val msg = choices?.optJSONObject(0)?.optJSONObject("message")
-                var text = msg?.optString("content").orEmpty()
-                if (text.isBlank()) {
-                    // Some providers return content as an array of parts.
-                    val parts = msg?.optJSONArray("content")
-                    if (parts != null) {
-                        text = buildString {
-                            for (i in 0 until parts.length()) {
-                                append(parts.optJSONObject(i)?.optString("text").orEmpty())
-                            }
+                val rawContent = msg?.opt("content")
+                val text = if (rawContent == null || rawContent == JSONObject.NULL) "" else rawContent.toString()
+                val parsedToolCalls = mutableListOf<ToolCallRequest>()
+                val tcArr = msg?.optJSONArray("tool_calls")
+                if (tcArr != null) {
+                    for (i in 0 until tcArr.length()) {
+                        val tc = tcArr.optJSONObject(i) ?: continue
+                        val fn = tc.optJSONObject("function") ?: continue
+                        val name = fn.optString("name").trim()
+                        if (name.isNotEmpty()) {
+                            parsedToolCalls.add(
+                                ToolCallRequest(
+                                    id = tc.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                    name = name,
+                                    argumentsJson = fn.optString("arguments").ifBlank { "{}" }
+                                )
+                            )
                         }
                     }
                 }
-                if (text.isBlank()) text = msg?.optString("reasoning_content").orEmpty()
                 val usage = root.optJSONObject("usage")
                 ChatCompletionResult(
                     success = true,
@@ -523,7 +808,8 @@ class EndpointClient {
                     promptTokens = usage?.optInt("prompt_tokens") ?: 0,
                     completionTokens = usage?.optInt("completion_tokens") ?: 0,
                     latencyMs = latency,
-                    statusCode = statusCode
+                    statusCode = statusCode,
+                    toolCalls = parsedToolCalls
                 )
             }
         }
@@ -743,21 +1029,17 @@ class EndpointClient {
     private fun extractErrorMessage(raw: String, code: Int): String {
         val parsed = runCatching {
             val root = JSONObject(raw)
-            val errObj = root.optJSONObject("error")
-            errObj?.optString("message")?.ifBlank { null }
-                ?: root.optString("error").ifBlank { null }
-                ?: root.optString("message").ifBlank { null }
-                ?: root.optString("detail").ifBlank { null }
+            root.optJSONObject("error")?.optString("message")
+                ?.ifBlank { root.optString("message") }
+                ?.ifBlank { null }
         }.getOrNull()
         return when {
             !parsed.isNullOrBlank() -> "HTTP $code: ${parsed.take(180)}"
-            code == 400 -> "HTTP 400: Bad request — check model ID, Base URL and effort in Agent Settings"
-            code == 401 || code == 403 -> "HTTP $code: Unauthorized — check API key in Agent Settings"
-            code == 402 -> "HTTP 402: Insufficient credit/balance on this API key"
-            code == 404 -> "HTTP 404: Model or endpoint not found — check model ID and Base URL"
-            code == 429 -> "HTTP 429: Rate limit exceeded — wait and retry"
+            code == 401 -> "HTTP 401: Unauthorized — check API key"
+            code == 404 -> "HTTP 404: Model or endpoint not found"
+            code == 429 -> "HTTP 429: Rate limit exceeded"
             code == 503 -> "HTTP 503: Provider temporarily unavailable"
-            else -> "HTTP $code: ${raw.take(160).ifBlank { "empty response" }}"
+            else -> "HTTP $code"
         }
     }
 

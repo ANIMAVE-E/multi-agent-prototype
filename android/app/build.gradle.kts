@@ -14,8 +14,8 @@ android {
     applicationId = "in.neotech.multiagent"
     minSdk = 24
     targetSdk = 35
-    versionCode = 40
-    versionName = "1.5.2"
+    versionCode = 42
+    versionName = "1.6.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -24,16 +24,16 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      storeFile = file(System.getenv("MULTI_AGENT_KEYSTORE") ?: "${rootDir}/multi-agent.keystore")
-      storePassword = System.getenv("MULTI_AGENT_STORE_PASSWORD") ?: ""
-      keyAlias = "multi-agent"
-      keyPassword = System.getenv("MULTI_AGENT_KEY_PASSWORD") ?: ""
+      storeFile = file(System.getenv("MULTI_AGENT_KEYSTORE") ?: error("MULTI_AGENT_KEYSTORE env/secret missing - refusing unsigned/wrong-key build"))
+      storePassword = System.getenv("MULTI_AGENT_STORE_PASSWORD") ?: error("MULTI_AGENT_STORE_PASSWORD secret missing")
+      keyAlias = System.getenv("MULTI_AGENT_KEY_ALIAS") ?: "multi-agent"
+      keyPassword = System.getenv("MULTI_AGENT_KEY_PASSWORD") ?: error("MULTI_AGENT_KEY_PASSWORD secret missing")
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
-      storePassword = System.getenv("MULTI_AGENT_STORE_PASSWORD") ?: ""
+      storePassword = "android"
       keyAlias = "androiddebugkey"
-      keyPassword = System.getenv("MULTI_AGENT_KEY_PASSWORD") ?: ""
+      keyPassword = "android"
     }
   }
 
@@ -131,19 +131,3 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
 }
-
-// Binary assets (fonts, launcher art) are stored base64 in ../assets-b64 so the
-// repo stays text-only; decode them into res/ before every build.
-val decodeBinaryAssets by tasks.registering {
-    doLast {
-        val src = rootDir.resolve("assets-b64")
-        src.listFiles()?.filter { it.name.endsWith(".b64") }?.forEach { f ->
-            val name = f.name.removeSuffix(".b64")
-            val dir = if (name.endsWith(".ttf")) "src/main/res/font" else "src/main/res/drawable"
-            val out = projectDir.resolve("$dir/$name")
-            out.parentFile.mkdirs()
-            out.writeBytes(java.util.Base64.getMimeDecoder().decode(f.readText()))
-        }
-    }
-}
-tasks.named("preBuild") { dependsOn(decodeBinaryAssets) }

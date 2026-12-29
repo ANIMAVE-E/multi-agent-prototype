@@ -5,6 +5,9 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
 @Database(
     entities = [
         AgentEntity::class,
@@ -12,9 +15,10 @@ import androidx.room.RoomDatabase
         ChatThreadEntity::class,
         ChatMessageEntity::class,
         TelemetryEventEntity::class,
-        McpServerEntity::class
+        McpServerEntity::class,
+        PipelineRunEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,10 +27,43 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
     abstract fun telemetryDao(): TelemetryDao
     abstract fun mcpDao(): McpDao
+    abstract fun pipelineRunDao(): PipelineRunDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN persona TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN customContext TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chat_messages ADD COLUMN diagramJson TEXT")
+                db.execSQL("ALTER TABLE telemetry_events ADD COLUMN retryCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE telemetry_events ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE telemetry_events ADD COLUMN cacheHit INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE telemetry_events ADD COLUMN tierUsed TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS pipeline_runs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        threadId TEXT NOT NULL,
+                        totalCards INTEGER NOT NULL,
+                        completedCards INTEGER NOT NULL,
+                        failedCards INTEGER NOT NULL,
+                        retriesTotal INTEGER NOT NULL,
+                        escalationsTotal INTEGER NOT NULL,
+                        cacheHits INTEGER NOT NULL,
+                        cacheMisses INTEGER NOT NULL,
+                        parallelPeak INTEGER NOT NULL,
+                        totalTokens INTEGER NOT NULL,
+                        durationMs INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -34,7 +71,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "multi_agent_local.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
 

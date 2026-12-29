@@ -107,6 +107,8 @@ fun AgentSettingsScreen(
     var selectedModel by remember(agent.id) { mutableStateOf(agent.selectedModel) }
     var baseUrl by remember(agent.id) { mutableStateOf(agent.baseUrl) }
     var thinkingEffort by remember(agent.id) { mutableStateOf(agent.thinkingEffort) }
+    var persona by remember(agent.id) { mutableStateOf(agent.persona) }
+    var customContext by remember(agent.id) { mutableStateOf(agent.customContext) }
 
     var manualModelEntry by remember(agent.id) { mutableStateOf(models.isEmpty()) }
     var searchQuery by remember(agent.id) { mutableStateOf("") }
@@ -128,7 +130,9 @@ fun AgentSettingsScreen(
         apiKey = apiKey.trim(),
         selectedModel = selectedModel.trim(),
         baseUrl = baseUrl.trim(),
-        thinkingEffort = thinkingEffort
+        thinkingEffort = thinkingEffort,
+        persona = if (role.equals("Leader", ignoreCase = true)) "" else persona.trim(),
+        customContext = if (role.equals("Leader", ignoreCase = true)) "" else customContext.trim()
     )
 
     val providerOptions = remember { ProviderPresets.knownProviders.map { it.name } }
@@ -728,7 +732,36 @@ fun AgentSettingsScreen(
                     options = listOf("Low", "Medium", "High"),
                     onSelect = { thinkingEffort = it }
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            if (!role.equals("Leader", ignoreCase = true)) {
+                item(key = "employee_persona_context") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DarkTextField(
+                            value = persona,
+                            onValueChange = { persona = it },
+                            label = "Persona",
+                            placeholder = "e.g. Concise backend reviewer focused on edge cases",
+                            singleLine = false,
+                            minLines = 2,
+                            testTag = "settings_persona_input"
+                        )
+                        DarkTextField(
+                            value = customContext,
+                            onValueChange = { customContext = it },
+                            label = "Context",
+                            placeholder = "Domain notes, schemas, or project context for this employee",
+                            singleLine = false,
+                            minLines = 2,
+                            testTag = "settings_context_input"
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+            } else {
+                item(key = "leader_bottom_spacer") {
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
         }
 

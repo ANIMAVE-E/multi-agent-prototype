@@ -45,6 +45,9 @@ interface ModelEntryDao {
     @Query("SELECT * FROM model_entries")
     fun observeAll(): Flow<List<ModelEntryEntity>>
 
+    @Query("SELECT * FROM model_entries")
+    suspend fun getAllSnapshot(): List<ModelEntryEntity>
+
     @Query("SELECT * FROM model_entries WHERE agentId = :agentId")
     suspend fun getByAgent(agentId: String): List<ModelEntryEntity>
 
@@ -111,6 +114,9 @@ interface McpDao {
     @Query("SELECT * FROM mcp_servers ORDER BY isBoardConnector DESC, name ASC")
     fun observeAll(): Flow<List<McpServerEntity>>
 
+    @Query("SELECT * FROM mcp_servers ORDER BY isBoardConnector DESC, name ASC")
+    suspend fun observeAllSnapshot(): List<McpServerEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(server: McpServerEntity)
 
@@ -121,5 +127,17 @@ interface McpDao {
     suspend fun deleteById(id: String)
 
     @Query("DELETE FROM mcp_servers")
+    suspend fun clearAll()
+}
+
+@Dao
+interface PipelineRunDao {
+    @Query("SELECT * FROM pipeline_runs ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<PipelineRunEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(run: PipelineRunEntity)
+
+    @Query("DELETE FROM pipeline_runs")
     suspend fun clearAll()
 }

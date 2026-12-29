@@ -1,6 +1,5 @@
 pluginManagement {
   repositories {
-    maven { url = uri("/home/hatch/workspace/android-toolchain/local-maven") }
     google {
       content {
         includeGroupByRegex("com\\.android.*")
@@ -17,7 +16,6 @@ pluginManagement {
 dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
   repositories {
-    maven { url = uri("/home/hatch/workspace/android-toolchain/local-maven") }
     google()
     mavenCentral()
   }
