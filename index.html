@@ -8009,5 +8009,255 @@ try{renderChatForTarget();}catch(e){}
 setTimeout(function(){hydrateDiagrams(document);fitViews(document);},90);
 })();
 </script>
+<script>
+/* DIAGRAM_LIVE_V4 (2026-12-29): mocked rich render was perfect but the
+   live agent diagram was plain. Why: (1) system prompts never mentioned
+   draw_diagram; (2) tool description led with plain {id,label} and rich
+   fields were "if useful / as little as needs", so models sent plain
+   nodes; (3) mermaid parser split node lists on every '&', so a label
+   like "Goal intake & scope" became a bogus 'scope' node and the real
+   card lost its label/body; (4) alias fields models send (name/text,
+   source/target, details/description) were dropped, edges vanished;
+   (5) plain specs laid out tall top-down with no header/body.
+   Fix: rich format is the described format (with example, information
+   only, model decides content), every model format normalised, plain
+   specs enriched at render (old saved diagrams too). */
+(function(){
+try{if(localStorage.getItem('multi-agent-diagram-v4')!=='1'){
+  localStorage.removeItem('multi-agent-board-edits');
+  localStorage.setItem('multi-agent-diagram-v4','1');}}catch(e){}
+
+function splitOutside(s,sep){
+  var out=[],cur='',depth=0,quote='';
+  for(var i=0;i<s.length;i++){var c=s[i];
+    if(quote){cur+=c;if(c===quote)quote='';continue;}
+    if(c==='"'||c==="'"){quote=c;cur+=c;continue;}
+    if(c==='['||c==='{'||c==='(')depth++;
+    if(c===']'||c==='}'||c===')')depth=Math.max(0,depth-1);
+    if(c===sep&&depth===0){out.push(cur);cur='';continue;}
+    cur+=c;}
+  out.push(cur);return out;
+}
+function bodyLines(v){
+  if(!v)return [];
+  if(Array.isArray(v))return v.map(String).map(function(s){return s.trim();}).filter(Boolean);
+  return String(v).split(/\n|;/).map(function(s){return s.trim();}).filter(Boolean);
+}
+/* Derive card body from a plain label the model already wrote:
+   "Router: fast vs power; area lock" / "Checker (schema, checklist)" */
+function deriveBody(label){
+  var s=String(label||'').trim(),m;
+  if((m=s.match(/^(.{2,60}?)\s*[:—–]\s+(.+)$/)))
+    return {title:m[1].trim(),body:m[2].split(/\s*;\s*|\s*,\s+/).filter(Boolean)};
+  if((m=s.match(/^(.{2,60}?)\s*\(([^)]{3,120})\)\s*$/)))
+    return {title:m[1].trim(),body:m[2].split(/\s*;\s*|\s*,\s+/).filter(Boolean)};
+  if((m=s.match(/^(.{2,60}?)\s+-\s+(.+)$/))&&m[2].length>12)
+    return {title:m[1].trim(),body:m[2].split(/\s*;\s*/).filter(Boolean)};
+  return {title:s,body:[]};
+}
+function normNodeIn(n,i){
+  if(typeof n==='string')n={id:'n'+i,label:n};
+  n=n||{};
+  var label=String(n.label||n.title||n.name||n.text||n.id||('Node '+(i+1)));
+  var body=bodyLines(n.body||n.lines||n.bullets||n.details||n.detail||n.description||n.desc||n.notes);
+  if(!body.length&&/<br/i.test(label)){
+    var parts=label.split(/<br\s*\/?>/i).map(function(s){return s.trim();}).filter(Boolean);
+    if(parts.length>1){label=parts[0];body=parts.slice(1);}
+  }
+  if(!body.length){var d=deriveBody(label);label=d.title;body=d.body;}
+  var out={id:String(n.id||n.key||('n'+i)),label:label,body:body,
+    badge:String(n.badge||n.tag||''),
+    color:n.color||n.category||n.group||n.class||'',
+    category:n.category||n.group||'',
+    shape:n.shape||n.type||'rect',zone:n.zone||n.area||n.row||''};
+  if(n.fill)out.fill=n.fill;if(n.stroke)out.stroke=n.stroke;
+  if(!out.badge&&out.category&&String(out.category).length<=18)
+    out.badge=String(out.category).toUpperCase();
+  return out;
+}
+function normEdgeIn(e){
+  if(typeof e==='string'){
+    var m=e.match(/^\s*([\w-]+)\s*(?:->|-->|=>)\s*(?:\|([^|]*)\|\s*)?([\w-]+)\s*$/);
+    return m?{from:m[1],to:m[3],label:m[2]||''}:null;}
+  if(Array.isArray(e))return {from:String(e[0]),to:String(e[1]),label:String(e[2]||'')};
+  e=e||{};
+  return {from:String(e.from||e.source||e.from_id||e.fromId||e.start||''),
+    to:String(e.to||e.target||e.to_id||e.toId||e.end||''),
+    label:String(e.label||e.text||e.name||''),
+    style:e.style||'',color:e.color||'',type:e.type||e.kind||'',
+    route:e.route||'',dashed:!!e.dashed,thick:!!e.thick};
+}
+window.__normalizeDiagramSpec=function(spec){
+  if(typeof spec==='string'){try{spec=JSON.parse(spec);}catch(e){spec={mermaid:spec};}}
+  spec=spec||{};
+  if(spec.spec)spec=spec.spec; if(spec.diagram)spec=spec.diagram; if(spec.data&&spec.data.nodes)spec=spec.data;
+  if(spec.mermaid&&!(spec.nodes&&spec.nodes.length))return window.__normalizeDiagramSpec(parseMermaid(spec.mermaid));
+  var rawNodes=spec.nodes||spec.cards||spec.boxes||[];
+  if(rawNodes&&!Array.isArray(rawNodes))
+    rawNodes=Object.keys(rawNodes).map(function(k){
+      var v=rawNodes[k];return typeof v==='object'?Object.assign({id:k},v):{id:k,label:String(v)};});
+  var nodes=(rawNodes||[]).map(normNodeIn);
+  var ids={};nodes.forEach(function(n){ids[n.id]=1;});
+  var edges=(spec.edges||spec.links||spec.arrows||spec.connections||[])
+    .map(normEdgeIn).filter(function(e){return e&&ids[e.from]&&ids[e.to];});
+  var out={title:String(spec.title||spec.name||'Diagram'),
+    subtitle:String(spec.subtitle||spec.description||''),
+    legend:spec.legend||null,direction:String(spec.direction||spec.layout||''),
+    header:spec.header,nodes:nodes,edges:edges};
+  if(spec.uid)out.uid=spec.uid;
+  /* plain/old spec enrichment: header + left-right for real diagrams */
+  var rich=nodes.some(function(n){return n.body.length||n.badge;});
+  if(nodes.length>=4&&out.title&&out.title!=='Diagram'){
+    if(!out.subtitle)out.subtitle=nodes.length+' cards · '+edges.length+' connections';
+    if(!out.legend){
+      var cats={};nodes.forEach(function(n){if(n.category)cats[n.category]=1;});
+      var ck=Object.keys(cats);
+      if(ck.length>=2)out.legend=ck.map(function(c){return {label:c,color:c};});
+    }
+  }
+  if(!out.direction)out.direction=nodes.length>=5?'LR':'TD';
+  else if(/^TD$/i.test(out.direction)&&nodes.length>=6&&!rich)out.direction='LR';
+  return out;
+};
+
+/* mermaid parser v4: '&' inside a label is text, not a node separator */
+var _prevParseMermaid=parseMermaid;
+parseMermaid=function(code){
+  var nodes={},order=[],edges=[],classes={},legend=[],group='',dir='';
+  function clean(t){return String(t||'').replace(/&quot;/g,'"').replace(/^["']|["']$/g,'').trim();}
+  function node(id,label,shape,cls){
+    id=String(id||'').trim();
+    if(!id||/^(subgraph|end|classDef|class|style|linkStyle|click|direction|flowchart|graph)$/i.test(id))return null;
+    if(!nodes[id]){nodes[id]={id:id,label:clean(label)||id,shape:shape||'rect'};order.push(id);}
+    else{if(label&&clean(label))nodes[id].label=clean(label);
+      if(shape&&shape!=='rect')nodes[id].shape=shape;}
+    if(cls&&classes[cls]){nodes[id].fill=classes[cls].fill;nodes[id].stroke=classes[cls].stroke;}
+    if(group&&!nodes[id].group){nodes[id].group=group;
+      if(/upper|shared|cache|sandbox/i.test(group))nodes[id].zone='upper';
+      else if(/lower|loop|retry|monitor/i.test(group))nodes[id].zone='lower';}
+    return id;}
+  function parseRef(part){
+    part=String(part||'').trim();
+    var cls=(part.match(/:::([\w-]+)/)||[])[1];
+    part=part.replace(/:::[\w-]+/g,'');
+    var m=part.match(/^([A-Za-z0-9_][\w-]*)\s*(?:\{\{([\s\S]*?)\}\}|\{([\s\S]*?)\}|\(\(\(([\s\S]*?)\)\)\)|\(\(([\s\S]*?)\)\)|\[\[([\s\S]*?)\]\]|\[([\s\S]*?)\]|\(([\s\S]*?)\)|>([\s\S]*?)\])?/);
+    if(!m)return null;
+    var shape=(m[2]||m[3])?'diamond':(m[4]||m[5]||m[8])?'ellipse':'rect';
+    return node(m[1],m[2]||m[3]||m[4]||m[5]||m[6]||m[7]||m[8]||m[9],shape,cls);}
+  String(code||'').replace(/%%\{[\s\S]*?\}%%/g,'').split(/\n/).forEach(function(raw){
+    var line=raw.trim().replace(/;$/,'');if(!line||/^%%/.test(line))return;
+    var dm=line.match(/^(?:flowchart|graph)\s+(LR|RL|TD|TB|BT)\b/i);
+    if(dm){dir=/LR|RL/i.test(dm[1])?'LR':'TD';return;}
+    if(/^(flowchart|graph)\b/i.test(line))return;
+    var cd=line.match(/^classDef\s+([\w-]+)\s+(.*)$/i);
+    if(cd){var f=(cd[2].match(/fill:\s*([^,;]+)/i)||[])[1],
+      st=(cd[2].match(/stroke:\s*([^,;]+)/i)||[])[1];
+      classes[cd[1]]={fill:f?f.trim():'#E6DCFC',stroke:st?st.trim():'#7049DF'};return;}
+    var cl=line.match(/^class\s+([\w,\s-]+?)\s+([\w-]+)\s*$/i);
+    if(cl){cl[1].split(',').forEach(function(id){
+      var n=nodes[id.trim()];if(n&&classes[cl[2]]){
+        n.fill=classes[cl[2]].fill;n.stroke=classes[cl[2]].stroke;}});return;}
+    var sg=line.match(/^subgraph\s+(?:[\w-]+\s*\[(.*)\]|(.+))$/i);
+    if(sg){group=clean(sg[1]||sg[2]||'');
+      if(group&&!legend.some(function(l){return l.label===group;}))
+        legend.push({label:group,color:['blue','orange','violet','red','gold','green'][legend.length%6]});
+      return;}
+    if(/^end$/i.test(line)){group='';return;}
+    if(/^(style\s|linkStyle\b|click\s|direction\b)/i.test(line))return;
+    line=line.replace(/--\s*([^|<>-]+?)\s*-->/g,'-->|$1|')
+             .replace(/-\.\s*([^|<>-]+?)\s*\.->/g,'-.->|$1|')
+             .replace(/==\s*([^|<>=-]+?)\s*==>/g,'==>|$1|');
+    var tokens=line.split(/\s*(-->|-\.->|==>|---|-\.-|===)\s*/);
+    if(tokens.length<3){parseRef(line);return;}
+    var prev=null,style='';
+    tokens.forEach(function(tok){
+      if(/^(-->|-\.->|==>|---|-\.-|===)$/.test(tok)){style=tok;return;}
+      var label='',part=tok,lm=part.trim().match(/^\|([^|]*)\|\s*([\s\S]*)$/);
+      if(lm){label=clean(lm[1]);part=lm[2];}
+      var ids=splitOutside(part,'&').map(parseRef).filter(Boolean);
+      if(prev&&ids.length)prev.forEach(function(a){ids.forEach(function(b){
+        if(a!==b)edges.push({from:a,to:b,label:label,
+          style:/-\./.test(style)?'dotted':/==/.test(style)?'thick':''});});});
+      if(ids.length)prev=ids;});
+  });
+  var spec={title:'Diagram',direction:dir||undefined,
+    nodes:order.map(function(k){return nodes[k];}),edges:edges};
+  if(legend.length)spec.legend=legend;
+  return spec;
+};
+
+/* every render path normalises + enriches (live, saved, mermaid fence) */
+var _prevSpecToElements=specToElements;
+specToElements=function(spec){
+  return _prevSpecToElements(window.__normalizeDiagramSpec(spec));
+};
+var _prevHydrate=hydrateDiagrams;
+hydrateDiagrams=function(root){
+  (root||document).querySelectorAll('.diagram-slot:not([data-done])').forEach(function(el){
+    el.dataset.done='1';
+    try{var code=decodeURIComponent(el.dataset.code||'');
+      var spec=el.dataset.kind==='mermaid'?parseMermaid(code):JSON.parse(code);
+      spec=window.__normalizeDiagramSpec(spec);
+      el.innerHTML='';var card=document.createElement('div');el.appendChild(card);
+      mountConnectedCard(card,spec);
+    }catch(e){el.innerHTML='<pre>'+esc(decodeURIComponent(el.dataset.code||''))+'</pre>';}
+  });
+};
+
+/* tool: always store the full normalised rich spec */
+drawDiagramTool=function(args){
+  if(typeof args==='string'){try{args=JSON.parse(args);}catch(e){args={mermaid:args};}}
+  args=args||{};
+  var spec=window.__normalizeDiagramSpec(args.mermaid?parseMermaid(args.mermaid):args);
+  if(!spec.nodes.length)return Promise.resolve('draw_diagram needs nodes+edges or mermaid code.');
+  spec.uid='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  var fence='```diagram\n'+JSON.stringify(spec)+'\n```';
+  try{var hist=histFor(targetAgent());
+    hist.push({role:'assistant',content:fence,model:targetAgent().model});flushState();
+    addAgentMsg(fence,{},targetAgent());hydrateDiagrams(document);}catch(e){}
+  if(typeof boardPairing!=='undefined'&&boardPairing&&typeof boardSend==='function'){
+    return boardSend(specToDSL(spec)).then(function(r){
+      return 'Diagram drawn in chat board card and on the connected Study Lab Board: "'+spec.title+'" ('+spec.nodes.length+' cards, '+spec.edges.length+' wires). '+r+' Now explain it briefly in text.';
+    }).catch(function(e){return 'Diagram drawn in chat board card; connected board failed: '+e.message;});
+  }
+  return Promise.resolve('Diagram drawn in chat board card: "'+spec.title+'" ('+spec.nodes.length+' cards, '+spec.edges.length+' wires). Now explain it briefly in text.');
+};
+
+var DIAGRAM_INFO='Diagram access: tool draw_diagram draws a detailed visual diagram card in this chat (fixed window, user pans/pinch-zooms 10%-1000%, diagram itself any size). '
+ +'The card format is rich cards, like an architecture poster: pass title, subtitle, direction "LR", legend [{label,color}], '
+ +'nodes [{id,label,body:[2-4 short detail bullets per card],badge,category,color,shape:rect|diamond|ellipse,zone:upper|main|lower|footer}], '
+ +'edges [{from,to,label,style:dotted|thick,route:upper|lower}]. '
+ +'Example node: {"id":"router","label":"Guard & Smart Router","body":["Area lock, 0 collision","Parallel cap + watchdog","Fast vs Power tiering"],"badge":"UPGRADED","category":"violet","zone":"main"}; '
+ +'example edge: {"from":"dealer","to":"router","label":"ready cards"}. '
+ +'Shared services can sit in zone upper, retry/monitor loops in zone lower with route lower. '
+ +'Mermaid also works: flowchart LR, label "Title<br/>• detail<br/>• detail", subgraph for legend groups, classDef for colours. '
+ +'Content, size and detail are yours to decide for the topic.';
+if(typeof DRAW_DIAGRAM!=='undefined'){
+  DRAW_DIAGRAM.description='Draw a detailed visual diagram in the chat board card, whether Study Lab Board MCP is connected or not (connected board also receives it). '+DIAGRAM_INFO;
+  try{
+    var np=DRAW_DIAGRAM.params.properties.nodes.items.properties;
+    np.label={type:'string',description:'Card title'};
+    np.body={type:'array',items:{type:'string'},description:'2-4 short detail bullet lines shown inside this card'};
+    np.badge={type:'string',description:'Small pill on card corner, e.g. NEW, UPGRADED'};
+    np.category={type:'string',description:'Group/colour name, e.g. blue, orange, violet, red, gold, green'};
+    np.zone={type:'string',enum:['upper','main','lower','footer'],description:'upper=shared services row, main=flow, lower=retry/monitor loop row, footer=notes row'};
+    DRAW_DIAGRAM.params.properties.title={type:'string',description:'Diagram title shown in header'};
+    DRAW_DIAGRAM.params.properties.subtitle={type:'string',description:'One-line subtitle under the title'};
+    DRAW_DIAGRAM.params.properties.direction={type:'string',enum:['LR','TD'],description:'LR left-to-right flow, TD top-down'};
+  }catch(e){}
+}
+/* harness access info: prompts never mentioned the diagram tool */
+if(typeof mainSystemPrompt==='function'){
+  var _prevMainPrompt=mainSystemPrompt;
+  mainSystemPrompt=function(voiceCall){return _prevMainPrompt(voiceCall)+'\n'+DIAGRAM_INFO;};
+}
+if(typeof agentSystemPrompt==='function'){
+  var _prevAgentPrompt=agentSystemPrompt;
+  agentSystemPrompt=function(a){return _prevAgentPrompt(a)+'\n'+DIAGRAM_INFO;};
+}
+try{renderChatForTarget();}catch(e){}
+setTimeout(function(){hydrateDiagrams(document);},90);
+})();
+</script>
 </body>
 </html>
