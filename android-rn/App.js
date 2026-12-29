@@ -7,6 +7,7 @@ TextInput.defaultProps={...(TextInput.defaultProps||{}),allowFontScaling:false};
 let AsyncStorage=null;try{AsyncStorage=require('@react-native-async-storage/async-storage').default;}catch(e){}
 const W=Dimensions.get('window').width;const H=Dimensions.get('window').height;
 const TOP_INSET=Platform.OS==='android'?(StatusBar.currentHeight||24):0;
+const NAV_INSET=Platform.OS==='android'?((Native&&Native.navInset)||24):0;
 const C={bg:'#000',card:'#0e0e12',card2:'#1b1b21',border:'#26262e',text:'#fff',muted:'#9a9aa5',
  composer:'#23232b',shelf:'#141419',green:'#22c55e',red:'#ef4444',picker:'#1e1e24'};
 const PROVIDERS=[['Meta','https://api.meta.ai/v1','responses','muse-spark-1.3'],
@@ -83,11 +84,12 @@ const s=StyleSheet.create({
   height:34,alignItems:'center',justifyContent:'center'},
  pillDText:{color:C.text,fontSize:13},
  field:{backgroundColor:'#141419',borderWidth:1,borderColor:'#26262e',borderRadius:16,
-  paddingHorizontal:10,height:44,color:C.text,fontSize:16},
+  paddingHorizontal:11,height:44,color:C.text,fontSize:15},
  label:{color:'#a7a7b0',fontSize:12,fontWeight:'500',marginTop:11,marginBottom:5,marginLeft:2},
  row:{flexDirection:'row',alignItems:'center'}});
 function Pill({label,white,onPress,style}){return <TouchableOpacity style={[white?s.pillW:s.pillD,style]} onPress={onPress}>
  <Text style={white?s.pillWText:s.pillDText}>{label}</Text></TouchableOpacity>;}
+export function parseDiagram(code){const nodes=[],edges=[];code.split('\n').forEach(l=>{l=l.trim();if(!l||/^(flowchart|graph|subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i.test(l))return;const p=l.split(/-->|->/);const clean=x=>x.trim().replace(/^\w+\[(.+)\]$/,'$1').replace(/"/g,'');if(p.length>=2){const a=clean(p[0]),b=clean(p[1]);if(!nodes.includes(a))nodes.push(a);if(!nodes.includes(b))nodes.push(b);edges.push([a,b]);}});return{nodes,edges};}
 function Diagram({code}){
  const nodes=[],edges=[];
  code.split('\n').forEach(l=>{l=l.trim();if(!l||/^(flowchart|graph|subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i.test(l))return;let label='';
@@ -142,7 +144,7 @@ function ctxWindow(model){const m=(model||'').toLowerCase();
  if(/muse|fable/.test(m))return 200000;
  if(/llama|deepseek|mistral|qwen|sonar/.test(m))return 128000;
  return 128000;}
-function ctxPct(sel,chat,draft,attach){
+export function ctxPct(sel,chat,draft,attach){
  let chars=(sel.persona||'').length+(sel.context||'').length+400;
  (chat.messages||[]).forEach(m=>{chars+=(m.text||'').length+16;});
  chars+=(draft||'').length;
@@ -160,11 +162,11 @@ export default function App(props){
  const [agentPicker,setAgentPicker]=useState(!!(demo&&demo.agentPicker));const [ctxPicker,setCtxPicker]=useState(!!(demo&&demo.ctxPicker));
  const [drop,setDrop]=useState(demo?demo.drop||null:null);
  const [settingsId,setSettingsId]=useState(demo&&demo.view==='settings'?'main':null);
- const [updSt,setUpdSt]=useState(()=>demo&&demo.upd?{label:demo.upd,busy:false,ready:false}:{label:'Check for updates · v1.4.11',busy:false,ready:false});
+ const [updSt,setUpdSt]=useState(()=>demo&&demo.upd?{label:demo.upd,busy:false,ready:false}:{label:'Check for updates · v1.4.12',busy:false,ready:false});
  const [call,setCall]=useState(false);const [attach,setAttach]=useState(null);const [toast,setToast]=useState('');const [composerH,setComposerH]=useState(150);
  const scrollRef=useRef(null);
  useEffect(()=>{if(demo||!AsyncStorage)return;
-  AsyncStorage.getItem('multi-agent-prototype-v1').then(v=>{if(v)try{const j=JSON.parse(v);(j.agents||[]).forEach(a=>{if(!a.apiKey){a.provider='';a.base='';a.model='';}});setSt(j);}catch(e){}});},[]);
+  AsyncStorage.getItem('multi-agent-prototype-v1').then(v=>{if(v)try{const j=JSON.parse(v);(j.agents||[]).forEach(a=>{if(!a.apiKey){a.provider='';a.base='';a.model='';a.effort='Low';}if(!['Low','Medium','High','Max'].includes(a.effort))a.effort='Low';});setSt(j);}catch(e){}});},[]);
  useEffect(()=>{if(!demo&&AsyncStorage)AsyncStorage.setItem('multi-agent-prototype-v1',JSON.stringify(st));},[st]);
  const showToast=t=>{setToast(t);setTimeout(()=>setToast(''),2600);};
  const agents=st.agents,main=agents[0];
@@ -202,13 +204,13 @@ export default function App(props){
   return line.replace(/^data:\s*/,'').slice(0,6000);}
  async function voiceToDraft(){
   try{if(Platform.OS==='android')await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-   const txt=await Native.speech();if(txt)upd(n=>{n.draft=txt;});}
+   const txt=Native?await Native.speech():'';if(txt)upd(n=>{n.draft=txt;});}
   catch(e){showToast('Voice: '+e.message);}}
  async function startCall(){
   if(call){setCall(false);if(Native)Native.stopSpeak();return;}
   setCall(true);setView('chat');
   try{if(Platform.OS==='android')await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-   const txt=await Native.speech();if(txt)send(txt,true);else setCall(false);}
+   const txt=Native?await Native.speech():'';if(txt)send(txt,true);else if(!Native){setCall(false);showToast('Voice unavailable');}else if(false)send(txt,true);else setCall(false);}
   catch(e){setCall(false);showToast('Call voice: '+e.message);}}
  async function send(override,speakReply){
   const text=(override||st.draft||'').trim();if(!text)return;
@@ -292,7 +294,7 @@ export default function App(props){
      <Icon n="clip" size={14} color={C.green}/>
      <Text style={{color:C.text,fontSize:12.5,marginLeft:8,flex:1}}>{attach.name} · {Math.round(attach.size/1024)} KB</Text>
      <TouchableOpacity onPress={()=>setAttach(null)}><Text style={{color:C.muted}}>✕</Text></TouchableOpacity></View>}
-   <View style={{paddingHorizontal:14,paddingBottom:2,backgroundColor:'#000'}} onLayout={e=>setComposerH(e.nativeEvent.layout.height)}>
+   <View style={{paddingHorizontal:14,paddingBottom:NAV_INSET+4,backgroundColor:'#000'}} onLayout={e=>setComposerH(e.nativeEvent.layout.height)}>
     <View style={{backgroundColor:'#242429',borderWidth:1,borderColor:'#36363f',borderRadius:16,
       paddingHorizontal:12,paddingTop:9,paddingBottom:9,minHeight:88,position:'relative',zIndex:2,
       shadowColor:'#000',shadowOffset:{width:0,height:10},shadowOpacity:0.7,shadowRadius:18,elevation:14}}>
@@ -321,7 +323,7 @@ export default function App(props){
          <Circle cx={20} cy={20} r={R} stroke="#A58AEB" strokeWidth={2} fill="none"
           strokeDasharray={CIRC} strokeDashoffset={CIRC*(1-cx.pct/100)} strokeLinecap="round"/>
         </Svg>
-        <TouchableOpacity onPress={send} activeOpacity={0.75}
+        <TouchableOpacity onPress={()=>send()} activeOpacity={0.75}
          style={{width:34,height:34,borderRadius:17,backgroundColor:st.draft?'#9b7be1':'#33333c',
           borderWidth:1,borderTopColor:st.draft?'#d6c6ff':'#6b6875',
           borderLeftColor:st.draft?'#bfa7f7':'#55525e',borderRightColor:st.draft?'#7c5fc4':'#2e2c34',
@@ -332,7 +334,7 @@ export default function App(props){
         </TouchableOpacity></View>;})()}</View></View></View>
     <View style={{marginHorizontal:8,marginTop:-16,backgroundColor:'#1a1a20',borderWidth:1,borderTopWidth:0,borderColor:'#2c2c34',
       borderRadius:12,zIndex:1,
-      flexDirection:'row',alignItems:'flex-end',paddingHorizontal:10,height:52,paddingBottom:4}}>
+      flexDirection:'row',alignItems:'flex-end',paddingHorizontal:10,height:50,paddingBottom:7}}>
      <TouchableOpacity style={{width:36,height:32,justifyContent:'center'}} onPress={()=>setAgentPicker(true)}>
       <Icon n="bot" size={16} color={C.muted}/></TouchableOpacity>
      <TouchableOpacity style={{width:36,height:32,justifyContent:'center'}} onPress={()=>setDrawer(true)}>
@@ -354,7 +356,7 @@ export default function App(props){
    <View style={[s.row,{marginBottom:12}]}>
     <Text style={[s.muted,{flex:1,lineHeight:18,paddingRight:12}]}>
      Ping every agent, check chatbot links, prove delegation — result inside each card</Text>
-    <Pill label="▶  Test" white onPress={()=>agents.forEach(testOne)}/></View>
+    <Pill label="▶  Test" white style={{height:32}} onPress={()=>agents.forEach(testOne)}/></View>
    {agents.map((ag,i)=><View key={ag.id} style={[s.card,{paddingTop:11,paddingHorizontal:15,paddingBottom:10,marginBottom:8}]}>
      <View style={s.row}>{i>0&&<ProvIcon name={ag.provider} size={18}/>}
       <Text style={{color:C.text,fontSize:14,fontWeight:'700'}}>{ag.name}</Text>
@@ -375,10 +377,10 @@ export default function App(props){
       {i>0&&<Pill label="Chatbot link" style={{marginLeft:8}}
         onPress={()=>{setSettingsId(ag.id);setView('settings');}}/>}
      </View></View>)}
-   <TouchableOpacity style={{backgroundColor:'#fff',borderRadius:20,height:40,alignSelf:'stretch',paddingHorizontal:18,alignItems:'center',justifyContent:'center'}}
+   <TouchableOpacity style={{backgroundColor:'#fff',borderRadius:20,height:38,alignSelf:'stretch',paddingHorizontal:18,alignItems:'center',justifyContent:'center'}}
      onPress={()=>{const e=mkAgent('Employee '+agents.length,'',false);
        upd(n=>{n.agents.push(e);});setSettingsId(e.id);setView('settings');}}>
-    <Text style={{color:'#000',fontSize:14,fontWeight:'700'}}>+  Add employee</Text></TouchableOpacity>
+    <Text style={{color:'#000',fontSize:13.5,fontWeight:'700'}}>+  Add employee</Text></TouchableOpacity>
   </ScrollView>;}
  function Settings(){
   const ag=agents.find(a=>a.id===settingsId)||main;const isMain=ag===main;
@@ -409,7 +411,7 @@ export default function App(props){
     <Text style={s.label}>{label}</Text>
     <TextInput value={cur[k]||''} secureTextEntry={secure} onChangeText={v=>set(k,v)}
      placeholderTextColor={C.muted} style={s.field}/></View>;};
-  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+  return <ScrollView contentContainerStyle={[s.body,{paddingBottom:64}]} keyboardShouldPersistTaps="handled">
    <View style={s.titleRow}><Text style={[s.title,{fontSize:16}]}>{ag.name} — Settings</Text></View>
    <Text style={[s.muted,{marginBottom:6}]}>{isMain?'FINAL Design 1 · Leader Settings · No chatbot link':'Employee Settings'}</Text>
    <Text style={{color:C.text,fontSize:15,fontWeight:'700',marginTop:14}}>Agent setup
@@ -420,7 +422,7 @@ export default function App(props){
     <View style={{flex:1}}><Text style={s.label}>Provider</Text>
      <TouchableOpacity ref={r=>{global.__provRef=r;}} style={[s.field,{flexDirection:'row',alignItems:'center',paddingHorizontal:14}]}
        onPress={()=>{if(global.__provRef&&global.__provRef.measureInWindow)global.__provRef.measureInWindow((x,y,w,h)=>{global.__anchor={x,y:y+h+6,w};setDrop('provider');});global.__dropCur=cur.provider;global.__dropSet=(p)=>{const m=cur.apiKey?(cur.model||p[3]):'';setF({...cur,provider:p[0],base:p[1],model:m});updAgent(ag,{provider:p[0],base:p[1],model:m});};}}>
-      {cur.provider?<ProvIcon name={cur.provider} size={18}/>:null}<Text style={{flex:1,color:cur.provider?C.text:C.muted,fontSize:16}} numberOfLines={1}>{cur.provider||'Select provider'}</Text>
+      {cur.provider?<ProvIcon name={cur.provider} size={18}/>:null}<Text style={{flex:1,color:cur.provider?C.text:C.muted,fontSize:15}} numberOfLines={1}>{cur.provider||'Select provider'}</Text>
       <Text style={{color:C.muted,fontSize:14}}>{drop==='provider'?'⌃':'⌄'}</Text></TouchableOpacity></View>
     {F({label:'API key',k:'apiKey',secure:true,style:{flex:1}})}</View>
    <Text style={[s.muted,{marginTop:5,marginLeft:'52%'}]}>Models load below automatically.</Text>
@@ -430,7 +432,7 @@ export default function App(props){
      <Icon n="refresh" size={18} color={C.text} sw={1.9}/></TouchableOpacity>
     <TouchableOpacity style={{width:44,height:44,borderRadius:22,backgroundColor:'#fff',
       alignItems:'center',justifyContent:'center'}} onPress={()=>loadModels(true)}>
-     <View style={{width:22,height:22,borderRadius:11,borderWidth:1.8,borderColor:'#000',alignItems:'center',justifyContent:'center'}}><Icon n="play" size={11} color="#000"/></View></TouchableOpacity></View>
+     <Icon n="play" size={18} color="#000"/></TouchableOpacity></View>
    {!!status&&<Text style={{color:C.green,fontSize:13,marginTop:8}}>{status}</Text>}
    <Text style={[s.muted,{marginTop:8,lineHeight:18}]}>
     Test icon pings every model, 6 at a time · each max 1:30 · tap a model to select it.</Text>
@@ -446,9 +448,9 @@ export default function App(props){
      style={[s.field,{flex:1,height:40}]}/>
     <TouchableOpacity onPress={()=>{global.__anchor={x:W-16-180,y:TOP_INSET+220,w:180};global.__dropCur=q||'Working';global.__dropSet=(v)=>setQ(v==='Working'?'':v);setDrop('filter');}}
      style={{width:44,height:44,borderRadius:22,backgroundColor:'#fff',alignItems:'center',justifyContent:'center'}}>
-     <Icon n="filter" size={17} color="#000"/></TouchableOpacity>
+     <Icon n="filter" size={18} color="#000"/></TouchableOpacity>
     <View style={{width:44,height:44,borderRadius:22,backgroundColor:'#fff',alignItems:'center',justifyContent:'center'}}>
-     <View style={{width:22,height:22,borderRadius:11,borderWidth:1.8,borderColor:'#000',alignItems:'center',justifyContent:'center'}}><Icon n="check" size={13} color="#000" sw={2.4}/></View></View></View>
+     <Icon n="check" size={18} color="#000" sw={2.4}/></View></View>
    {results.map(([mid,r])=><TouchableOpacity key={mid} onPress={()=>set('model',mid)}
      style={{backgroundColor:C.card,borderWidth:1,borderColor:C.border,borderRadius:14,
        padding:11,marginTop:6}}>
@@ -459,19 +461,19 @@ export default function App(props){
    <Text style={s.label}>Thinking effort</Text>
    <TouchableOpacity ref={r=>{global.__effRef=r;}} style={[s.field,{width:180,flexDirection:'row',alignItems:'center',justifyContent:'space-between'}]}
      onPress={()=>{if(global.__effRef&&global.__effRef.measureInWindow)global.__effRef.measureInWindow((x,y,w,h)=>{global.__anchor={x,y:y-194,w};setDrop('effort');});global.__dropCur=cur.effort;global.__dropSet=(v)=>{set('effort',v);updAgent(ag,{effort:v});};}}>
-    <Text style={{color:C.text,fontSize:16}}>{cur.effort}</Text><Text style={{color:C.muted}}>⌄</Text></TouchableOpacity>
+    <Text style={{color:C.text,fontSize:15}}>{ag.effort||'Low'}</Text><Text style={{color:C.muted}}>⌄</Text></TouchableOpacity>
    {!isMain&&<>{F({label:'Persona',k:'persona'})}{F({label:'Context',k:'context'})}
      {F({label:'Own chatbot link',k:'chatbot'})}</>}
    <View style={{flexDirection:'row',gap:10,marginTop:22,marginBottom:10}}>
     {!isMain&&<Pill label="Remove" onPress={()=>{upd(n=>{n.agents=n.agents.filter(x=>x.id!==ag.id);});
       setView('agents');}}/>}
-    <TouchableOpacity style={[s.pillD,{flex:1,height:44,borderRadius:22}]} onPress={()=>setView('agents')}>
-     <Text style={[s.pillDText,{fontSize:14,fontWeight:'600'}]}>Cancel</Text></TouchableOpacity>
-    <TouchableOpacity style={{flex:1.4,height:44,borderRadius:22,backgroundColor:'#fff',
+    <TouchableOpacity style={[s.pillD,{flex:1,height:40,borderRadius:20}]} onPress={()=>setView('agents')}>
+     <Text style={[s.pillDText,{fontSize:13,fontWeight:'600'}]}>Cancel</Text></TouchableOpacity>
+    <TouchableOpacity style={{flex:1.4,height:40,borderRadius:20,backgroundColor:'#fff',
       alignItems:'center',justifyContent:'center'}}
       onPress={()=>{updAgent(ag,isMain?{...cur,persona:'',chatbot:''}:cur);
         showToast('Saved');setView('agents');}}>
-     <Text style={{color:'#000',fontSize:14,fontWeight:'700'}}>✓  Save agent</Text></TouchableOpacity>
+     <Text style={{color:'#000',fontSize:13,fontWeight:'700'}}>✓  Save agent</Text></TouchableOpacity>
    </View></ScrollView>;}
  function Monitor(){
   const stats=st.stats||{};let calls=0,ok=0,tok=0,tasks=0,done=0,ready=0;
@@ -644,7 +646,7 @@ export default function App(props){
         setUpdSt(u=>({...u,busy:true,label:'Checking for updates…'}));
         try{const r=await fetch('https://multi-agent-prototype.vercel.app/app-update/version.json?t='+Date.now());
          const j=await r.json();
-         if(j.versionCode>34&&j.directApkUrl){
+         if(j.versionCode>35&&j.directApkUrl){
           if(!Native||!Native.downloadUpdate)throw new Error('In-app download unavailable in this build');
           setUpdSt(u=>({...u,label:'Downloading v'+j.versionName+' · 0%'}));
           const sub=DeviceEventEmitter.addListener('MultiAgentUpdateProgress',pct=>
@@ -654,7 +656,7 @@ export default function App(props){
           try{await Native.installUpdate();
            setUpdSt(u=>({...u,busy:false,label:'Install prompt opened'}));}
           catch(e){setUpdSt(u=>({...u,busy:false,label:e.message}));}}
-         else setUpdSt(u=>({...u,busy:false,label:'Up to date ✓ v1.4.11'}));}
+         else setUpdSt(u=>({...u,busy:false,label:'Up to date ✓ v1.4.12'}));}
         catch(e){setUpdSt(u=>({...u,busy:false,label:'Update failed: '+e.message}));}}}>
       <Icon n="refresh" size={16}/><Text style={{color:C.text,fontSize:12.5,fontWeight:'600',marginLeft:6,flex:1}} numberOfLines={1}>{updSt.label}</Text></TouchableOpacity>
      <TouchableOpacity style={{backgroundColor:'#18181f',borderWidth:1,borderColor:C.border,borderRadius:16,
@@ -667,7 +669,7 @@ export default function App(props){
    </View>}
   {(picker||agentPicker)&&<TouchableOpacity style={{position:'absolute',top:0,left:0,right:0,bottom:0}}
     activeOpacity={1} onPress={()=>{setPicker(false);setAgentPicker(false);}}/>}
-  {picker&&<View style={{position:'absolute',right:14,bottom:composerH+12,width:Math.min(264,W-32),shadowColor:'#000',shadowOffset:{width:0,height:10},shadowOpacity:0.6,shadowRadius:16,elevation:12,
+  {picker&&<View style={{position:'absolute',right:14,bottom:composerH+12,width:Math.min(280,W-32),shadowColor:'#000',shadowOffset:{width:0,height:10},shadowOpacity:0.6,shadowRadius:16,elevation:12,
      backgroundColor:C.picker,borderWidth:1,borderColor:C.border,borderRadius:16,padding:6}}>
     <Text style={{color:C.muted,fontSize:10,fontWeight:'700',letterSpacing:0.6,marginBottom:2,paddingHorizontal:10,paddingTop:6}} numberOfLines={1}>
      {(sel.name+(sel.provider?' · '+sel.provider:'')+' — YOUR MODELS').toUpperCase()}</Text>
@@ -690,15 +692,15 @@ export default function App(props){
     <Text style={{color:C.muted,fontSize:11,fontWeight:'700',letterSpacing:0.6,marginTop:6,paddingHorizontal:10}}>
      THINKING EFFORT · {sel.effort.toUpperCase()}</Text>
     {(()=>{const EFF=['Low','Medium','High','Max'];const idx=Math.max(0,EFF.indexOf(sel.effort));
-     const setFromX=(x,w)=>{if(!w)return;const r=Math.max(0,Math.min(1,(x-10)/(w-20)));
+     const setFromX=(px,w)=>{if(!w||global.__sliderX==null)return;const x=px-global.__sliderX;const r=Math.max(0,Math.min(1,(x-10)/(w-20)));
        const e=EFF[Math.round(r*3)];if(e!==sel.effort)updAgent(sel,{effort:e});};
      const pan=PanResponder.create({onStartShouldSetPanResponder:()=>true,
        onMoveShouldSetPanResponder:()=>true,
-       onPanResponderGrant:e=>setFromX(e.nativeEvent.locationX,global.__sliderW),
-       onPanResponderMove:e=>setFromX(e.nativeEvent.locationX,global.__sliderW)});
-     return <View {...pan.panHandlers} onLayout={e=>{global.__sliderW=e.nativeEvent.layout.width;}}
+       onPanResponderGrant:e=>setFromX(e.nativeEvent.pageX,global.__sliderW),
+       onPanResponderMove:e=>setFromX(e.nativeEvent.pageX,global.__sliderW)});
+     return <View {...pan.panHandlers} ref={r=>{global.__sliderRef=r;}} onLayout={e=>{global.__sliderW=e.nativeEvent.layout.width;if(global.__sliderRef&&global.__sliderRef.measureInWindow)global.__sliderRef.measureInWindow(x=>{global.__sliderX=x;});}}
        accessibilityLabel={'Thinking effort '+sel.effort}
-       style={{marginTop:2,height:32,justifyContent:'center',paddingHorizontal:10}}>
+       style={{marginTop:2,height:24,justifyContent:'center',paddingHorizontal:10}}>
       <View style={{height:4,borderRadius:999,backgroundColor:'#3F3F46'}}>
        <View style={{height:4,borderRadius:999,backgroundColor:'#fff',width:(idx/3*100)+'%'}}/></View>
       <View style={{position:'absolute',left:(idx/3*100)+'%',marginLeft:idx===0?0:idx===3?-20:-10,
@@ -721,15 +723,15 @@ export default function App(props){
    </View>}
   {ctxPicker&&<View style={{position:'absolute',left:14,bottom:composerH+12,width:Math.min(240,W-24),backgroundColor:C.picker,borderWidth:1,borderColor:C.border,borderRadius:16,padding:8,shadowColor:'#000',shadowOffset:{width:0,height:10},shadowOpacity:0.6,shadowRadius:16,elevation:12}}>
     <Text style={{color:C.muted,fontSize:10,fontWeight:'700',letterSpacing:0.6,marginBottom:8}}>CONTEXT</Text>
-    {[['Attach file',async()=>{setCtxPicker(false);try{const f=await Native.pickFile();setAttach(f);showToast('Attached '+f.name);}catch(e){if(!/cancel/.test(e.message))showToast('Attach: '+e.message);}}],['Refine prompt',()=>{setCtxPicker(false);showToast((st.draft||'').trim()?'Refining…':'Type something first');}],['Slash commands',()=>{setCtxPicker(false);upd(n=>{n.draft=(n.draft||'')+'/';});}]].map(([l,fn])=>(
+    {[['Attach file',async()=>{setCtxPicker(false);try{const f=Native?await Native.pickFile():(()=>{throw new Error('picker unavailable')})();setAttach(f);showToast('Attached '+f.name);}catch(e){if(!/cancel/.test(e.message))showToast('Attach: '+e.message);}}],['Refine prompt',()=>{setCtxPicker(false);showToast((st.draft||'').trim()?'Refining…':'Type something first');}],['Slash commands',()=>{setCtxPicker(false);upd(n=>{n.draft=(n.draft||'')+'/';});}]].map(([l,fn])=>(
     <TouchableOpacity key={l} onPress={fn} style={{flexDirection:'row',alignItems:'center',borderRadius:11,paddingHorizontal:11,minHeight:48}}>
       <Text style={{color:C.text,fontSize:13,flex:1}}>{l}</Text></TouchableOpacity>))}
    </View>}
   {drop&&<View style={{position:'absolute',top:0,left:0,right:0,bottom:0,height:'100%'}}>
-    <TouchableOpacity style={{flex:1,backgroundColor:'rgba(0,0,0,0.55)'}} activeOpacity={1} onPress={()=>setDrop(null)}/>
-    <View style={{position:'absolute',left:Math.max(12,Math.min(global.__anchor?global.__anchor.x:16,W-(drop==='provider'?228:drop==='effort'?192:276))),
+    <TouchableOpacity style={{flex:1,backgroundColor:'transparent'}} activeOpacity={1} onPress={()=>setDrop(null)}/>
+    <View style={{position:'absolute',left:global.__anchor?global.__anchor.x:14,
       top:(global.__anchor?global.__anchor.y:TOP_INSET+200),
-      width:drop==='provider'?Math.min(216,W-24):drop==='effort'?180:(global.__anchor?global.__anchor.w:W-32),backgroundColor:'#101014',
+      width:global.__anchor?global.__anchor.w:W-28,backgroundColor:'#101014',
       borderWidth:1,borderColor:'#26262e',borderRadius:16,padding:6,
       maxHeight:340,shadowColor:'#000',shadowOffset:{width:0,height:10},
       shadowOpacity:0.6,shadowRadius:16,elevation:12}}>

@@ -26,6 +26,13 @@ class NativeModule(ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ct
   private var tts: TextToSpeech? = null
   init { ctx.addActivityEventListener(this) }
   override fun getName() = "MultiAgentNative"
+  override fun getConstants(): MutableMap<String, Any> {
+    val res = reactApplicationContext.resources
+    val id = res.getIdentifier("navigation_bar_height", "dimen", "android")
+    val px = if (id > 0) res.getDimensionPixelSize(id) else 0
+    val dp = if (px > 0) (px / res.displayMetrics.density).toDouble() else 24.0
+    return mutableMapOf("navInset" to dp)
+  }
 
   @ReactMethod fun speak(text: String) {
     val act = currentActivity ?: return
