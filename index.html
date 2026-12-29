@@ -4382,7 +4382,7 @@ function renderShelf(){
   var addRow='<div class="picker-add-row"><button type="button" class="picker-add-btn" data-picker-add aria-label="Add models to picker">+ Add models</button></div>';
   $('modelMenu').innerHTML=(pickerList.length
     ? '<div class="kc-menu-heading">'+esc(cur.name)+' · '+esc(cur.provider)+(userPicks.length?' — your models':' — top models')+'</div>'
-      +pickerList.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-selected">Selected</span><span class="kc-check" aria-hidden="true">'+icon('tick')+'</span>':'')+'</button>';}).join('')
+      +pickerList.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-check" aria-hidden="true">'+icon('tick')+'</span>':'')+'</button>';}).join('')
     : '<div class="none">Please enter your API in settings</div>')+addRow+effortHTML;
   var es=$('effortSlider');if(es)es.style.setProperty('--fill',(EFFORTS.indexOf(effort)/Math.max(1,EFFORTS.length-1)*100)+'%');
 
@@ -6619,8 +6619,8 @@ function specToElements(spec){
   L.nodes.forEach(function(n){
     var x=n.x,y=n.y+34;
     if(vertical){var row=rows[n.depth],idx=row.indexOf(n);
-      x=24+idx*190+(maxCols-row.length)*95;y=24+n.depth*104;}
-    els.push({id:n.id,type:shapeById[n.id]||'rect',x:x,y:y,w:n.w,h:n.h,
+      x=16+idx*246+(maxCols-row.length)*123;y=16+n.depth*96;}
+    els.push({id:n.id,type:shapeById[n.id]||'rect',x:x,y:y,w:vertical?230:n.w,h:vertical?58:n.h,
     label:n.label,fill:BOARD_FILLS[n.i%BOARD_FILLS.length],color:'#FFFFFF'});});
   return els;
 }
@@ -6699,7 +6699,7 @@ function mountConnectedCard(card,spec){
   /* Diagram only (user): no pills/buttons/toolbar/title/status/outline. */
   card.innerHTML='<div class="board-view"></div>'
     +'<div class="board-status" hidden></div>'
-    +'<div class="board-sheet" hidden><input type="text" aria-label="Edit label"><button type="button" data-sheet="save">Save</button><button type="button" data-sheet="dup">Duplicate</button><button type="button" data-sheet="del">Delete</button><button type="button" data-sheet="cancel">Cancel</button></div>';
+;
   var viewEl=card.querySelector('.board-view');
   var statusEl=card.querySelector('.board-status');
   function showEls(els,note){
@@ -6711,15 +6711,14 @@ function mountConnectedCard(card,spec){
     if(!isFinite(minX)){minX=0;minY=0;maxX=320;maxY=160;}
     var w=Math.max(80,maxX-minX),h=Math.max(60,maxY-minY);
     var vw=viewEl.clientWidth||card.clientWidth||330;
-    var kFit=Math.min(1,(vw-16)/w);
-    /* Readable first: never shrink text tiny. Wide flow pans sideways inside
-       card; Fit button shows whole diagram. Height fits content, no empty. */
-    var k=card._fit?kFit:Math.max(kFit,Math.min(0.85,Math.max(0.62,300/w)));
-    card._k=k;var iw=Math.ceil(w*k+16),ih=Math.ceil(h*k+16);
+    /* Full-scale phone+laptop: diagram fills card width, no quality cap,
+       height uses all room below (no 430px cap, no empty canvas). */
+    var k=(vw-8)/w;
+    card._k=k;var iw=Math.ceil(w*k+8),ih=Math.ceil(h*k+8);
     viewEl.innerHTML='<div class="board-pan" style="width:'+iw+'px;height:'+ih+'px">'
-      +boardSVG(els,{x:8-k*minX,y:8-k*minY,k:k},null,false)+'</div>';
+      +boardSVG(els,{x:4-k*minX,y:4-k*minY,k:k},null,false)+'</div>';
     var svg=viewEl.querySelector('svg');if(svg){svg.style.width=iw+'px';svg.style.height=ih+'px';}
-    viewEl.style.height=Math.min(ih,430)+'px';
+    viewEl.style.height=ih+'px';
     if(note)statusEl.textContent=note;
   }
   card._mode='edit';card._undo=[];card._redo=[];
@@ -6732,28 +6731,11 @@ function mountConnectedCard(card,spec){
   card._applyEls=applyEls;
   var initial=savedEls()||specToElements(spec);
   showEls(initial);requestAnimationFrame(function(){if(!card._touched)showEls(savedEls()||specToElements(spec));});
-  var sheet=card.querySelector('.board-sheet'),sheetInput=sheet.querySelector('input'),sheetEl=null;
-  sheet.querySelector('[data-sheet="cancel"]').onclick=function(){sheet.hidden=true;};
-  sheet.querySelector('[data-sheet="del"]').onclick=function(){
-    if(sheetEl){card._touched=1;applyEls(card._els.filter(function(e){return e.id!==sheetEl&&e.from!==sheetEl&&e.to!==sheetEl;}),true);}
-    sheet.hidden=true;};
-  sheet.querySelector('[data-sheet="dup"]').onclick=function(){
-    if(sheetEl){var els=JSON.parse(JSON.stringify(card._els));
-      var t=els.filter(function(e){return e.id===sheetEl;})[0];
-      if(t){var c=JSON.parse(JSON.stringify(t));c.id='n'+Date.now().toString(36);c.x+=36;c.y+=36;els.push(c);
-        card._touched=1;applyEls(els,true);}}
-    sheet.hidden=true;};
-  sheet.querySelector('[data-sheet="save"]').onclick=function(){
-    if(sheetEl){var els=JSON.parse(JSON.stringify(card._els));
-      var t=els.filter(function(e){return e.id===sheetEl;})[0];
-      if(t){t.label=sheetInput.value;card._touched=1;applyEls(els,true);}}
-    sheet.hidden=true;};
   var dragEl=null,dragStart=null,dragOrig=null;
   viewEl.addEventListener('pointerdown',function(e){
     var g=e.target.closest?e.target.closest('.board-el'):null;if(!g)return;
     var el=(card._els||[]).filter(function(x){return x.id===g.dataset.el;})[0];
     if(!el||el.type==='arrow')return;
-    card._lp=setTimeout(function(){sheetEl=el.id;sheetInput.value=el.label||'';sheet.hidden=false;},600);
     if(card._mode==='move'){dragEl=el;dragStart={x:e.clientX,y:e.clientY};
       dragOrig=JSON.stringify(card._els);e.preventDefault();}
   });
@@ -6767,8 +6749,7 @@ function mountConnectedCard(card,spec){
     if(card._mode!=='edit')return;
     var g=e.target.closest?e.target.closest('.board-el'):null;if(!g)return;
     var el=(card._els||[]).filter(function(x){return x.id===g.dataset.el;})[0];
-    if(el&&el.label!=null&&el.type!=='arrow'){sheetEl=el.id;sheetInput.value=el.label;
-      sheet.hidden=false;sheetInput.focus();}
+
   });
   card._showEls=showEls;card._status=statusEl;
   if(connected)refreshConnectedCard(card,spec);
@@ -6827,7 +6808,7 @@ function refreshConnectedCard(card,spec){
     var els=stateToElements(st);
     var state=(st&&st.state)||{};
     if(els)card._showEls(els,'Live connected board state · '+els.length+' elements · '+(boardPairing.surface||'web'));
-    else card._status.textContent='Diagram in chat · Connected ('+(boardPairing.surface||'web')+') · '
+    else card._status.textContent=''
       +(state.elementCount!=null?state.elementCount+' elements on board':'board state received')
       +(state.boardStateText?' · '+String(state.boardStateText).slice(0,140):' · open board surface for live state');
   }).catch(function(e){if(card._status)card._status.textContent='Board state: '+e.message;});
@@ -6983,18 +6964,18 @@ setTimeout(function(){hydrateDiagrams(document);},60);
 main#main{scroll-behavior:auto;scrollbar-width:thin;scrollbar-color:#3F3F46 transparent}
 .md-h{display:block;font-size:16px;margin:10px 0 4px;color:#fff}
 .md-li{display:block;padding-left:14px;margin:2px 0}
-#modelMenu{min-width:min(320px,calc(100vw - 24px))}
-#modelMenu button[data-picker-model]{min-height:52px}
+#modelMenu{width:min(264px,calc(100vw - 24px));min-width:0}
+#modelMenu button[data-picker-model]{min-height:40px;padding:5px 36px 5px 9px}
 #modelMenu button[data-picker-model] span{overflow-wrap:anywhere;white-space:normal}
 #modelMenu button.is-on{background:rgba(255,255,255,.10);outline:1px solid #52525B}
-.kc-selected{font:700 10px Inter,sans-serif;color:#22C55E;text-transform:uppercase;letter-spacing:.06em;margin-left:auto}
+.kc-selected{display:none}
 .board-view{overscroll-behavior:contain}
 .rich-table{scrollbar-width:thin;box-shadow:inset -18px 0 18px -18px rgba(255,255,255,.35)}
 .board-bottom{border-top:1px solid #27272A;border-bottom:0;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 body[data-view="chat"] #mainAgent{padding-bottom:170px}
 /* Picker scroll + overlap fixes 2026-12-29 (composer design untouched):
    many selected models must scroll up/down inside the picker card. */
-#modelMenu,#agentMenu{max-height:min(62dvh,540px);overflow-y:auto;overflow-x:hidden;
+#modelMenu,#agentMenu{max-height:min(52dvh,440px);overflow-y:auto;overflow-x:hidden;
   overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch;
   touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#3F3F46 transparent}
 #modelMenu::-webkit-scrollbar,#agentMenu::-webkit-scrollbar{width:5px}
@@ -7015,6 +6996,15 @@ html[data-design="1"] .as-shelf,.as-shelf{margin-top:2px;position:relative;z-ind
 .board-bar .board-group button{min-height:36px;padding:6px 10px;border-radius:9px;font-size:12px;font-weight:600}
 .board-bar .board-mcp{background:transparent;border-color:transparent;color:#8B8B96;font-weight:500}
 .board-bottom{flex-wrap:wrap}
+/* Full-scale diagram + tighter chat card finishing */
+body[data-view="chat"] main#main{width:min(1120px,100%);padding-left:8px;padding-right:8px}
+html[data-design="1"] #mainAgent .chat-box{padding:6px 0 4px;gap:10px}
+html[data-design="1"] .msg .body{max-width:100%}
+html[data-design="1"] .msg .text{padding:10px 12px}
+html[data-design="1"] .msg .text:has(.board-card),html[data-design="1"] .msg .text:has(.diagram-card){padding:4px}
+.board-card,.diagram-card{margin:0;border-radius:12px}
+.board-view{overflow-x:hidden;overflow-y:visible}
+.diagram-card{padding:4px}
 </style>
 <script>
 /* Scroll reliable + composer spacing measured + stale Add API cleanup */

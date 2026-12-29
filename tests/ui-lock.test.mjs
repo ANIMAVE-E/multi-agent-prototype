@@ -126,9 +126,9 @@ check('board card edits go to connected board', ['boardCardSend','refreshConnect
 check('rich chat cards table code chart', ['rich-card','rich-table','code-card','chart-card','draw_chart','DRAW_CHART','data-rich','Preview'].every(x=>html.includes(x)));
 check('cards persist close/open re-render', html.includes('Persistence fix: chat history is first rendered') && html.includes('renderChatForTarget();}catch(e){}') && html.includes('spec.uid') && html.includes('flushState();'));
 check('displayed model equals selected everywhere', ['displayed model = selected model','Displayed = selected: active model always in picker','model-name','model:leader.model','opts.model||leader.model'].every(x=>html.includes(x)));
-check('chat window bugs fit table scroll stale', ['Readable first: never shrink text tiny','board-view','white-space:normal;overflow-wrap:anywhere','cleanStale','fitComposerSpace','nearBottom'].every(x=>html.includes(x)));
+check('chat window bugs fit table scroll stale', ['Full-scale phone+laptop','board-view','white-space:normal;overflow-wrap:anywhere','cleanStale','fitComposerSpace','nearBottom'].every(x=>html.includes(x)));
 check('model test minimal max_tokens no 402 reservation', html.includes('if(opts&&opts.maxTokens)body.max_tokens=opts.maxTokens') && html.includes('maxTokens:256') && html.includes('max_completion_tokens') && html.includes('max_output_tokens:(opts&&opts.maxTokens)') && !html.includes('maxTokens:64'));
-check('picker scrolls inside many models no overlaps', ['#modelMenu,#agentMenu{max-height:min(62dvh,540px);overflow-y:auto','overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch','.board-bar b{padding-right:88px}','scroll-padding-top:calc(84px','html[data-design="1"] .as-shelf,.as-shelf{margin-top:2px'].every(x=>html.includes(x)));
+check('picker scrolls inside many models no overlaps', ['#modelMenu,#agentMenu{max-height:min(52dvh,440px);overflow-y:auto','overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch','.board-bar b{padding-right:88px}','scroll-padding-top:calc(84px','html[data-design="1"] .as-shelf,.as-shelf{margin-top:2px'].every(x=>html.includes(x)));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
