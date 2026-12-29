@@ -6504,14 +6504,20 @@ function drawDiagramTool(args){
   var spec=args.mermaid?parseMermaid(args.mermaid)
     :{title:args.title||'Diagram',nodes:args.nodes||[],edges:args.edges||[]};
   if(!spec.nodes.length)return Promise.resolve('draw_diagram needs nodes+edges or mermaid code.');
+  if(!spec.uid)spec.uid='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
   var fence='```diagram\n'+JSON.stringify(spec)+'\n```';
   try{
     var hist=histFor(targetAgent());
-    hist.push({role:'assistant',content:fence});saveState();
+    hist.push({role:'assistant',content:fence});flushState();
     addAgentMsg(fence,{},targetAgent());
     hydrateDiagrams(document);
   }catch(e){}
-  return Promise.resolve('Diagram drawn in chat: "'+spec.title+'" ('+spec.nodes.length+' boxes, '+spec.edges.length+' arrows). Now explain it briefly in text.');
+  if(typeof boardPairing!=='undefined'&&boardPairing&&typeof boardSend==='function'){
+    return boardSend(specToDSL(spec)).then(function(r){
+      return 'Diagram drawn on the connected Study Lab Board ('+(boardPairing.surface||'web')+') and shown as its card in chat: "'+spec.title+'" ('+spec.nodes.length+' boxes, '+spec.edges.length+' arrows). '+r+' Now explain it briefly in text.';
+    }).catch(function(e){return 'Board card saved in chat but drawing on connected Study Lab Board failed: '+e.message;});
+  }
+  return Promise.resolve('Study Lab Board is NOT connected, so no separate board was made. Card in chat prompts user to connect via MCP section (paste one-time connect link), then Draw on board. Tell user that, briefly.');
 }
 var DRAW_DIAGRAM={name:'draw_diagram',
   description:'Draw an actual visual diagram/flowchart in the chat (colourful boxes, arrows, labels, horizontal flow). Use whenever user asks draw/show diagram or flowchart. Pass title, nodes [{id,label}], edges [{from,to,label}], or mermaid flowchart code.',
@@ -6554,8 +6560,8 @@ setTimeout(function(){hydrateDiagrams(document);},300);
 <style>
 /* Interactive board card + rich chat cards (tables, code, charts) */
 .board-card{background:#0B0B10;border:1px solid #27272A;border-radius:16px;margin:8px 0;overflow:hidden}
-.board-bar{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid #1F1F26}
-.board-bar b{font-size:13px;flex:1;margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board-bar{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid #1F1F26;flex-wrap:wrap}
+.board-bar b{font-size:13px;flex:1 1 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .board-bar button,.board-tools button{background:#18181F;color:#fff;border:1px solid #27272A;border-radius:999px;padding:6px 10px;font-size:12px;cursor:pointer;min-height:32px;flex:none}
 .board-tools{display:flex;gap:5px;align-items:center;padding:7px 8px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid #1F1F26}
 .board-tools::-webkit-scrollbar{display:none}
@@ -6587,12 +6593,10 @@ setTimeout(function(){hydrateDiagrams(document);},300);
    Agent draw_diagram elements appear live; user edits persist localStorage. */
 var BOARD_COLORS=['#FFFFFF','#F87171','#FB923C','#FACC15','#4ADE80','#38BDF8','#A78BFA','#F472B6'];
 var BOARD_FILLS=['#1D4ED8','#047857','#B45309','#7C3AED','#BE185D','#0E7490','#15803D','#C2410C'];
-function boardId(spec){var s=JSON.stringify([spec.title,spec.nodes,spec.edges]),h=0;
+function boardId(spec){if(spec&&spec.uid)return 'b'+String(spec.uid).replace(/[^A-Za-z0-9_-]/g,'');
+  var s=JSON.stringify([spec.title,spec.nodes,spec.edges]),h=0;
   for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return 'b'+h.toString(36);}
-function boardStore(){try{return JSON.parse(localStorage.getItem('multi-agent-boards')||'{}');}catch(e){return {};}}
-function boardSave(id,els){var st=boardStore();st[id]={elements:els,at:Date.now()};
-  var keys=Object.keys(st);if(keys.length>40)delete st[keys[0]];
-  try{localStorage.setItem('multi-agent-boards',JSON.stringify(st));}catch(e){}}
+/* No separate internal board store: card mirrors connected Study Lab Board. */
 function specToElements(spec){
   var L=diagramLayout(spec),els=[];
   L.edges.forEach(function(e,i){els.push({id:'e'+i,type:'arrow',from:e.from,to:e.to,label:e.label,color:'#E4E4E7'});});
@@ -6633,160 +6637,109 @@ function boardSVG(els,view,selId,live){
   return s+'</g></svg>';
 }
 var BOARD_TOOLS=[['select','↖','Select / move'],['hand','✋','Pan'],['pencil','✏️','Pencil'],['rect','▭','Rectangle'],['ellipse','◯','Ellipse'],['diamond','◇','Diamond'],['arrow','↗','Arrow'],['text','T','Text'],['eraser','⌫','Eraser']];
-function mountBoard(card,spec,live){
-  var id=boardId(spec),saved=boardStore()[id];
-  var els=saved&&saved.elements?saved.elements:specToElements(spec);
-  var view={x:8,y:8,k:0.62},tool='select',color='#FFFFFF',selId=null,undoStack=[];
-  card.className='board-card';card.dataset.boardId=id;
-  card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Board')+'</b>'
-    +'<button type="button" data-bact="undo">Undo</button>'
-    +'<button type="button" data-bact="full">Expand</button>'
-    +'<button type="button" data-bact="png">PNG</button>'
-    +'<button type="button" data-bact="svg">SVG</button></div>'
-    +'<div class="board-tools">'+BOARD_TOOLS.map(function(t){
-        return '<button type="button" data-tool="'+t[0]+'" title="'+t[2]+'" aria-label="'+t[2]+'"'+(t[0]==='select'?' class="on"':'')+'>'+t[1]+'</button>';}).join('')
-    +'<span class="sep"></span>'+BOARD_COLORS.map(function(c){
-        return '<button type="button" class="sw'+(c===color?' on':'')+'" data-color="'+c+'" style="background:'+c+'" aria-label="colour"></button>';}).join('')
-    +'<span class="sep"></span><button type="button" data-bact="zout" aria-label="Zoom out">−</button>'
-    +'<button type="button" data-bact="zin" aria-label="Zoom in">+</button></div>'
-    +'<div class="board-view"></div>';
-  var viewEl=card.querySelector('.board-view');
-  function render(){viewEl.innerHTML=boardSVG(els,view,selId,live);live=false;}
-  function persist(){boardSave(id,els);}
-  function snapshot(){undoStack.push(JSON.stringify(els));if(undoStack.length>40)undoStack.shift();}
-  var fitted=false;
-  function fit(){if(fitted||!viewEl.clientWidth)return;var maxX=0,maxY=0;els.forEach(function(e){
-    maxX=Math.max(maxX,(e.x||Math.max(e.x1||0,e.x2||0))+(e.w||0));
-    maxY=Math.max(maxY,(e.y||Math.max(e.y1||0,e.y2||0))+(e.h||0));});
-    if(maxX>0){view.k=Math.max(0.18,Math.min(0.95,(viewEl.clientWidth-20)/maxX));fitted=true;}
-    if(maxY>0)view.y=Math.max(4,(320-maxY*view.k)/2);render();}
-  render();persist();fit();
-  requestAnimationFrame(fit);
-  if(window.IntersectionObserver){var io=new IntersectionObserver(function(en){
-    if(en[0].isIntersecting){fit();if(fitted)io.disconnect();}});io.observe(viewEl);}
-  card.querySelectorAll('[data-tool]').forEach(function(b){b.onclick=function(){
-    tool=b.dataset.tool;card.querySelectorAll('[data-tool]').forEach(function(x){x.classList.toggle('on',x===b);});};});
-  card.querySelectorAll('[data-color]').forEach(function(b){b.onclick=function(){
-    color=b.dataset.color;card.querySelectorAll('[data-color]').forEach(function(x){x.classList.toggle('on',x===b);});
-    var el=els.filter(function(e){return e.id===selId;})[0];
-    if(el){snapshot();el.color=color;if(el.fill&&el.type!=='arrow')el.fill=color;persist();render();}};});
-  function exportSVG(){
-    var byId={};els.forEach(function(e){byId[e.id]=e;});
-    var minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
-    els.forEach(function(e){var x=e.x!=null?e.x:Math.min(e.x1||0,e.x2||0),y=e.y!=null?e.y:Math.min(e.y1||0,e.y2||0);
-      minX=Math.min(minX,x);minY=Math.min(minY,y);
-      maxX=Math.max(maxX,x+(e.w||Math.abs((e.x2||0)-(e.x1||0))||60));maxY=Math.max(maxY,y+(e.h||40));});
-    if(minX>maxX){minX=0;minY=0;maxX=400;maxY=240;}
-    var w=maxX-minX+48,h=maxY-minY+48;
-    var s='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="'+(minX-24)+' '+(minY-24)+' '+w+' '+h+'">'
-      +'<rect x="'+(minX-24)+'" y="'+(minY-24)+'" width="'+w+'" height="'+h+'" fill="#0B0B10"/>'
-      +'<defs><marker id="barr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#E4E4E7"/></marker></defs>';
-    els.forEach(function(el,i){s+=boardElSVG(el,byId,false,false,i);});
-    return s+'</svg>';
+/* In-chat board card = the SAME Study Lab Board connected via MCP.
+   Connected: card shows that board's state, edits send DSL to it.
+   Not connected: prompt to connect via MCP. No separate internal board. */
+function dslLabel(t){return String(t||'').replace(/[\[\]{}()|]/g,' ').replace(/\s+/g,' ').trim()||'Node';}
+function specToDSL(spec){
+  var lines=['title: '+dslLabel(spec.title||'Diagram'),'layout: horizontal'];
+  var byId={};(spec.nodes||[]).forEach(function(n){byId[String(n.id)]=n;});
+  function nodeRef(n){var l=dslLabel(n.label);
+    if(n.shape==='diamond')return n.id+'{'+l+'}';
+    if(n.shape==='ellipse')return n.id+'(('+l+'))';
+    return n.id+'['+l+']';}
+  var used={};
+  (spec.edges||[]).forEach(function(e){
+    var a=byId[String(e.from)],b=byId[String(e.to)];if(!a||!b)return;
+    used[a.id]=1;used[b.id]=1;
+    lines.push(nodeRef(a)+' ->'+(e.label?'|'+dslLabel(e.label)+'|':'')+' '+nodeRef(b));});
+  (spec.nodes||[]).forEach(function(n){if(!used[n.id])lines.push('note: '+dslLabel(n.label));});
+  return lines.join('\n');
+}
+function stateToElements(st){
+  var state=(st&&st.state)||{};
+  var raw=state.allElements||state.elements||(state.elementsPage&&state.elementsPage.elements)||[];
+  if(!Array.isArray(raw)||!raw.length)return null;
+  var els=[];
+  raw.slice(0,300).forEach(function(e,i){
+    if(!e||typeof e!=='object')return;
+    var t=String(e.type||'').toLowerCase();
+    var label=e.text||e.label||e.name||'';
+    if(/arrow|line/.test(t)&&e.x1!=null)els.push({id:'s'+i,type:'arrow',x1:+e.x1,y1:+e.y1,x2:+e.x2,y2:+e.y2,label:label,color:'#E4E4E7'});
+    else if(e.x!=null&&e.y!=null)els.push({id:'s'+i,
+      type:/ellipse|circle/.test(t)?'ellipse':/diamond/.test(t)?'diamond':/text/.test(t)?'text':'rect',
+      x:+e.x,y:+e.y,w:+(e.width||e.w||180),h:+(e.height||e.h||64),label:String(label),
+      fill:BOARD_FILLS[i%BOARD_FILLS.length],color:'#FFFFFF'});
+  });
+  return els.length?els:null;
+}
+function mountConnectedCard(card,spec){
+  var connected=(typeof boardPairing!=='undefined'&&boardPairing);
+  card.className='board-card';
+  if(!connected){
+    card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Board')+'</b></div>'
+      +'<div style="padding:16px;line-height:1.55">'
+      +'<b>Study Lab Board not connected.</b><br>'
+      +'<span style="color:#A1A1AA">This card is your Study Lab Board — no separate board. '
+      +'Connect it in the MCP section (paste the one-time connect link from the board), '
+      +'then come back and tap Draw on board.</span><br><br>'
+      +'<button type="button" data-cact="connect" style="background:#fff;color:#000;border:0;border-radius:999px;padding:10px 18px;font-weight:650;cursor:pointer">Connect via MCP</button> '
+      +'<button type="button" data-cact="refresh" style="background:#18181F;color:#fff;border:1px solid #27272A;border-radius:999px;padding:10px 18px;cursor:pointer">I connected — refresh</button>'
+      +'</div>';
+  }else{
+    card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Board')
+      +' · Study Lab Board ('+esc(boardPairing.surface||'web')+')</b>'
+      +'<button type="button" data-cact="draw">Draw on board</button>'
+      +'<button type="button" data-cact="state">Refresh</button>'
+      +'<button type="button" data-cact="note">Add note</button>'
+      +'<button type="button" data-cact="laser">Laser</button>'
+      +'<button type="button" data-cact="clear">Clear</button></div>'
+      +'<div class="board-view"></div>'
+      +'<div class="board-status" style="padding:8px 12px;color:#A1A1AA;font-size:12.5px">Connected board — edits here go to that board.</div>';
+    var viewEl=card.querySelector('.board-view');
+    var statusEl=card.querySelector('.board-status');
+    function showEls(els,note){
+      var maxX=0;els.forEach(function(e){maxX=Math.max(maxX,(e.x||Math.max(e.x1||0,e.x2||0))+(e.w||0));});
+      var k=maxX>0?Math.max(0.18,Math.min(0.95,((viewEl.clientWidth||360)-20)/maxX)):0.62;
+      viewEl.innerHTML=boardSVG(els,{x:8,y:8,k:k},null,false);
+      if(note)statusEl.textContent=note;
+    }
+    showEls(specToElements(spec),'Connected board · showing diagram sent to it. Tap Refresh for live board state.');
+    card._showEls=showEls;card._status=statusEl;
+    refreshConnectedCard(card,spec);
   }
-  card.querySelectorAll('[data-bact]').forEach(function(b){b.onclick=function(){
-    var act=b.dataset.bact;
-    if(act==='zin'){view.k=Math.min(3,view.k*1.25);render();}
-    else if(act==='zout'){view.k=Math.max(0.15,view.k/1.25);render();}
-    else if(act==='undo'){var prev=undoStack.pop();if(prev){els=JSON.parse(prev);persist();render();}}
-    else if(act==='full'){
-      var full=document.createElement('div');full.className='board-full';
-      full.innerHTML='<div class="board-bar"><b>'+esc(spec.title||'Board')+'</b><button type="button">Close</button></div>';
-      var clone=card.cloneNode(true);clone.querySelector('.board-bar').remove();
-      full.appendChild(clone);document.body.appendChild(full);
-      mountBoardInto(clone,spec,els,function(newEls){els=newEls;persist();render();});
-      full.querySelector('.board-bar button').onclick=function(){full.remove();render();};
-    }
-    else if(act==='svg'||act==='png'){
-      var xml=exportSVG();
-      if(act==='svg'){var a=document.createElement('a');
-        a.href=URL.createObjectURL(new Blob([xml],{type:'image/svg+xml'}));a.download='board.svg';a.click();}
-      else{var img=new Image();img.onload=function(){
-          var c=document.createElement('canvas');c.width=img.width*2;c.height=img.height*2;
-          var ctx=c.getContext('2d');ctx.fillStyle='#0B0B10';ctx.fillRect(0,0,c.width,c.height);
-          ctx.drawImage(img,0,0,c.width,c.height);
-          var a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='board.png';a.click();};
-        img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml);}
-    }
+  card.querySelectorAll('[data-cact]').forEach(function(b){b.onclick=function(){
+    var act=b.dataset.cact;
+    if(act==='connect'){if(typeof setView==='function')setView('mcp',true);if(typeof closeDrawer==='function')closeDrawer();}
+    else if(act==='refresh')mountConnectedCard(card,spec);
+    else if(act==='state')refreshConnectedCard(card,spec);
+    else if(act==='draw')boardCardSend(card,spec,specToDSL(spec),'Drawing on connected board…');
+    else if(act==='note'){var t=prompt('Note to add on connected board:');
+      if(t)boardCardSend(card,spec,'note: '+t,'Adding note…');}
+    else if(act==='laser'){var t2=prompt('Laser-point at label:',spec.title||'');
+      if(t2)boardCardSend(card,spec,'laser: '+t2+'\npoint: '+t2,'Laser…');}
+    else if(act==='clear'){if(confirm('Clear the connected Study Lab Board?'))
+      boardCardSend(card,spec,'clear: all','Clearing…');}
   };});
-  boardPointer(viewEl,function(){return els;},function(v){els=v;persist();},
-    function(){return view;},function(){return tool;},function(){return color;},
-    function(id2){selId=id2;},snapshot,render);
-  return {getEls:function(){return els;}};
 }
-function mountBoardInto(clone,spec,els,onChange){
-  /* fullscreen clone shares elements; remount fresh board inside it */
-  var holder=document.createElement('div');clone.replaceWith(holder);
-  var spec2={title:spec.title,nodes:[],edges:[]};
-  var m=mountBoard(holder,spec2,false);
-  /* overwrite with shared elements via saved store */
-  boardSave(boardId(spec2),els);mountBoard(holder,spec2,false);
-  var iv=setInterval(function(){if(!document.body.contains(holder)){clearInterval(iv);return;}
-    var cur=boardStore()[boardId(spec2)];if(cur)onChange(cur.elements);},600);
+function refreshConnectedCard(card,spec){
+  if(!card._showEls||typeof boardState!=='function')return;
+  boardState().then(function(st){
+    var els=stateToElements(st);
+    var state=(st&&st.state)||{};
+    if(els)card._showEls(els,'Live connected board state · '+els.length+' elements · '+(boardPairing.surface||'web'));
+    else card._status.textContent='Connected ('+(boardPairing.surface||'web')+') · '
+      +(state.elementCount!=null?state.elementCount+' elements on board':'board state received')
+      +(state.boardStateText?' · '+String(state.boardStateText).slice(0,140):' · open board surface for live state');
+  }).catch(function(e){if(card._status)card._status.textContent='Board state: '+e.message;});
 }
-function boardPointer(viewEl,getEls,setEls,getView,getTool,getColor,setSel,snapshot,render){
-  var drag=null,pointers={};
-  function pos(e){var r=viewEl.getBoundingClientRect(),v=getView();
-    return {sx:e.clientX-r.left,sy:e.clientY-r.top,
-      x:(e.clientX-r.left-v.x)/v.k,y:(e.clientY-r.top-v.y)/v.k};}
-  viewEl.addEventListener('pointerdown',function(e){
-    try{viewEl.setPointerCapture(e.pointerId);}catch(err){}pointers[e.pointerId]=e;
-    if(Object.keys(pointers).length===2){drag={kind:'pinch',
-      d:Math.hypot(Object.values(pointers)[0].clientX-Object.values(pointers)[1].clientX,
-                   Object.values(pointers)[0].clientY-Object.values(pointers)[1].clientY),k:getView().k};return;}
-    var p=pos(e),tool=getTool(),els=getEls();
-    var g=e.target.closest?e.target.closest('[data-el]'):null;
-    var el=g?els.filter(function(x){return x.id===g.dataset.el;})[0]:null;
-    if(tool==='eraser'){if(el){snapshot();setEls(els.filter(function(x){return x.id!==el.id;}));render();}return;}
-    if(tool==='text'){var t=prompt('Text on board:');if(t){snapshot();
-      els.push({id:'t'+Date.now(),type:'text',x:p.x,y:p.y,label:t,color:getColor()});setEls(els);render();}return;}
-    if(tool==='hand'||!el&&tool==='select'){drag={kind:'pan',sx:p.sx,sy:p.sy,vx:getView().x,vy:getView().y};setSel(null);render();return;}
-    if(tool==='select'&&el){snapshot();setSel(el.id);
-      drag={kind:'move',el:el,dx:p.x-(el.x||0),dy:p.y-(el.y||0),
-        pts:el.points?JSON.parse(JSON.stringify(el.points)):null,px:p.x,py:p.y,
-        x1:el.x1,y1:el.y1,x2:el.x2,y2:el.y2};render();return;}
-    snapshot();
-    var ne={id:'u'+Date.now(),type:tool,color:getColor()};
-    if(tool==='pencil'){ne.points=[[p.x,p.y]];}
-    else if(tool==='arrow'){ne.x1=p.x;ne.y1=p.y;ne.x2=p.x;ne.y2=p.y;}
-    else{ne.x=p.x;ne.y=p.y;ne.w=4;ne.h=4;ne.fill='transparent';ne.label='';}
-    els.push(ne);setEls(els);drag={kind:'draw',el:ne,sx:p.x,sy:p.y};render();
-  });
-  viewEl.addEventListener('pointermove',function(e){
-    if(pointers[e.pointerId])pointers[e.pointerId]=e;
-    if(!drag)return;var p=pos(e),v=getView();
-    if(drag.kind==='pinch'&&Object.keys(pointers).length===2){
-      var ps=Object.values(pointers);
-      v.k=Math.max(0.15,Math.min(3,drag.k*Math.hypot(ps[0].clientX-ps[1].clientX,ps[0].clientY-ps[1].clientY)/drag.d));render();return;}
-    if(drag.kind==='pan'){v.x=drag.vx+(p.sx-drag.sx);v.y=drag.vy+(p.sy-drag.sy);render();return;}
-    var el=drag.el;
-    if(drag.kind==='move'){
-      if(el.points)el.points=drag.pts.map(function(q){return [q[0]+p.x-drag.px,q[1]+p.y-drag.py];});
-      else if(el.type==='arrow'&&el.x1!=null){el.x1=drag.x1+p.x-drag.px;el.y1=drag.y1+p.y-drag.py;
-        el.x2=drag.x2+p.x-drag.px;el.y2=drag.y2+p.y-drag.py;}
-      else if(el.x!=null){el.x=p.x-drag.dx;el.y=p.y-drag.dy;}
-    }else if(drag.kind==='draw'){
-      if(el.type==='pencil')el.points.push([p.x,p.y]);
-      else if(el.type==='arrow'){el.x2=p.x;el.y2=p.y;}
-      else{el.x=Math.min(drag.sx,p.x);el.y=Math.min(drag.sy,p.y);
-        el.w=Math.abs(p.x-drag.sx);el.h=Math.abs(p.y-drag.sy);}
-    }
-    render();
-  });
-  function end(e){delete pointers[e.pointerId];
-    if(drag&&drag.kind==='draw'&&drag.el.w!=null&&drag.el.w<12){drag.el.w=150;drag.el.h=64;}
-    if(drag)setEls(getEls());drag=null;render();}
-  viewEl.addEventListener('pointerup',end);
-  viewEl.addEventListener('pointercancel',end);
-  viewEl.addEventListener('wheel',function(e){e.preventDefault();
-    var v=getView();v.k=Math.max(0.15,Math.min(3,v.k*(e.deltaY<0?1.12:0.89)));render();},{passive:false});
-  viewEl.addEventListener('dblclick',function(e){
-    var g=e.target.closest?e.target.closest('[data-el]'):null;if(!g)return;
-    var el=getEls().filter(function(x){return x.id===g.dataset.el;})[0];if(!el||el.type==='pencil')return;
-    var t=prompt('Label:',el.label||'');if(t!=null){snapshot();el.label=t;setEls(getEls());render();}
-  });
+function boardCardSend(card,spec,dsl,msg){
+  if(card._status)card._status.textContent=msg;
+  boardSend(dsl).then(function(r){
+    if(card._status)card._status.textContent=r;
+    setTimeout(function(){refreshConnectedCard(card,spec);},600);
+  }).catch(function(e){if(card._status)card._status.textContent='Failed: '+e.message;});
 }
-/* hydrate diagram slots as interactive boards (overrides static card) */
 var _hydrateOrig=hydrateDiagrams;
 hydrateDiagrams=function(root){
   (root||document).querySelectorAll('.diagram-slot:not([data-done])').forEach(function(el){
@@ -6794,12 +6747,12 @@ hydrateDiagrams=function(root){
     try{var code=decodeURIComponent(el.dataset.code||'');
       var spec=el.dataset.kind==='mermaid'?parseMermaid(code):JSON.parse(code);
       el.innerHTML='';var card=document.createElement('div');el.appendChild(card);
-      mountBoard(card,spec,true);
+      mountConnectedCard(card,spec);
     }catch(e){el.innerHTML='<pre>'+esc(decodeURIComponent(el.dataset.code||''))+'</pre>';}
   });
 };
 if(typeof DRAW_DIAGRAM!=='undefined')
-  DRAW_DIAGRAM.description='Draw on an interactive board card inside the chat (Excalidraw-like: boxes, ellipses, diamonds, arrows, labels; user can edit/move/zoom). Use whenever user asks draw/show diagram or flowchart. Pass title, nodes [{id,label,shape?}], edges [{from,to,label}], or mermaid code. Elements appear live on the board.';
+  DRAW_DIAGRAM.description='Draw diagram on the SAME Study Lab Board connected via MCP; card in chat shows/edits that board. No separate board: if not connected, card prompts user to connect via MCP. Pass title, nodes [{id,label,shape?}], edges [{from,to,label}], or mermaid code.';
 /* Rich cards: code (copy/preview/download), chart, markdown tables */
 function chartSVG(spec){
   var data=(spec.data||[]).filter(function(d){return isFinite(+d.value);});
@@ -6890,7 +6843,7 @@ function drawChartTool(args){
   args=args||{};
   if(!args.data||!args.data.length)return Promise.resolve('draw_chart needs data [{label,value}].');
   var fence='```chart\n'+JSON.stringify({type:args.type||'bar',title:args.title||'Chart',data:args.data})+'\n```';
-  try{var hist=histFor(targetAgent());hist.push({role:'assistant',content:fence});saveState();
+  try{var hist=histFor(targetAgent());hist.push({role:'assistant',content:fence});flushState();
     addAgentMsg(fence,{},targetAgent());}catch(e){}
   return Promise.resolve('Chart card shown in chat: "'+(args.title||'Chart')+'". Now explain it briefly.');
 }
@@ -6901,7 +6854,13 @@ var DRAW_CHART={name:'draw_chart',
     properties:{label:{type:'string'},value:{type:'number'}},required:['label','value']}}},required:['data']}};
 if(typeof MAIN_TOOLS!=='undefined')MAIN_TOOLS.push(DRAW_CHART);
 if(typeof EMPLOYEE_TOOLS!=='undefined')EMPLOYEE_TOOLS.push(DRAW_CHART);
-setTimeout(function(){hydrateDiagrams(document);},350);
+/* Persistence fix: chat history is first rendered by the main script,
+   before these card formatters exist, so restored diagram/chart/table/
+   code fences showed as raw text (board gone on close/open). Re-render
+   the restored chat now that fmtText knows cards, then hydrate boards.
+   Card mirrors connected Study Lab Board; history fence restores card. */
+try{renderChatForTarget();}catch(e){}
+setTimeout(function(){hydrateDiagrams(document);},60);
 </script>
 </body>
 </html>

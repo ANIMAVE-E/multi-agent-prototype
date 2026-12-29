@@ -1,1 +1,1 @@
-{"versionCode": 13, "versionName": "1.2.0", "apkUrl": "https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64", "notes": "Interactive board card in chat (draw/edit/zoom/fullscreen) + table/code/chart cards"}
+{"versionCode": 14, "versionName": "1.2.1", "apkUrl": "https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64", "notes": "Diagram/card persistence fix; board card is connected Study Lab Board via MCP, no separate board"}
