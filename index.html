@@ -6485,11 +6485,7 @@ function parseMermaid(code){
   return {title:'Diagram',nodes:Object.keys(nodes).map(function(k){return nodes[k];}),edges:edges};
 }
 function diagramCardHTML(spec){
-  return '<div class="diagram-card"><div class="diagram-bar"><b>'+esc(spec.title||'Diagram')+'</b>'
-    +'<button type="button" data-diagram-act="zoom">Zoom</button>'
-    +'<button type="button" data-diagram-act="png">PNG</button>'
-    +'<button type="button" data-diagram-act="svg">SVG</button></div>'
-    +diagramSVG(spec)+'</div>';
+  return '<div class="diagram-card">'+diagramSVG(spec)+'</div>';
 }
 function hydrateDiagrams(root){
   (root||document).querySelectorAll('.diagram-slot:not([data-done])').forEach(function(el){
@@ -6636,7 +6632,7 @@ function boardElSVG(el,byId,sel,live,idx){
     else{x1=el.x1;y1=el.y1;x2=el.x2;y2=el.y2;}
     var mx=(x1+x2)/2,my=(y1+y2)/2,vert=Math.abs(y2-y1)>Math.abs(x2-x1);
     g+='<path d="M'+x1+' '+y1+' C'+(vert?x1+' '+my+','+x2+' '+my+','+x2+' '+(y2-5):mx+' '+y1+','+mx+' '+y2+','+(x2-5)+' '+y2)+'" fill="none" stroke="'+c+'" stroke-width="2.4" marker-end="url(#barr)"/>';
-    if(el.label)g+='<text x="'+mx+'" y="'+((y1+y2)/2-7)+'" fill="#FDE68A" font-size="12" font-weight="600" text-anchor="middle" font-family="Inter,sans-serif">'+esc(el.label)+'</text>';
+    if(el.label)g+='<text x="'+(vert?mx+10:mx)+'" y="'+((y1+y2)/2+4)+'" fill="#FDE68A" stroke="#0B0B10" stroke-width="4" paint-order="stroke" font-size="12" font-weight="600" text-anchor="'+(vert?'start':'middle')+'" font-family="Inter,sans-serif">'+esc(el.label)+'</text>';
   }else if(el.type==='pencil'){
     g+='<polyline points="'+el.points.map(function(p){return p[0]+','+p[1];}).join(' ')+'" fill="none" stroke="'+c+'" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>';
   }else if(el.type==='text'){
@@ -6700,25 +6696,9 @@ function mountConnectedCard(card,spec){
   var connected=(typeof boardPairing!=='undefined'&&boardPairing);
   card.className='board-card';
   /* Diagram ALWAYS renders in chat, connected or not. Connected board is extra. */
-  card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Diagram')+'</b>'
-    +'<button type="button" data-cact="fit" title="Fit whole diagram / reset zoom">Fit</button><button type="button" data-cact="expand">Fullscreen</button>'
-    +'<button type="button" data-cact="add">Add</button><button type="button" data-cact="connect-nodes">Connect</button><button type="button" data-cact="layout">Auto-layout</button><button type="button" data-cact="reset">Reset</button><button type="button" data-cact="export">Export</button>'
-    +'<button type="button" data-cact="mode">Move</button><button type="button" data-cact="undo" aria-label="Undo">↩</button><button type="button" data-cact="redo" aria-label="Redo">↪</button>'
-    +(connected?'<button type="button" data-cact="draw">Draw on board</button>'
-      +'<button type="button" data-cact="state">Refresh board</button>'
-      +'<button type="button" data-cact="note">Add note</button>'
-      +'<button type="button" data-cact="laser">Laser</button>'
-      +'<button type="button" data-cact="clear">Clear board</button>'
-      :'<button type="button" data-cact="connect">Connect board via MCP (optional)</button>')
-    +'</div><div class="board-view"></div>'
-    +'<div class="board-status" style="padding:8px 12px;color:#A1A1AA;font-size:12.5px">'
-    +(connected?'Also sent to connected Study Lab Board ('+esc(boardPairing.surface||'web')+').'
-      :'Diagram in chat. Connect Study Lab Board via MCP only if you also want it there.')
-    +'</div>'
-    +'<details class="board-outline"><summary>Text outline</summary><ul>'
-    +(spec.nodes||[]).map(function(n){return '<li>'+esc(n.label)+'</li>';}).join('')
-    +(spec.edges||[]).map(function(e){return '<li>'+esc(e.from)+' → '+esc(e.to)+(e.label?' ('+esc(e.label)+')':'')+'</li>';}).join('')
-    +'</ul></details>'
+  /* Diagram only (user): no pills/buttons/toolbar/title/status/outline. */
+  card.innerHTML='<div class="board-view"></div>'
+    +'<div class="board-status" hidden></div>'
     +'<div class="board-sheet" hidden><input type="text" aria-label="Edit label"><button type="button" data-sheet="save">Save</button><button type="button" data-sheet="dup">Duplicate</button><button type="button" data-sheet="del">Delete</button><button type="button" data-sheet="cancel">Cancel</button></div>';
   var viewEl=card.querySelector('.board-view');
   var statusEl=card.querySelector('.board-status');
@@ -7012,6 +6992,29 @@ main#main{scroll-behavior:auto;scrollbar-width:thin;scrollbar-color:#3F3F46 tran
 .rich-table{scrollbar-width:thin;box-shadow:inset -18px 0 18px -18px rgba(255,255,255,.35)}
 .board-bottom{border-top:1px solid #27272A;border-bottom:0;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 body[data-view="chat"] #mainAgent{padding-bottom:170px}
+/* Picker scroll + overlap fixes 2026-12-29 (composer design untouched):
+   many selected models must scroll up/down inside the picker card. */
+#modelMenu,#agentMenu{max-height:min(62dvh,540px);overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch;
+  touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#3F3F46 transparent}
+#modelMenu::-webkit-scrollbar,#agentMenu::-webkit-scrollbar{width:5px}
+#modelMenu::-webkit-scrollbar-thumb,#agentMenu::-webkit-scrollbar-thumb{background:#3F3F46;border-radius:999px}
+#modelMenu .effort-slider{touch-action:pan-x}
+/* Voice pill (fixed top-right) never covers diagram card corner/controls:
+   reserve its lane at card top + scroll padding under it. */
+main#main{scroll-padding-top:calc(84px + env(safe-area-inset-top,0px))}
+.board-card{scroll-margin-top:calc(84px + env(safe-area-inset-top,0px))}
+.board-bar b{padding-right:88px}
+@media(min-width:1024px){.board-bar b{padding-right:0}}
+/* Composer never overlaps model/shelf bar: shelf sits below card, not tucked under it. */
+html[data-design="1"] .as-shelf,.as-shelf{margin-top:2px;position:relative;z-index:1}
+/* Compact grouped diagram toolbar: 2 tidy rows max, no ragged pills */
+.board-bar{gap:6px;padding:8px 10px}
+.board-bar b{flex:1 1 100%}
+.board-group{display:inline-flex;flex-wrap:wrap;gap:4px;padding:3px;border:1px solid #23232B;border-radius:12px;background:#101016}
+.board-bar .board-group button{min-height:36px;padding:6px 10px;border-radius:9px;font-size:12px;font-weight:600}
+.board-bar .board-mcp{background:transparent;border-color:transparent;color:#8B8B96;font-weight:500}
+.board-bottom{flex-wrap:wrap}
 </style>
 <script>
 /* Scroll reliable + composer spacing measured + stale Add API cleanup */
