@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,Dimensions,Alert,Platform,KeyboardAvoidingView,StatusBar,Linking,NativeModules,PermissionsAndroid,PanResponder,DeviceEventEmitter} from 'react-native';
+import {View,Text,TextInput,TouchableOpacity,ScrollView,StyleSheet,Dimensions,Alert,Platform,KeyboardAvoidingView,Keyboard,StatusBar,Linking,NativeModules,PermissionsAndroid,PanResponder,DeviceEventEmitter} from 'react-native';
 import Svg,{Path,Circle,Rect,Line,Polyline} from 'react-native-svg';
 const Native=NativeModules.MultiAgentNative||null;
 Text.defaultProps={...(Text.defaultProps||{}),allowFontScaling:false};
@@ -7,7 +7,7 @@ TextInput.defaultProps={...(TextInput.defaultProps||{}),allowFontScaling:false};
 let AsyncStorage=null;try{AsyncStorage=require('@react-native-async-storage/async-storage').default;}catch(e){}
 const W=Dimensions.get('window').width;const H=Dimensions.get('window').height;
 const TOP_INSET=Platform.OS==='android'?(StatusBar.currentHeight||24):0;
-const NAV_INSET=Platform.OS==='android'?((Native&&Native.navInset)||24):0;
+const NAV_INSET=Platform.OS==='android'?Math.min((Native&&Native.navInset)||16,48):0;
 const C={bg:'#000',card:'#0e0e12',card2:'#1b1b21',border:'#26262e',text:'#fff',muted:'#9a9aa5',
  composer:'#23232b',shelf:'#141419',green:'#22c55e',red:'#ef4444',picker:'#1e1e24'};
 const PROVIDERS=[['Meta','https://api.meta.ai/v1','responses','muse-spark-1.3'],
@@ -66,10 +66,10 @@ const PROV_ICONS={"Meta": {"vb": "0 0 24 24", "d": ["M6.915 4.03c-1.968 0-3.683 
 function ProvIcon({name,size=22}){if(name==='Anthropic Claude'){const rays=[];for(let i=0;i<12;i++){const a=i*Math.PI/6;rays.push(<Line key={i} x1={12+Math.cos(a)*3} y1={12+Math.sin(a)*3} x2={12+Math.cos(a)*11} y2={12+Math.sin(a)*11} stroke="#fff" strokeWidth={2.2} strokeLinecap="round"/>);}return <View style={{width:size,height:size,marginRight:10}}><Svg width={size} height={size} viewBox="0 0 24 24">{rays}</Svg></View>;}const ic=PROV_ICONS[name];if(!ic)return <View style={{width:size,height:size,marginRight:10}}/>;return <View style={{width:size,height:size,marginRight:10,alignItems:'center',justifyContent:'center'}}><Svg width={size} height={size} viewBox={ic.vb} fill="#fff">{ic.d.map((d,i)=><Path key={i} d={d} fill="#fff"/>)}</Svg></View>;}
 const s=StyleSheet.create({
  root:{flex:1,backgroundColor:C.bg},
- top:{flexDirection:'row',justifyContent:'space-between',paddingHorizontal:12,paddingTop:TOP_INSET+10,paddingBottom:4},
+ top:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',paddingHorizontal:12,paddingTop:TOP_INSET+10,paddingBottom:4},
  circle:{width:44,height:44,borderRadius:22,backgroundColor:C.card,borderWidth:1,borderColor:C.border,
   alignItems:'center',justifyContent:'center'},
- call:{width:58,height:44,borderRadius:22,backgroundColor:C.card,borderWidth:1,borderColor:C.border,
+ call:{width:58,height:44,flexGrow:0,flexShrink:0,alignSelf:'flex-end',borderRadius:22,backgroundColor:C.card,borderWidth:1,borderColor:C.border,
   alignItems:'center',justifyContent:'center'},
  body:{paddingHorizontal:14,paddingTop:4,paddingBottom:16},
  titleRow:{flexDirection:'row',alignItems:'baseline',marginTop:6,marginBottom:8,flexWrap:'wrap'},
@@ -191,7 +191,7 @@ export default function App(props){
  const [drop,setDrop]=useState(demo?demo.drop||null:null);
  const [settingsId,setSettingsId]=useState(demo&&demo.view==='settings'?'main':null);
  const [updSt,setUpdSt]=useState(()=>demo&&demo.upd?{label:demo.upd,busy:false,ready:false}:{label:'Check for updates · v1.4.12',busy:false,ready:false});
- const [call,setCall]=useState(false);const [attach,setAttach]=useState(null);const [toast,setToast]=useState('');const [composerH,setComposerH]=useState(150);
+ const [kb,setKb]=useState(false);useEffect(()=>{const a=Keyboard.addListener('keyboardDidShow',()=>setKb(true));const b=Keyboard.addListener('keyboardDidHide',()=>setKb(false));return()=>{a.remove();b.remove();};},[]);const [call,setCall]=useState(false);const [attach,setAttach]=useState(null);const [toast,setToast]=useState('');const [composerH,setComposerH]=useState(150);
  const scrollRef=useRef(null);
  useEffect(()=>{if(demo||!AsyncStorage)return;
   AsyncStorage.getItem('multi-agent-prototype-v1').then(v=>{if(v)try{const j=JSON.parse(v);(j.agents||[]).forEach(a=>{if(!a.apiKey){a.provider='';a.base='';a.model='';a.effort='Low';}if(!['Low','Medium','High','Max'].includes(a.effort))a.effort='Low';});setSt(j);}catch(e){}});},[]);
@@ -322,7 +322,7 @@ export default function App(props){
      <Icon n="clip" size={14} color={C.green}/>
      <Text style={{color:C.text,fontSize:12.5,marginLeft:8,flex:1}}>{attach.name} · {Math.round(attach.size/1024)} KB</Text>
      <TouchableOpacity onPress={()=>setAttach(null)}><Text style={{color:C.muted}}>✕</Text></TouchableOpacity></View>}
-   <View style={{paddingHorizontal:14,paddingBottom:NAV_INSET+4,backgroundColor:'#000'}} onLayout={e=>setComposerH(e.nativeEvent.layout.height)}>
+   <View style={{paddingHorizontal:14,paddingBottom:kb?2:NAV_INSET+2,backgroundColor:'#000'}} onLayout={e=>setComposerH(e.nativeEvent.layout.height)}>
     <View style={{backgroundColor:'#242429',borderWidth:1,borderColor:'#36363f',borderRadius:16,
       paddingHorizontal:12,paddingTop:9,paddingBottom:9,minHeight:88,position:'relative',zIndex:2,
       shadowColor:'#000',shadowOffset:{width:0,height:10},shadowOpacity:0.7,shadowRadius:18,elevation:14}}>
@@ -362,19 +362,19 @@ export default function App(props){
         </TouchableOpacity></View>;})()}</View></View></View>
     <View style={{marginHorizontal:8,marginTop:-16,backgroundColor:'#1a1a20',borderWidth:1,borderTopWidth:0,borderColor:'#2c2c34',
       borderRadius:12,zIndex:1,
-      flexDirection:'row',alignItems:'flex-end',paddingHorizontal:10,height:50,paddingBottom:7}}>
-     <TouchableOpacity style={{width:36,height:32,justifyContent:'center'}} onPress={()=>setAgentPicker(true)}>
-      <Icon n="bot" size={16} color={C.muted}/></TouchableOpacity>
-     <TouchableOpacity style={{width:36,height:32,justifyContent:'center'}} onPress={()=>setDrawer(true)}>
-      <Icon n="folder" size={15} color={C.muted}/></TouchableOpacity>
+      flexDirection:'row',alignItems:'center',paddingHorizontal:10,height:50,paddingTop:16,paddingBottom:4}}>
+     <TouchableOpacity style={{height:25,justifyContent:'center',paddingHorizontal:4}} onPress={()=>setAgentPicker(true)}>
+      <Icon n="bot" size={13} color="#a3a3ae" sw={1.65}/></TouchableOpacity>
+     <TouchableOpacity style={{height:25,justifyContent:'center',paddingHorizontal:4,marginLeft:4}} onPress={()=>setDrawer(true)}>
+      <Icon n="folder" size={13} color="#a3a3ae" sw={1.65}/></TouchableOpacity>
      <View style={{flex:1}}/>
      <TouchableOpacity onPress={()=>setPicker(true)} style={{flexDirection:'row',alignItems:'center',
-       paddingLeft:4,paddingRight:12,paddingVertical:5,marginRight:-6}}>
-      {sel.apiKey?<><Text style={{color:C.text,fontSize:13,marginRight:6}}>{sel.model}</Text>
+       height:25,paddingLeft:4,paddingRight:4,marginRight:0}}>
+      {sel.apiKey?<><Text style={{color:'#a3a3ae',fontSize:11,fontWeight:'400',marginRight:6}}>{sel.model}</Text>
        {sel.provider?<View style={{marginRight:-10}}><ProvIcon name={sel.provider} size={15}/></View>
         :<Icon n="spark" size={15} color={C.muted}/>}</>
-       :<><Icon n="spark" size={14} color={C.muted}/>
-        <Text style={{color:C.text,fontSize:13,fontWeight:'600',marginLeft:5}}>Add API</Text></>}
+       :<><Icon n="spark" size={13} color="#a3a3ae" sw={1.65}/>
+        <Text style={{color:'#a3a3ae',fontSize:11,fontWeight:'400',marginLeft:6}}>Add API</Text></>}
      </TouchableOpacity></View>
    </View></View>;}
  function Employees(){

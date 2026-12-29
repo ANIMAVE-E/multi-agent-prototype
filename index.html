@@ -1684,7 +1684,7 @@ html[data-design="1"] .card-bot .ico{width:14px;height:14px;flex:none}
 html[data-design="1"] .card-last{margin-top:6px}
 /* Composer STATIC: fixed anchored bottom above floating nav, design exact, no glow */
 html[data-design="1"] .composer-wrap{position:fixed;left:50%;transform:translateX(-50%);
-  width:min(448px,calc(100vw - 32px));bottom:calc(14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  width:min(448px,calc(100vw - 32px));bottom:calc(2px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   z-index:60;margin:0}
 @media(min-width:1024px){
   html[data-design="1"] .composer-wrap{left:calc(50% + 142px);bottom:18px}
@@ -1738,7 +1738,7 @@ details[open]>summary .chev{transform:rotate(180deg)}
 /* Composer backdrop: frosted fade above, solid below to viewport bottom.
    No chat readable behind/below composer or in composer/nav gap. */
 html[data-design="1"] .composer-wrap::before{content:'';position:absolute;left:-16px;right:-16px;top:-64px;
-  height:calc(100% + 64px + 14px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 8px);
+  height:calc(100% + 64px + 2px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)) + 8px);
   pointer-events:none;z-index:-1;
   background:linear-gradient(to bottom,rgba(0,0,0,0) 0,rgba(0,0,0,.55) 36px,rgba(0,0,0,.92) 64px,#000 72px,#000 100%);
   backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);

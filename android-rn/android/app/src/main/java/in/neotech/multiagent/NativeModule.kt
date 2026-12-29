@@ -28,9 +28,19 @@ class NativeModule(ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ct
   override fun getName() = "MultiAgentNative"
   override fun getConstants(): MutableMap<String, Any> {
     val res = reactApplicationContext.resources
-    val id = res.getIdentifier("navigation_bar_height", "dimen", "android")
-    val px = if (id > 0) res.getDimensionPixelSize(id) else 0
-    val dp = if (px > 0) (px / res.displayMetrics.density).toDouble() else 24.0
+    // Actual navigation/gesture inset, not navigation_bar_height dimen
+    // (48dp even for gesture bar -> huge gap under composer).
+    var px = 0
+    try {
+      val act = currentActivity
+      val insets = act?.window?.decorView?.rootWindowInsets
+      if (insets != null) {
+        px = if (Build.VERSION.SDK_INT >= 30)
+          insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+        else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+      }
+    } catch (e: Exception) { px = 0 }
+    val dp = if (px > 0) (px / res.displayMetrics.density).toDouble() else 16.0
     return mutableMapOf("navInset" to dp)
   }
 
