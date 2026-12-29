@@ -7005,6 +7005,12 @@ html[data-design="1"] .msg .text:has(.board-card),html[data-design="1"] .msg .te
 .board-card,.diagram-card{margin:0;border-radius:12px}
 .board-view{overflow-x:hidden;overflow-y:visible}
 .diagram-card{padding:4px}
+/* Table full left/right room; diagram AI-drawn only, user no edit */
+html[data-design="1"] .msg .text:has(.rich-table){padding:4px}
+.rich-table{margin:0;width:100%}
+.rich-table table{width:100%}
+.rich-table th,.rich-table td{min-width:0}
+.board-view{pointer-events:none}
 </style>
 <script>
 /* Scroll reliable + composer spacing measured + stale Add API cleanup */
