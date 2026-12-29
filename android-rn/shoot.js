@@ -10,7 +10,7 @@ const fs=require('fs');const path=require('path');
  console.log('exe',executablePath);
  const browser=await chromium.launch({executablePath,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:412,height:800},deviceScaleFactor:2});
- const shots=[['chat','view=chat&nokey=1'],['chat-configured','view=chat'],['picker-nokey','view=chat&picker=1&nokey=1'],['picker','view=chat&picker=1'],['drawer','view=chat&drawer=1'],
+ const shots=[['chat','view=chat&nokey=1'],['chat-configured','view=chat'],['ctx-picker','view=chat&ctx=1'],['picker-nokey','view=chat&picker=1&nokey=1'],['picker','view=chat&picker=1'],['drawer','view=chat&drawer=1'],
   ['agents','view=agents'],['monitor','view=monitor'],['mcp','view=mcp'],
   ['guide','view=guide'],['settings','view=settings'],['agent-picker','view=chat&agentPicker=1'],['drop-provider','view=settings&drop=provider'],['drop-effort','view=settings&drop=effort'],['drop-filter','view=settings&drop=filter']];
  for(const [name,q] of shots){

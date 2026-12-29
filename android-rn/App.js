@@ -68,7 +68,7 @@ const s=StyleSheet.create({
  top:{flexDirection:'row',justifyContent:'space-between',paddingHorizontal:12,paddingTop:TOP_INSET+10,paddingBottom:4},
  circle:{width:44,height:44,borderRadius:22,backgroundColor:C.card,borderWidth:1,borderColor:C.border,
   alignItems:'center',justifyContent:'center'},
- call:{width:46,height:44,borderRadius:22,backgroundColor:C.card,borderWidth:1,borderColor:C.border,
+ call:{width:58,height:44,borderRadius:22,backgroundColor:C.card,borderWidth:1,borderColor:C.border,
   alignItems:'center',justifyContent:'center'},
  body:{paddingHorizontal:14,paddingTop:4,paddingBottom:16},
  titleRow:{flexDirection:'row',alignItems:'baseline',marginTop:6,marginBottom:8,flexWrap:'wrap'},
@@ -157,7 +157,7 @@ export default function App(props){
  const [view,setView]=useState(demo?demo.view:'chat');
  const [drawer,setDrawer]=useState(!!(demo&&demo.drawer));
  const [picker,setPicker]=useState(!!(demo&&demo.picker));
- const [agentPicker,setAgentPicker]=useState(!!(demo&&demo.agentPicker));
+ const [agentPicker,setAgentPicker]=useState(!!(demo&&demo.agentPicker));const [ctxPicker,setCtxPicker]=useState(!!(demo&&demo.ctxPicker));
  const [drop,setDrop]=useState(demo?demo.drop||null:null);
  const [settingsId,setSettingsId]=useState(demo&&demo.view==='settings'?'main':null);
  const [call,setCall]=useState(false);const [attach,setAttach]=useState(null);const [toast,setToast]=useState('');const [composerH,setComposerH]=useState(150);
@@ -270,7 +270,7 @@ export default function App(props){
 
  function Chat(){
   return <View style={{flex:1}}>
-   <ScrollView ref={scrollRef} contentContainerStyle={s.body}
+   <ScrollView ref={scrollRef} style={{flex:1}} contentContainerStyle={s.body}
      onContentSizeChange={()=>scrollRef.current&&scrollRef.current.scrollToEnd({animated:false})}>
     {chat.messages.length===0&&<View style={s.card}>
       <Text style={{color:C.text,fontSize:16,fontWeight:'700'}}>Main Agent</Text>
@@ -308,7 +308,7 @@ export default function App(props){
       </TouchableOpacity></View>
      <View style={[s.row,{justifyContent:'space-between'}]}>
       <TouchableOpacity style={{width:34,height:34,justifyContent:'center',alignItems:'center'}}
-       onPress={async()=>{try{const f=await Native.pickFile();setAttach(f);showToast('Attached '+f.name);}catch(e){if(!/cancel/.test(e.message))showToast('Attach: '+e.message);}}}><Icon n="clip" size={18} color={C.muted}/></TouchableOpacity>
+       onPress={()=>{setPicker(false);setAgentPicker(false);setCtxPicker(v=>!v);}}><Icon n="clip" size={18} color={C.muted}/></TouchableOpacity>
       <View style={s.row}>
        <TouchableOpacity style={{width:40,height:44,alignItems:'center',justifyContent:'center'}}
          onPress={voiceToDraft}><Icon n="mic" size={19} color={C.muted}/></TouchableOpacity>
@@ -703,6 +703,12 @@ export default function App(props){
       <Text style={{color:C.text,fontSize:13,marginLeft:8,flex:1}} numberOfLines={1}>{ag.name}{ag.apiKey?' · '+ag.model:''}</Text>
      </TouchableOpacity>)}
     </ScrollView>
+   </View>}
+  {ctxPicker&&<View style={{position:'absolute',left:14,bottom:composerH+12,width:Math.min(240,W-24),backgroundColor:C.picker,borderWidth:1,borderColor:C.border,borderRadius:16,padding:8,shadowColor:'#000',shadowOffset:{width:0,height:10},shadowOpacity:0.6,shadowRadius:16,elevation:12}}>
+    <Text style={{color:C.muted,fontSize:10,fontWeight:'700',letterSpacing:0.6,marginBottom:8}}>CONTEXT</Text>
+    {[['Attach file',async()=>{setCtxPicker(false);try{const f=await Native.pickFile();setAttach(f);showToast('Attached '+f.name);}catch(e){if(!/cancel/.test(e.message))showToast('Attach: '+e.message);}}],['Refine prompt',()=>{setCtxPicker(false);showToast((st.draft||'').trim()?'Refining…':'Type something first');}],['Slash commands',()=>{setCtxPicker(false);upd(n=>{n.draft=(n.draft||'')+'/';});}]].map(([l,fn])=>(
+    <TouchableOpacity key={l} onPress={fn} style={{flexDirection:'row',alignItems:'center',borderRadius:11,paddingHorizontal:11,minHeight:48}}>
+      <Text style={{color:C.text,fontSize:13,flex:1}}>{l}</Text></TouchableOpacity>))}
    </View>}
   {drop&&<View style={{position:'absolute',top:0,left:0,right:0,bottom:0,height:'100%'}}>
     <TouchableOpacity style={{flex:1,backgroundColor:'rgba(0,0,0,0.55)'}} activeOpacity={1} onPress={()=>setDrop(null)}/>
