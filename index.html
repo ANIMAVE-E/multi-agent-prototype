@@ -6517,7 +6517,7 @@ function drawDiagramTool(args){
       return 'Diagram drawn on the connected Study Lab Board ('+(boardPairing.surface||'web')+') and shown as its card in chat: "'+spec.title+'" ('+spec.nodes.length+' boxes, '+spec.edges.length+' arrows). '+r+' Now explain it briefly in text.';
     }).catch(function(e){return 'Board card saved in chat but drawing on connected Study Lab Board failed: '+e.message;});
   }
-  return Promise.resolve('Study Lab Board is NOT connected, so no separate board was made. Card in chat prompts user to connect via MCP section (paste one-time connect link), then Draw on board. Tell user that, briefly.');
+  return Promise.resolve('Diagram drawn in chat board card: "'+spec.title+'" ('+spec.nodes.length+' boxes, '+spec.edges.length+' arrows). Study Lab Board not connected, diagram still shows in chat. Now explain it briefly in text.');
 }
 var DRAW_DIAGRAM={name:'draw_diagram',
   description:'Draw an actual visual diagram/flowchart in the chat (colourful boxes, arrows, labels, horizontal flow). Use whenever user asks draw/show diagram or flowchart. Pass title, nodes [{id,label}], edges [{from,to,label}], or mermaid flowchart code.',
@@ -6676,38 +6676,30 @@ function stateToElements(st){
 function mountConnectedCard(card,spec){
   var connected=(typeof boardPairing!=='undefined'&&boardPairing);
   card.className='board-card';
-  if(!connected){
-    card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Board')+'</b></div>'
-      +'<div style="padding:16px;line-height:1.55">'
-      +'<b>Study Lab Board not connected.</b><br>'
-      +'<span style="color:#A1A1AA">This card is your Study Lab Board — no separate board. '
-      +'Connect it in the MCP section (paste the one-time connect link from the board), '
-      +'then come back and tap Draw on board.</span><br><br>'
-      +'<button type="button" data-cact="connect" style="background:#fff;color:#000;border:0;border-radius:999px;padding:10px 18px;font-weight:650;cursor:pointer">Connect via MCP</button> '
-      +'<button type="button" data-cact="refresh" style="background:#18181F;color:#fff;border:1px solid #27272A;border-radius:999px;padding:10px 18px;cursor:pointer">I connected — refresh</button>'
-      +'</div>';
-  }else{
-    card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Board')
-      +' · Study Lab Board ('+esc(boardPairing.surface||'web')+')</b>'
-      +'<button type="button" data-cact="draw">Draw on board</button>'
-      +'<button type="button" data-cact="state">Refresh</button>'
+  /* Diagram ALWAYS renders in chat, connected or not. Connected board is extra. */
+  card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Diagram')+'</b>'
+    +(connected?'<button type="button" data-cact="draw">Draw on board</button>'
+      +'<button type="button" data-cact="state">Refresh board</button>'
       +'<button type="button" data-cact="note">Add note</button>'
       +'<button type="button" data-cact="laser">Laser</button>'
-      +'<button type="button" data-cact="clear">Clear</button></div>'
-      +'<div class="board-view"></div>'
-      +'<div class="board-status" style="padding:8px 12px;color:#A1A1AA;font-size:12.5px">Connected board — edits here go to that board.</div>';
-    var viewEl=card.querySelector('.board-view');
-    var statusEl=card.querySelector('.board-status');
-    function showEls(els,note){
-      var maxX=0;els.forEach(function(e){maxX=Math.max(maxX,(e.x||Math.max(e.x1||0,e.x2||0))+(e.w||0));});
-      var k=maxX>0?Math.max(0.18,Math.min(0.95,((viewEl.clientWidth||360)-20)/maxX)):0.62;
-      viewEl.innerHTML=boardSVG(els,{x:8,y:8,k:k},null,false);
-      if(note)statusEl.textContent=note;
-    }
-    showEls(specToElements(spec),'Connected board · showing diagram sent to it. Tap Refresh for live board state.');
-    card._showEls=showEls;card._status=statusEl;
-    refreshConnectedCard(card,spec);
+      +'<button type="button" data-cact="clear">Clear board</button>'
+      :'<button type="button" data-cact="connect">Connect board via MCP (optional)</button>')
+    +'</div><div class="board-view"></div>'
+    +'<div class="board-status" style="padding:8px 12px;color:#A1A1AA;font-size:12.5px">'
+    +(connected?'Also sent to connected Study Lab Board ('+esc(boardPairing.surface||'web')+').'
+      :'Diagram in chat. Connect Study Lab Board via MCP only if you also want it there.')
+    +'</div>';
+  var viewEl=card.querySelector('.board-view');
+  var statusEl=card.querySelector('.board-status');
+  function showEls(els,note){
+    var maxX=0,maxY=0;els.forEach(function(e){maxX=Math.max(maxX,(e.x||Math.max(e.x1||0,e.x2||0))+(e.w||0));maxY=Math.max(maxY,(e.y||Math.max(e.y1||0,e.y2||0))+(e.h||0));});
+    var vw=viewEl.clientWidth||card.clientWidth||330;var k=maxX>0?Math.max(0.18,Math.min(0.95,(vw-44)/maxX)):0.55;
+    viewEl.innerHTML=boardSVG(els,{x:8,y:8,k:k},null,false);
+    if(note)statusEl.textContent=note;
   }
+  showEls(specToElements(spec));requestAnimationFrame(function(){showEls(specToElements(spec));});
+  card._showEls=showEls;card._status=statusEl;
+  if(connected)refreshConnectedCard(card,spec);
   card.querySelectorAll('[data-cact]').forEach(function(b){b.onclick=function(){
     var act=b.dataset.cact;
     if(act==='connect'){if(typeof setView==='function')setView('mcp',true);if(typeof closeDrawer==='function')closeDrawer();}
@@ -6728,7 +6720,7 @@ function refreshConnectedCard(card,spec){
     var els=stateToElements(st);
     var state=(st&&st.state)||{};
     if(els)card._showEls(els,'Live connected board state · '+els.length+' elements · '+(boardPairing.surface||'web'));
-    else card._status.textContent='Connected ('+(boardPairing.surface||'web')+') · '
+    else card._status.textContent='Diagram in chat · Connected ('+(boardPairing.surface||'web')+') · '
       +(state.elementCount!=null?state.elementCount+' elements on board':'board state received')
       +(state.boardStateText?' · '+String(state.boardStateText).slice(0,140):' · open board surface for live state');
   }).catch(function(e){if(card._status)card._status.textContent='Board state: '+e.message;});
@@ -6752,7 +6744,7 @@ hydrateDiagrams=function(root){
   });
 };
 if(typeof DRAW_DIAGRAM!=='undefined')
-  DRAW_DIAGRAM.description='Draw diagram on the SAME Study Lab Board connected via MCP; card in chat shows/edits that board. No separate board: if not connected, card prompts user to connect via MCP. Pass title, nodes [{id,label,shape?}], edges [{from,to,label}], or mermaid code.';
+  DRAW_DIAGRAM.description='Draw diagram ALWAYS in chat board card, whether Study Lab Board MCP connected or not. If connected, also sends to that board. Pass title, nodes [{id,label,shape?}], edges [{from,to,label}], or mermaid code.';
 /* Rich cards: code (copy/preview/download), chart, markdown tables */
 function chartSVG(spec){
   var data=(spec.data||[]).filter(function(d){return isFinite(+d.value);});

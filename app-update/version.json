@@ -1,1 +1,1 @@
-{"versionCode": 14, "versionName": "1.2.1", "apkUrl": "https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64", "notes": "Diagram/card persistence fix; board card is connected Study Lab Board via MCP, no separate board"}
+{"versionCode": 15, "versionName": "1.2.2", "apkUrl": "https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64", "notes": "Diagram always renders in chat whether board connected or not; connected board also receives it"}
