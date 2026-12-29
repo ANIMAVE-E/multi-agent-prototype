@@ -102,6 +102,24 @@ private fun MultiAgentRootApp(
     var showClearDataDialog by remember { mutableStateOf(false) }
     var chatPrefillText by remember { mutableStateOf<String?>(null) }
 
+    val pendingAppAction by vm.pendingAppAction.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingAppAction) {
+        val act = pendingAppAction ?: return@LaunchedEffect
+        vm.consumeAppAction()
+        when {
+            act.startsWith("open_section:") -> {
+                val route = when (act.removePrefix("open_section:")) {
+                    "employees" -> DrawerDestination.EMPLOYEES.route
+                    "monitor" -> DrawerDestination.MONITOR.route
+                    "mcp" -> DrawerDestination.MCP.route
+                    "guide" -> DrawerDestination.GUIDE.route
+                    else -> DrawerDestination.CHAT.route
+                }
+                navController.navigate(route) { popUpTo(DrawerDestination.CHAT.route) { saveState = true }; launchSingleTop = true; restoreState = true }
+            }
+            act.startsWith("open_settings:") -> navController.navigate("agent_settings/" + act.removePrefix("open_settings:"))
+        }
+    }
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage
         if (!msg.isNullOrBlank()) {

@@ -416,7 +416,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                                 val paramsObj = runCatching { JSONObject(t.parametersJson) }.getOrElse { JSONObject().put("type","object") }
                                 arr.put(JSONObject().put("type","function").put("name",t.name).put("description",t.description).put("parameters",paramsObj))
                             }
-                            put("tools", arr)
+                            put("tools", arr); put("tool_choice", "auto")
                         }
                     }
             }
@@ -476,7 +476,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                                         )
                                 )
                             }
-                            put("tools", toolsArr)
+                            put("tools", toolsArr); put("tool_choice", "auto")
                         }
                     }
             }
@@ -542,7 +542,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                                         .put("input_schema", schemaObj)
                                 )
                             }
-                            put("tools", toolsArr)
+                            put("tools", toolsArr); put("tool_choice", JSONObject().put("type", "auto"))
                         }
                     }
             }
@@ -611,7 +611,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                                         .put("parameters", schemaObj)
                                 )
                             }
-                            put("tools", JSONArray().put(JSONObject().put("functionDeclarations", decls)))
+                            put("tools", JSONArray().put(JSONObject().put("functionDeclarations", decls))); put("toolConfig", JSONObject().put("functionCallingConfig", JSONObject().put("mode", "AUTO")))
                         }
                     }
             }
@@ -1029,6 +1029,30 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
         } catch (e: Exception) {
             McpTestResult(false, error = e.message ?: "MCP error", latencyMs = System.currentTimeMillis() - start)
         }
+    }
+
+    suspend fun callMcpTool(server: McpServerEntity, toolName: String, arguments: JSONObject): String = withContext(Dispatchers.IO) {
+        val targetUrl = if (server.transport == "STDIO_BRIDGE" && server.bridgeUrl.isNotBlank()) server.bridgeUrl.trim() else server.serverUrl.trim().ifBlank { server.bridgeUrl.trim() }
+        if (!isValidHttpUrl(targetUrl)) return@withContext JSONObject().put("success", false).put("error", "Invalid MCP server URL").toString()
+        try {
+            val headers = parseHeaders(server.headersJson)
+            fun req(payload: JSONObject, sessionId: String?): Request = Request.Builder().url(targetUrl).apply {
+                header("Content-Type", "application/json"); header("Accept", "application/json, text/event-stream")
+                if (!sessionId.isNullOrBlank()) header("mcp-session-id", sessionId)
+                if (server.bearerToken.isNotBlank() && headers.keys.none { it.equals("Authorization", true) }) header("Authorization", "Bearer ${server.bearerToken.trim()}")
+                headers.forEach { (k, v) -> header(k, v) }
+            }.post(payload.toString().toRequestBody(jsonMediaType)).build()
+            val init = JSONObject().put("jsonrpc","2.0").put("id",1).put("method","initialize")
+                .put("params", JSONObject().put("protocolVersion", server.protocolVersion.ifBlank{"2024-11-05"}).put("capabilities", JSONObject()).put("clientInfo", JSONObject().put("name","multi-agent-android").put("version","1.0.0")))
+            val sessionId = pingClient.newCall(req(init, null)).execute().use { it.header("mcp-session-id") }
+            val call = JSONObject().put("jsonrpc","2.0").put("id",2).put("method","tools/call")
+                .put("params", JSONObject().put("name", toolName).put("arguments", arguments))
+            pingClient.newCall(req(call, sessionId)).execute().use { resp ->
+                val raw = readBoundedBody(resp)
+                if (!resp.isSuccessful) JSONObject().put("success", false).put("error", extractErrorMessage(raw, resp.code)).toString()
+                else extractSseOrJsonBody(raw).ifBlank { JSONObject().put("success", true).toString() }
+            }
+        } catch (e: Exception) { JSONObject().put("success", false).put("error", e.message ?: "MCP call failed").toString() }
     }
 
     fun parseMcpServersJson(rawJson: String): ParsedMcpImportResult {

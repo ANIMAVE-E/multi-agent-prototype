@@ -52,6 +52,7 @@ class MultiAgentRepository(
     val pipelineRuns: Flow<List<PipelineRunEntity>> = db.pipelineRunDao().observeAll()
 
     val sharedContextCache = SharedContextCache(maxEntries = 64)
+    val pendingAppAction = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val chatbotAttemptsCounter = AtomicInteger(0)
 
     fun observeMessages(threadId: String): Flow<List<ChatMessageEntity>> =
@@ -321,21 +322,18 @@ class MultiAgentRepository(
     }
 
     internal fun mainAgentTools(): List<AgentToolDefinition> = listOf(
-        AgentToolDefinition(
-            name = "give_task_to_agent",
-            description = "Assign a single task directly to a configured Employee.",
-            parametersJson = """{"type":"object","properties":{"employee":{"type":"string"},"task":{"type":"string"},"tier":{"type":"string","enum":["FAST","POWER","SPECIALIST"]},"modelOverride":{"type":"string"},"effortOverride":{"type":"string"}},"required":["employee","task"]}"""
-        ),
-        AgentToolDefinition(
-            name = "plan_pipeline",
-            description = "Split work into DAG Contract Packs (owner, dependsOn, area, instruction, example, checklist, outputSchema, tier, allowedTools) and validate dependencies/cycles/critical path.",
-            parametersJson = """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object"}}},"required":["tasks"]}"""
-        ),
-        AgentToolDefinition(
-            name = "run_pipeline",
-            description = "Execute a validated DAG pipeline in parallel with area locks, checker retries, Power escalation, and shared cache.",
-            parametersJson = """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object"}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""
-        )
+        AgentToolDefinition("create_employee","Create a new Employee agent in this app. Use when user asks to create/add an employee. Defaults inherit Leader provider/model/key if not given.", """{"type":"object","properties":{"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High"]},"chatbotLink":{"type":"string"}},"required":["name"]}"""),
+        AgentToolDefinition("update_employee","Update an existing Employee (name/persona/context/provider/model/effort/chatbotLink).", """{"type":"object","properties":{"employee":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"chatbotLink":{"type":"string"}},"required":["employee"]}"""),
+        AgentToolDefinition("delete_employee","Delete an Employee by name. Leader cannot be deleted.", """{"type":"object","properties":{"employee":{"type":"string"}},"required":["employee"]}"""),
+        AgentToolDefinition("give_task_to_agent","Assign a single task directly to a configured Employee.", """{"type":"object","properties":{"employee":{"type":"string"},"task":{"type":"string"},"tier":{"type":"string","enum":["FAST","POWER","SPECIALIST"]},"modelOverride":{"type":"string"},"effortOverride":{"type":"string"}},"required":["employee","task"]}"""),
+        AgentToolDefinition("plan_pipeline","Split work into DAG Contract Packs and validate dependencies/cycles/critical path.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}}},"required":["tasks"]}"""),
+        AgentToolDefinition("run_pipeline","Execute a validated DAG pipeline in parallel with locks, checker retries, cache.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""),
+        AgentToolDefinition("site_access","Read full app access information: agents (keys masked), models, MCP servers, threads.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("show_output","Show output in universal in-chat window: diagram/chart/table/code/html/image/video.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
+        AgentToolDefinition("draw_diagram","Draw a diagram in the in-chat output window.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
+        AgentToolDefinition("draw_chart","Draw a chart in the in-chat output window.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
+        AgentToolDefinition("app_action","Control the app itself: delete_chat (current or threadId), new_chat, clear_chat, open_section (chat/employees/monitor/mcp/guide), open_settings (employee name or main), set_own_model, set_own_effort.", """{"type":"object","properties":{"action":{"type":"string","enum":["delete_chat","new_chat","clear_chat","open_section","open_settings","set_own_model","set_own_effort"]},"threadId":{"type":"string"},"section":{"type":"string"},"employee":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"}},"required":["action"]}"""),
+        AgentToolDefinition("mcp_call","Call a tool on a connected MCP server.", """{"type":"object","properties":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object","properties":{}}},"required":["server","tool"]}""")
     )
 
     internal fun buildTurnsForRequest(
@@ -363,9 +361,9 @@ class MultiAgentRepository(
                     }.joinToString(", ")
                     "${emp.name} ($extras)"
                 }
-                "Access: Configured employees: $roster. Tools: give_task_to_agent, plan_pipeline, run_pipeline, show_output, [[DELEGATE:Exact Employee Name]] message [[/DELEGATE]]."
+                "Access: Configured employees: $roster. Tools available to you in this session: create_employee, update_employee, delete_employee, give_task_to_agent, plan_pipeline, run_pipeline, site_access, show_output, draw_diagram, draw_chart, mcp_call, app_action. You can create employees yourself with create_employee."
             } else {
-                "Access: Direct endpoint (${activeAgent.provider}); no employees configured. Tools: give_task_to_agent, plan_pipeline, run_pipeline, show_output."
+                "Access: Direct endpoint (${activeAgent.provider}); no employees configured. Tools available to you in this session: create_employee, update_employee, delete_employee, give_task_to_agent, plan_pipeline, run_pipeline, site_access, show_output, draw_diagram, draw_chart, mcp_call, app_action. You can create employees yourself with create_employee."
             }
             val mcpAccess = if (enabledMcpServers.isNotEmpty()) {
                 val mcpList = enabledMcpServers.joinToString("; ") {
@@ -373,7 +371,7 @@ class MultiAgentRepository(
                 }
                 " MCP: $mcpList."
             } else ""
-            "$identity\n$empAccess$mcpAccess"
+            "$identity\n$empAccess$mcpAccess\nWork information: For very big work, work is usually done by splitting it into parts, giving parts to employees in parallel where independent, checking each part, and merging into one final result. Small work is usually done directly. This is information about how work is done here."
         } else {
             buildString {
                 append("Identity: ${activeAgent.name} (${activeAgent.role}, provider: ${activeAgent.provider}, model: ${activeAgent.selectedModel.ifBlank { "unset" }}).")
@@ -513,6 +511,7 @@ class MultiAgentRepository(
         var currentRes = primaryRes
         var finalContent = primaryRes.content
         var delegationSummary: String? = null
+        var replyThreadId: String = thread.id
         var diagramJson: String? = null
         var totalPromptTok = primaryRes.promptTokens
         var totalCompletionTok = primaryRes.completionTokens
@@ -677,6 +676,111 @@ class MultiAgentRepository(
                             }
                         }
 
+                        "create_employee" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val allNow = db.agentDao().getAll()
+                            val empName = a.optString("name").trim().ifBlank { "Employee ${allNow.count { !it.isLeader } + 1}" }
+                            val provider = a.optString("provider").trim().ifBlank { activeAgent.provider }
+                            val preset = com.example.data.network.ProviderPresets.findByName(provider)
+                            val sameProvider = provider.equals(activeAgent.provider, true)
+                            val entity = AgentEntity(
+                                id = "emp-${UUID.randomUUID().toString().take(8)}",
+                                name = empName, role = a.optString("role").trim().ifBlank { "Employee" },
+                                iconType = if (allNow.size % 2 == 0) "sparkle" else "split",
+                                provider = preset?.name ?: provider,
+                                baseUrl = a.optString("baseUrl").trim().ifBlank { if (sameProvider) activeAgent.baseUrl else (preset?.defaultBaseUrl ?: "") },
+                                apiKey = if (sameProvider) activeAgent.apiKey else "",
+                                selectedModel = a.optString("model").trim().ifBlank { if (sameProvider) activeAgent.selectedModel else "" },
+                                thinkingEffort = a.optString("effort").trim().ifBlank { "Low" },
+                                persona = a.optString("persona"), customContext = a.optString("context"),
+                                chatbotLink = a.optString("chatbotLink"), sortOrder = allNow.size
+                            )
+                            db.agentDao().upsert(entity)
+                            if (entity.selectedModel.isNotBlank()) runCatching { addManualModel(entity.id, entity.selectedModel, true) }
+                            delegationSummary = "Created employee ${entity.name}"
+                            JSONObject().put("success", true).put("created", entity.name).put("provider", entity.provider).put("model", entity.selectedModel).put("configured", entity.isConfigured).toString()
+                        }
+                        "update_employee" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val target = PipelinePlanner.resolveOwnerAgent(a.optString("employee"), db.agentDao().getAll().filter { !it.isLeader })
+                            if (target == null) JSONObject().put("success", false).put("error", "Employee not found").toString()
+                            else {
+                                val upd = target.copy(
+                                    name = a.optString("name").trim().ifBlank { target.name }, role = a.optString("role").trim().ifBlank { target.role },
+                                    persona = if (a.has("persona")) a.optString("persona") else target.persona,
+                                    customContext = if (a.has("context")) a.optString("context") else target.customContext,
+                                    provider = a.optString("provider").trim().ifBlank { target.provider },
+                                    baseUrl = a.optString("baseUrl").trim().ifBlank { target.baseUrl },
+                                    selectedModel = a.optString("model").trim().ifBlank { target.selectedModel },
+                                    thinkingEffort = a.optString("effort").trim().ifBlank { target.thinkingEffort },
+                                    chatbotLink = if (a.has("chatbotLink")) a.optString("chatbotLink") else target.chatbotLink
+                                )
+                                db.agentDao().upsert(upd)
+                                JSONObject().put("success", true).put("updated", upd.name).toString()
+                            }
+                        }
+                        "delete_employee" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val target = PipelinePlanner.resolveOwnerAgent(a.optString("employee"), db.agentDao().getAll().filter { !it.isLeader })
+                            if (target == null) JSONObject().put("success", false).put("error", "Employee not found").toString()
+                            else JSONObject().put("success", deleteAgent(target.id)).put("deleted", target.name).toString()
+                        }
+                        "site_access" -> {
+                            val agentsNow = db.agentDao().getAll()
+                            val arr = org.json.JSONArray()
+                            agentsNow.forEach { ag -> arr.put(JSONObject().put("name", ag.name).put("role", ag.role).put("provider", ag.provider).put("model", ag.selectedModel).put("effort", ag.thinkingEffort).put("configured", ag.isConfigured).put("apiKey", if (ag.apiKey.isBlank()) "not set" else "set (masked)")) }
+                            JSONObject().put("agents", arr).put("mcpServers", org.json.JSONArray(enabledMcp.map { it.name })).put("threads", org.json.JSONArray(db.chatDao().observeThreadsSnapshot().map { JSONObject().put("id", it.id).put("title", it.title) })).put("currentThreadId", thread.id).put("tools", org.json.JSONArray(mainAgentTools().map { it.name })).toString()
+                        }
+                        "draw_diagram", "draw_chart" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val kind = if (toolReq.name == "draw_chart") "chart" else "diagram"
+                            diagramJson = JSONObject().put("kind", kind).put("title", a.optString("title")).put("content", a.optString("content")).put("url", "").toString()
+                            JSONObject().put("success", true).put("shown", kind).toString()
+                        }
+                        "mcp_call" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val server = enabledMcp.firstOrNull { it.name.equals(a.optString("server"), true) } ?: enabledMcp.firstOrNull()
+                            if (server == null) JSONObject().put("success", false).put("error", "No MCP server connected").toString()
+                            else client.callMcpTool(server, a.optString("tool"), a.optJSONObject("arguments") ?: JSONObject())
+                        }
+                        "app_action" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            when (a.optString("action")) {
+                                "delete_chat" -> {
+                                    val tid = a.optString("threadId").trim().ifBlank { thread.id }
+                                    db.chatDao().deleteThread(tid)
+                                    if (tid == thread.id) { prefs.setActiveThreadId(null); replyThreadId = "" }
+                                    JSONObject().put("success", true).put("deletedChat", tid).toString()
+                                }
+                                "new_chat" -> {
+                                    val t = createNewThread(activeAgent.id)
+                                    pendingAppAction.value = "open_section:chat"
+                                    JSONObject().put("success", true).put("newChat", t.id).toString()
+                                }
+                                "clear_chat" -> {
+                                    db.chatDao().deleteThread(thread.id)
+                                    val t = createNewThread(activeAgent.id); replyThreadId = t.id
+                                    JSONObject().put("success", true).put("clearedChat", thread.id).put("newChat", t.id).toString()
+                                }
+                                "open_section" -> { pendingAppAction.value = "open_section:" + a.optString("section").trim().lowercase(); JSONObject().put("success", true).toString() }
+                                "open_settings" -> {
+                                    val target = PipelinePlanner.resolveOwnerAgent(a.optString("employee"), db.agentDao().getAll()) ?: activeAgent
+                                    pendingAppAction.value = "open_settings:" + target.id
+                                    JSONObject().put("success", true).put("settingsFor", target.name).toString()
+                                }
+                                "set_own_model" -> {
+                                    val m = a.optString("model").trim()
+                                    if (m.isBlank()) JSONObject().put("success", false).put("error", "model blank").toString()
+                                    else { db.agentDao().upsert(activeAgent.copy(selectedModel = m)); runCatching { addManualModel(activeAgent.id, m, true) }; JSONObject().put("success", true).put("model", m).toString() }
+                                }
+                                "set_own_effort" -> {
+                                    val e = a.optString("effort").trim().replaceFirstChar { it.uppercase() }
+                                    db.agentDao().upsert(activeAgent.copy(thinkingEffort = e.ifBlank { "Low" }))
+                                    JSONObject().put("success", true).put("effort", e).toString()
+                                }
+                                else -> JSONObject().put("success", false).put("error", "Unknown app_action").toString()
+                            }
+                        }
                         else -> JSONObject().put("error", "Unknown tool '${toolReq.name}'").toString()
                     }
 
@@ -742,7 +846,7 @@ class MultiAgentRepository(
 
         val replyMsg = ChatMessageEntity(
             id = UUID.randomUUID().toString(),
-            threadId = thread.id,
+            threadId = replyThreadId.ifBlank { thread.id },
             senderType = "AGENT",
             agentId = activeAgent.id,
             agentLabel = if (activeAgent.isLeader) "Leader" else activeAgent.name,
@@ -755,8 +859,10 @@ class MultiAgentRepository(
             latencyMs = totalLatency,
             createdAt = System.currentTimeMillis()
         )
-        db.chatDao().insertMessage(replyMsg)
-        db.chatDao().upsertThread(thread.copy(title = updatedTitle, updatedAt = replyMsg.createdAt))
+        if (replyThreadId.isNotBlank()) {
+            db.chatDao().insertMessage(replyMsg)
+            if (replyThreadId == thread.id) db.chatDao().upsertThread(thread.copy(title = updatedTitle, updatedAt = replyMsg.createdAt))
+        }
         return SendMessageOutcome(userMsg, replyMsg)
     }
 

@@ -92,6 +92,9 @@ interface ChatDao {
     @Query("SELECT * FROM chat_threads ORDER BY updatedAt DESC")
     fun observeThreads(): Flow<List<ChatThreadEntity>>
 
+    @Query("SELECT * FROM chat_threads ORDER BY updatedAt DESC")
+    suspend fun observeThreadsSnapshot(): List<ChatThreadEntity>
+
     @Query("SELECT * FROM chat_threads WHERE id = :id LIMIT 1")
     suspend fun getThread(id: String): ChatThreadEntity?
 

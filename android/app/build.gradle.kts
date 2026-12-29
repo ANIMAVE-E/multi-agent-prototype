@@ -14,8 +14,8 @@ android {
     applicationId = "in.neotech.multiagent"
     minSdk = 24
     targetSdk = 35
-    versionCode = 44
-    versionName = "1.7.1"
+    versionCode = 45
+    versionName = "1.7.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -24,7 +24,7 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      storeFile = file(System.getenv("MULTI_AGENT_KEYSTORE") ?: "/home/hatch/workspace/multi-agent-android/keystore/multi-agent.keystore")
+      storeFile = file(System.getenv("MULTI_AGENT_KEYSTORE") ?: "multi-agent.keystore")
       storePassword = System.getenv("MULTI_AGENT_STORE_PASSWORD") ?: ""
       keyAlias = "multi-agent"
       keyPassword = System.getenv("MULTI_AGENT_KEY_PASSWORD") ?: ""

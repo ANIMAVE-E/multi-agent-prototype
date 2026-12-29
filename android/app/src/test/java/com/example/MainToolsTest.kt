@@ -1,0 +1,45 @@
+package com.example
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.*
+import com.example.data.network.EndpointClient
+import com.example.data.repository.MultiAgentRepository
+import kotlinx.coroutines.test.runTest
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONObject
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+@RunWith(RobolectricTestRunner::class) @Config(sdk=[36])
+class MainToolsTest {
+ @Test fun metaCreateEmployeeToolCall_createsEmployeeInDb() = runTest {
+  val ctx=ApplicationProvider.getApplicationContext<Context>()
+  val db=Room.inMemoryDatabaseBuilder(ctx,AppDatabase::class.java).allowMainThreadQueries().build()
+  var call=0; val payloads=mutableListOf<JSONObject>()
+  val mock=OkHttpClient.Builder().addInterceptor(Interceptor{chain->
+   val req=chain.request(); val buf=Buffer(); req.body?.writeTo(buf); payloads.add(JSONObject(buf.readUtf8())); call++
+   val body=if(call==1) """{"output":[{"type":"function_call","call_id":"c1","name":"create_employee","arguments":"{\"name\":\"Nova\",\"persona\":\"helper\"}"}],"usage":{"input_tokens":5,"output_tokens":5}}"""
+    else """{"output_text":"Created Nova.","output":[{"type":"message","content":[{"type":"output_text","text":"Created Nova."}]}],"usage":{"input_tokens":5,"output_tokens":5}}"""
+   Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(body.toResponseBody("application/json".toMediaType())).build()
+  }).build()
+  val repo=MultiAgentRepository(db,AppPreferences(ctx),EndpointClient(mock))
+  val main=AgentEntity("main-agent","Main Agent","Leader","cpu","Meta","https://api.meta.ai/v1","k","muse-wonder-1.0","Low",sortOrder=0,isDefault=true)
+  db.agentDao().upsert(main)
+  val thread=ChatThreadEntity("t1","New chat",main.id,1L,1L); db.chatDao().upsertThread(thread)
+  val out=repo.sendMessageWithDelegation(thread,main,listOf(main),"create one employee")
+  val tools=payloads[0].getJSONArray("tools"); val names=(0 until tools.length()).map{tools.getJSONObject(it).getString("name")}
+  assertTrue(names.containsAll(listOf("create_employee","update_employee","delete_employee","give_task_to_agent","plan_pipeline","run_pipeline","site_access","show_output","draw_diagram","draw_chart","mcp_call")))
+  assertEquals("auto",payloads[0].getString("tool_choice"))
+  assertTrue(db.agentDao().getAll().any{it.name=="Nova" && !it.isLeader})
+  assertEquals("Created Nova.",out.replyMessage.content)
+  // follow-up payload carries function_call_output
+  assertTrue(payloads[1].toString().contains("function_call_output"))
+  db.close()
+ }
+}

@@ -89,6 +89,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val mcpServers: StateFlow<List<McpServerEntity>> = repo.mcpServers
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val pendingAppAction: StateFlow<String?> = repo.pendingAppAction
+    fun consumeAppAction() { repo.pendingAppAction.value = null }
+
     val pipelineRuns: StateFlow<List<PipelineRunEntity>> = repo.pipelineRuns
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
