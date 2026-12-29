@@ -4280,7 +4280,11 @@ function syncComposer(){
     var v=ask.value,len=v.length;
     var dis=chatBusy||(!v.trim()&&!pendingAttachments.length);
     if(send.disabled!==dis)send.disabled=dis;
-    var pct=Math.min(100,Math.round(len/40));
+    var _a=targetAgent(),_m=(_a.model||'').toLowerCase();
+    var _win=/gemini/.test(_m)?1000000:/claude|muse|fable/.test(_m)?200000:/gpt-5|o3|o4/.test(_m)?400000:/grok/.test(_m)?256000:128000;
+    var _chars=len+400+(_a.persona||'').length+(_a.context||'').length;
+    histFor(_a).forEach(function(h){_chars+=String(h.content||'').length+16;});
+    var pct=Math.min(100,Math.round(_chars/4/_win*1000)/10);
     if(pct!==lastPct){lastPct=pct;send.style.setProperty('--ctx',pct);send.title='Send (Enter) · Context '+pct+'%';}
     /* Normal typing stays on one line: skip the height measurement
        entirely (it forced a full layout on every keystroke). Only
