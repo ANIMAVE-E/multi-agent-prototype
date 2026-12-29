@@ -3058,6 +3058,9 @@ document.addEventListener('click',function(e){
 /* ---------- chat window: the Main Agent replies here ---------- */
 function fmtText(s){
   return esc(s)
+    .replace(/^#{1,6}\s+(.+)$/gm,'<b class="md-h">$1</b>')
+    .replace(/^\s*[-*]\s+(.+)$/gm,'<span class="md-li">• $1</span>')
+    .replace(/^\s*(\d+)\.\s+(.+)$/gm,'<span class="md-li">$1. $2</span>')
     .replace(/`([^`\n]+)`/g,'<code>$1</code>')
     .replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>');
 }
@@ -4368,7 +4371,7 @@ function renderShelf(){
   var addRow='<div class="picker-add-row"><button type="button" class="picker-add-btn" data-picker-add aria-label="Add models to picker">+ Add models</button></div>';
   $('modelMenu').innerHTML=(pickerList.length
     ? '<div class="kc-menu-heading">'+esc(cur.name)+' · '+esc(cur.provider)+(userPicks.length?' — your models':' — top models')+'</div>'
-      +pickerList.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-check" aria-hidden="true">'+icon('tick')+'</span>':'')+'</button>';}).join('')
+      +pickerList.map(function(x){return '<button type="button" data-picker-model="'+esc(x.model)+'" class="'+(x.model===cur.model?'is-on':'')+'"><span>'+esc(x.model)+'</span><small>'+esc(x.label)+(x.ms?' · '+fmtMs(x.ms):'')+'</small>'+(x.model===cur.model?'<span class="kc-selected">Selected</span><span class="kc-check" aria-hidden="true">'+icon('tick')+'</span>':'')+'</button>';}).join('')
     : '<div class="none">Please enter your API in settings</div>')+addRow+effortHTML;
   var es=$('effortSlider');if(es)es.style.setProperty('--fill',(EFFORTS.indexOf(effort)/Math.max(1,EFFORTS.length-1)*100)+'%');
 
@@ -6633,7 +6636,7 @@ function boardElSVG(el,byId,sel,live,idx){
     else if(el.type==='diamond')g+='<polygon points="'+(el.x+el.w/2)+','+el.y+' '+(el.x+el.w)+','+(el.y+el.h/2)+' '+(el.x+el.w/2)+','+(el.y+el.h)+' '+el.x+','+(el.y+el.h/2)+'" fill="'+fill+'" stroke="'+c+'" stroke-width="1.8"/>';
     else g+='<rect x="'+el.x+'" y="'+el.y+'" width="'+el.w+'" height="'+el.h+'" rx="14" fill="'+fill+'" stroke="'+c+'" stroke-width="1.8"/>';
     if(el.label)wrapLabel(el.label,20).forEach(function(line,i,arr){
-      g+='<text x="'+(el.x+el.w/2)+'" y="'+(el.y+el.h/2+(i-(arr.length-1)/2)*16+5)+'" fill="#fff" font-size="13.5" font-weight="650" text-anchor="middle" font-family="Inter,sans-serif" pointer-events="none">'+esc(line)+'</text>';});
+      g+='<text x="'+(el.x+el.w/2)+'" y="'+(el.y+el.h/2+(i-(arr.length-1)/2)*16+5)+'" fill="#fff" font-size="15" font-weight="650" text-anchor="middle" font-family="Inter,sans-serif" pointer-events="none">'+esc(line)+'</text>';});
   }
   if(sel&&el.w)g+='<rect class="selbox" x="'+(el.x-5)+'" y="'+(el.y-5)+'" width="'+(el.w+10)+'" height="'+(el.h+10)+'" rx="16"/>';
   return g+'</g>';
@@ -6688,6 +6691,7 @@ function mountConnectedCard(card,spec){
   /* Diagram ALWAYS renders in chat, connected or not. Connected board is extra. */
   card.innerHTML='<div class="board-bar"><b>🖍 '+esc(spec.title||'Diagram')+'</b>'
     +'<button type="button" data-cact="fit" title="Fit whole diagram / reset zoom">Fit</button><button type="button" data-cact="expand">Fullscreen</button>'
+    +'<button type="button" data-cact="add">Add</button><button type="button" data-cact="connect-nodes">Connect</button><button type="button" data-cact="layout">Auto-layout</button><button type="button" data-cact="reset">Reset</button><button type="button" data-cact="export">Export</button>'
     +'<button type="button" data-cact="mode">Move</button><button type="button" data-cact="undo" aria-label="Undo">↩</button><button type="button" data-cact="redo" aria-label="Redo">↪</button>'
     +(connected?'<button type="button" data-cact="draw">Draw on board</button>'
       +'<button type="button" data-cact="state">Refresh board</button>'
@@ -6704,7 +6708,7 @@ function mountConnectedCard(card,spec){
     +(spec.nodes||[]).map(function(n){return '<li>'+esc(n.label)+'</li>';}).join('')
     +(spec.edges||[]).map(function(e){return '<li>'+esc(e.from)+' → '+esc(e.to)+(e.label?' ('+esc(e.label)+')':'')+'</li>';}).join('')
     +'</ul></details>'
-    +'<div class="board-sheet" hidden><input type="text" aria-label="Edit label"><button type="button" data-sheet="save">Save</button><button type="button" data-sheet="cancel">Cancel</button></div>';
+    +'<div class="board-sheet" hidden><input type="text" aria-label="Edit label"><button type="button" data-sheet="save">Save</button><button type="button" data-sheet="dup">Duplicate</button><button type="button" data-sheet="del">Delete</button><button type="button" data-sheet="cancel">Cancel</button></div>';
   var viewEl=card.querySelector('.board-view');
   var statusEl=card.querySelector('.board-status');
   function showEls(els,note){
@@ -6739,6 +6743,15 @@ function mountConnectedCard(card,spec){
   showEls(initial);requestAnimationFrame(function(){if(!card._touched)showEls(savedEls()||specToElements(spec));});
   var sheet=card.querySelector('.board-sheet'),sheetInput=sheet.querySelector('input'),sheetEl=null;
   sheet.querySelector('[data-sheet="cancel"]').onclick=function(){sheet.hidden=true;};
+  sheet.querySelector('[data-sheet="del"]').onclick=function(){
+    if(sheetEl){card._touched=1;applyEls(card._els.filter(function(e){return e.id!==sheetEl&&e.from!==sheetEl&&e.to!==sheetEl;}),true);}
+    sheet.hidden=true;};
+  sheet.querySelector('[data-sheet="dup"]').onclick=function(){
+    if(sheetEl){var els=JSON.parse(JSON.stringify(card._els));
+      var t=els.filter(function(e){return e.id===sheetEl;})[0];
+      if(t){var c=JSON.parse(JSON.stringify(t));c.id='n'+Date.now().toString(36);c.x+=36;c.y+=36;els.push(c);
+        card._touched=1;applyEls(els,true);}}
+    sheet.hidden=true;};
   sheet.querySelector('[data-sheet="save"]').onclick=function(){
     if(sheetEl){var els=JSON.parse(JSON.stringify(card._els));
       var t=els.filter(function(e){return e.id===sheetEl;})[0];
@@ -6749,6 +6762,7 @@ function mountConnectedCard(card,spec){
     var g=e.target.closest?e.target.closest('.board-el'):null;if(!g)return;
     var el=(card._els||[]).filter(function(x){return x.id===g.dataset.el;})[0];
     if(!el||el.type==='arrow')return;
+    card._lp=setTimeout(function(){sheetEl=el.id;sheetInput.value=el.label||'';sheet.hidden=false;},600);
     if(card._mode==='move'){dragEl=el;dragStart={x:e.clientX,y:e.clientY};
       dragOrig=JSON.stringify(card._els);e.preventDefault();}
   });
@@ -6757,7 +6771,7 @@ function mountConnectedCard(card,spec){
     dragEl.x+=(e.clientX-dragStart.x)/k;dragEl.y+=(e.clientY-dragStart.y)/k;
     dragStart={x:e.clientX,y:e.clientY};card._touched=1;showEls(card._els);
   });
-  viewEl.addEventListener('pointerup',function(e){
+  viewEl.addEventListener('pointerup',function(e){clearTimeout(card._lp);
     if(dragEl){card._undo.push(dragOrig);card._redo=[];persistEls();dragEl=null;return;}
     if(card._mode!=='edit')return;
     var g=e.target.closest?e.target.closest('.board-el'):null;if(!g)return;
@@ -6776,8 +6790,34 @@ function mountConnectedCard(card,spec){
       card._touched=1;showEls(JSON.parse(card._undo.pop()));}}
     else if(act==='redo'){if(card._redo.length){card._undo.push(JSON.stringify(card._els));
       card._touched=1;showEls(JSON.parse(card._redo.pop()));}}
+    else if(act==='add'){var t=prompt('New box label:');if(t){var els=JSON.parse(JSON.stringify(card._els));
+      els.push({id:'n'+Date.now().toString(36),type:'rect',x:40,y:40,w:158,h:64,label:t,fill:'#1D4ED8',color:'#FFFFFF'});
+      card._touched=1;applyEls(els,true);}}
+    else if(act==='connect-nodes'){var f=prompt('Connect from label:');var tt=f&&prompt('Connect to label:');
+      if(f&&tt){var a=card._els.filter(function(e){return e.label===f;})[0];
+        var bb=card._els.filter(function(e){return e.label===tt;})[0];
+        if(a&&bb){var els2=JSON.parse(JSON.stringify(card._els));
+          els2.push({id:'e'+Date.now().toString(36),type:'arrow',from:a.id,to:bb.id,label:'',color:'#E4E4E7'});
+          card._touched=1;applyEls(els2,true);}else statusEl.textContent='Labels not found for connect.';}}
+    else if(act==='layout'){card._touched=1;applyEls(specToElements(spec),true);statusEl.textContent='Auto-layout done.';}
+    else if(act==='reset'){try{var all=JSON.parse(localStorage.getItem('multi-agent-board-edits')||'{}');
+      delete all[boardId(spec)];localStorage.setItem('multi-agent-board-edits',JSON.stringify(all));}catch(e){}
+      card._touched=0;applyEls(specToElements(spec),true);statusEl.textContent='Restored original diagram.';}
+    else if(act==='export'){var svg=viewEl.querySelector('svg');
+      if(svg){var xml=new XMLSerializer().serializeToString(svg);
+        var a2=document.createElement('a');
+        a2.href=URL.createObjectURL(new Blob([xml],{type:'image/svg+xml'}));
+        a2.download='diagram.svg';a2.click();}}
     else if(act==='fit'){card._fit=!card._fit;b.textContent=card._fit?'Readable':'Fit';if(card._els)card._showEls(card._els);viewEl.scrollLeft=0;}
-    else if(act==='expand'){var full=document.createElement('div');full.className='board-full';full.innerHTML='<div class="board-bar"><b>'+esc(spec.title||'Diagram')+'</b><button type="button">Close</button></div><div class="board-view" style="flex:1;overflow:auto"></div>';var fv=full.querySelector('.board-view');fv.innerHTML=viewEl.innerHTML;var fs=fv.querySelector('svg');if(fs){fs.style.width='100%';fs.style.height='auto';}full.querySelector('button').onclick=function(){full.remove();};document.body.appendChild(full);}
+    else if(act==='expand'){var full=document.createElement('div');full.className='board-full';full.innerHTML='<div class="board-bar"><b>'+esc(spec.title||'Diagram')+'</b><button type="button" data-fclose>Close</button></div><div class="board-view" style="flex:1;overflow:auto"></div>'
+      +'<div class="board-bar board-bottom"><button type="button" data-fact="add">Add</button><button type="button" data-fact="connect-nodes">Connect</button><button type="button" data-fact="layout">Auto-layout</button><button type="button" data-fact="undo">Undo</button><button type="button" data-fact="fit">Fit</button></div>';
+      var fv=full.querySelector('.board-view');fv.innerHTML=viewEl.innerHTML;var fs=fv.querySelector('svg');if(fs){fs.style.width='100%';fs.style.height='auto';}
+      full.querySelector('[data-fclose]').onclick=function(){full.remove();};
+      full.querySelectorAll('[data-fact]').forEach(function(fb){fb.onclick=function(){
+        var orig=card.querySelector('[data-cact="'+fb.dataset.fact+'"]');
+        if(orig)orig.click();fv.innerHTML=viewEl.innerHTML;
+        var fs2=fv.querySelector('svg');if(fs2){fs2.style.width='100%';fs2.style.height='auto';}};});
+      document.body.appendChild(full);}
     else if(act==='connect'){if(typeof setView==='function')setView('mcp',true);if(typeof closeDrawer==='function')closeDrawer();}
     else if(act==='refresh')mountConnectedCard(card,spec);
     else if(act==='state')refreshConnectedCard(card,spec);
@@ -6949,7 +6989,17 @@ setTimeout(function(){hydrateDiagrams(document);},60);
 .rich-table table{table-layout:auto;min-width:0}
 .rich-table th,.rich-table td{white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:76px;vertical-align:top}
 .msg .body,.msg .text{min-width:0;overflow-wrap:anywhere}
-main#main{scroll-behavior:auto}
+main#main{scroll-behavior:auto;scrollbar-width:thin;scrollbar-color:#3F3F46 transparent}
+.md-h{display:block;font-size:16px;margin:10px 0 4px;color:#fff}
+.md-li{display:block;padding-left:14px;margin:2px 0}
+#modelMenu{min-width:min(320px,calc(100vw - 24px))}
+#modelMenu button[data-picker-model]{min-height:52px}
+#modelMenu button[data-picker-model] span{overflow-wrap:anywhere;white-space:normal}
+#modelMenu button.is-on{background:rgba(255,255,255,.10);outline:1px solid #52525B}
+.kc-selected{font:700 10px Inter,sans-serif;color:#22C55E;text-transform:uppercase;letter-spacing:.06em;margin-left:auto}
+.board-view{overscroll-behavior:contain}
+.rich-table{scrollbar-width:thin;box-shadow:inset -18px 0 18px -18px rgba(255,255,255,.35)}
+.board-bottom{border-top:1px solid #27272A;border-bottom:0;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 body[data-view="chat"] #mainAgent{padding-bottom:170px}
 </style>
 <script>

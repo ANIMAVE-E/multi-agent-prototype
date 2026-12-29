@@ -1,1 +1,1 @@
-{"versionCode": 16, "versionName": "1.2.3", "apkUrl": "https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64", "notes": "Chat window fixes: displayed model = selected (fable-5.1), readable vertical diagram, fit/fullscreen/move/edit/undo/outline, table wrap, scroll, stale Add API cleanup"}
+{"versionCode": 17, "versionName": "1.2.4", "apkUrl": "https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64", "notes": "Fix OTA APK parsing (decoder truncation), dropdown selected/full names, markdown, diagram editor toolbar"}
