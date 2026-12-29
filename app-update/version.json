@@ -1,1 +1,1 @@
-{"versionCode": 17, "versionName": "1.2.4", "apkUrl": "https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64", "notes": "Fix OTA APK parsing (decoder truncation), dropdown selected/full names, markdown, diagram editor toolbar"}
+{"versionCode": 18, "versionName": "1.2.5", "apkUrl": "https://multi-agent-prototype.vercel.app/app-update/multi-agent.apk.b64", "notes": "Fix model test HTTP 402: minimal test/ping request caps max_tokens 256 so provider does not reserve full output against credit"}

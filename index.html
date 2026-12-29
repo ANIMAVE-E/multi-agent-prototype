@@ -2404,8 +2404,8 @@ function setStep(id,label,status,detail){
 function pingAgent(a){
   var started=Date.now();
   var pingEffort=/pro/i.test(a.model||'')?'low':'none';
-  return callModel(a,agentSystemPrompt(a),
-      [{role:'user',content:'Reply with exactly: OK'}],false,{effort:pingEffort})
+  return callModel(a,'You are '+a.name+'.',
+      [{role:'user',content:'Reply with exactly: OK'}],false,{effort:pingEffort,maxTokens:256})
     .then(function(out){
       var ms=Date.now()-started;
       if(!out.text)throw new Error('empty reply');
@@ -3366,24 +3366,29 @@ function callModel(agent,system,messages,withTool,opts){
   var ep=chatEndpoint(agent),body;
   if(ep.kind==='responses'){
     /* Same wire shape the APK sends to api.meta.ai/v1/responses. */
-    var eff=String(agent.effort||'Low').toLowerCase();
+    var eff=String((opts&&opts.effort)||agent.effort||'Low').toLowerCase();
     var floors={low:2500,medium:4000,high:8000,max:16000};
     body={model:agent.model,
       input:[{role:'system',content:system}].concat(messages.map(function(m){
         return m&&m.type?m:{role:m.role,content:typeof m.content==='string'?m.content:JSON.stringify(m.content)};
       })),
-      reasoning:{effort:eff},max_output_tokens:floors[eff]||2500,stream:false};
+      reasoning:{effort:eff},max_output_tokens:(opts&&opts.maxTokens)||floors[eff]||2500,stream:false};
     if(toolDefs.length)body.tools=toolDefs.map(function(t){return {type:'function',name:t.name,
       description:t.description,parameters:t.params};});
   }else if(ep.kind==='anthropic'){
     var aEff=String(agent.effort||'Low').toLowerCase();
     var budgets={low:1024,medium:4096,high:8192,max:16384};
-    var budget=(opts&&opts.effort==='none')?0:(budgets[aEff]||1024);
+    var budget=((opts&&opts.effort==='none')||(opts&&opts.maxTokens&&opts.maxTokens<=1024))?0:(budgets[aEff]||1024);
     body={model:agent.model,max_tokens:(opts&&opts.maxTokens)||(budget+2048),system:system,messages:messages};
     if(budget)body.thinking={type:'enabled',budget_tokens:budget};
     if(toolDefs.length)body.tools=toolDefs.map(function(t){return {name:t.name,description:t.description,input_schema:t.params};});
   }else{
     body={model:agent.model,messages:[{role:'system',content:system}].concat(messages)};
+    /* Minimal calls (model test / ping) MUST cap output: without
+       max_tokens, credit providers (e.g. OpenRouter) reserve the model's
+       FULL max output against the balance and reject every model with
+       HTTP 402 even when credit remains. Normal chat stays uncapped. */
+    if(opts&&opts.maxTokens)body.max_tokens=opts.maxTokens;
     if(toolDefs.length)body.tools=toolDefs.map(function(t){return {type:'function',function:{name:t.name,
       description:t.description,parameters:t.params}};});
     /* Gemini: the Effort setting must actually reach the model. Without
@@ -3463,6 +3468,12 @@ function callModel(agent,system,messages,withTool,opts){
        "low" first (e.g. "none" on a Pro model, "medium" on Gemini 3 Pro
        which only takes low/high); only if "low" itself is rejected
        (older / non-thinking model) drop the field entirely. */
+    if(body.max_tokens&&err&&(err.status===400||err.status===422)){
+      body.max_completion_tokens=body.max_tokens;delete body.max_tokens;
+      return attempt().catch(function(e2){
+        if(e2&&(e2.status===400||e2.status===422)){delete body.max_completion_tokens;return attempt();}
+        throw e2;});
+    }
     if(body.thinking&&err&&(err.status===400||err.status===422)){
       delete body.thinking;return attempt();
     }
@@ -3805,7 +3816,7 @@ function siteAccess(args){
     list.forEach(function(m){chain=chain.then(function(){
       var probe=Object.assign({},a,{model:m}),started=Date.now();
       return callModel(probe,'Reply with exactly: OK',[{role:'user',content:'Reply with exactly: OK'}],
-          false,{effort:/pro/i.test(m)?'low':'none',timeoutMs:90000})
+          false,{effort:/pro/i.test(m)?'low':'none',timeoutMs:90000,maxTokens:256})
         .then(function(out){results[m]={status:out.text?'ok':'fail',ms:Date.now()-started,
           error:out.text?'':'empty reply',reason:'',timeoutMs:0,httpStatus:0};})
         .catch(function(err){results[m]={status:'fail',ms:Date.now()-started,
@@ -5510,7 +5521,7 @@ function openSheet(a,focus,isNew){
       return callModel(temp,'You are '+a.name+'.',
           [{role:'user',content:'Reply with exactly: OK'}],false,
           {effort:/pro/i.test(m)?'low':'none',timeoutMs:90000,
-           deadlineAt:started+90000,maxTokens:64})
+           deadlineAt:started+90000,maxTokens:256})
         .then(function(out){
           if(!out.text)throw new Error('Empty reply — the model answered with no text.');
           results[m]={status:'ok',ms:Date.now()-started,error:''};
