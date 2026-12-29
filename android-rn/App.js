@@ -110,7 +110,7 @@ function Diagram({code}){
   if(p.length>=2){const a=clean(p[0]),b=clean(p[1]);
    if(!nodes.includes(a))nodes.push(a);if(!nodes.includes(b))nodes.push(b);edges.push([a,b,label]);}
   else{const a=clean(l);if(a&&!nodes.includes(a))nodes.push(a);}});
- const colors=['#1d4ed8','#047857','#b45309','#7c3aed','#be185d','#0e7490'];
+ const colors=['#1b1b21','#1b1b21','#1b1b21','#1b1b21','#1b1b21','#1b1b21'];
  const [tf,setTf]=useState({x:0,y:0,k:1});const tfRef=useRef({x:0,y:0,k:1,d:0});
  const pan=useRef(PanResponder.create({
   onStartShouldSetPanResponder:()=>true,onMoveShouldSetPanResponder:()=>true,
@@ -126,17 +126,17 @@ function Diagram({code}){
   onPanResponderTerminate:()=>{tfRef.current.lx=0;tfRef.current.ly=0;tfRef.current.d=0;}
  })).current;
  return <View {...pan.panHandlers} style={{backgroundColor:'#0a0a0e',borderRadius:16,borderWidth:1,borderColor:C.border,
-   paddingHorizontal:14,paddingVertical:14,overflow:'hidden',minHeight:240}}>
+   paddingHorizontal:14,paddingVertical:14,overflow:'hidden',minHeight:120}}>
   <View style={{transform:[{translateX:tf.x},{translateY:tf.y},{scale:tf.k}]}}>
   {nodes.map((n,i)=><View key={n}>
-   {i>0&&<View style={{alignItems:'center',height:38,justifyContent:'center'}}>
-     <Svg width={160} height={38}><Line x1={40} y1={0} x2={40} y2={26} stroke="#ccc" strokeWidth={2.5}/>
-      <Path d="M32 24 L48 24 L40 36 Z" fill="#ccc"/></Svg>
+   {i>0&&<View style={{alignItems:'center',height:26,justifyContent:'center'}}>
+     <Svg width={120} height={26}><Line x1={30} y1={0} x2={30} y2={17} stroke="#8a8a95" strokeWidth={1.6}/>
+      <Path d="M24 16 L36 16 L30 25 Z" fill="#8a8a95"/></Svg>
      {!!(edges.find(e=>e[1]===n)||[])[2]&&<Text style={{position:'absolute',left:'52%',color:'#fde68a',
-       fontSize:14,fontWeight:'700'}}>{(edges.find(e=>e[1]===n)||[])[2]}</Text>}</View>}
-   <View style={{backgroundColor:colors[i%6],borderWidth:2,borderColor:'#fff',borderRadius:24,
-     height:86,alignItems:'center',justifyContent:'center',paddingHorizontal:12}}>
-    <Text style={{color:'#fff',fontSize:16,fontWeight:'700',textAlign:'center'}}>{n}</Text></View>
+       fontSize:11,fontWeight:'600'}}>{(edges.find(e=>e[1]===n)||[])[2]}</Text>}</View>}
+   <View style={{backgroundColor:colors[i%6],borderWidth:1,borderColor:'#3a3a44',borderRadius:14,
+     height:46,alignItems:'center',justifyContent:'center',paddingHorizontal:12}}>
+    <Text style={{color:'#fff',fontSize:13,fontWeight:'600',textAlign:'center'}}>{n}</Text></View>
   </View>)}
   </View>
  </View>;}
@@ -249,29 +249,31 @@ export default function App(props){
    c.messages.push({role:'user',text});if(c.title==='New chat')c.title=text.slice(0,36);});
   if(!sel.apiKey){upd(n=>{(n.chats.find(x=>x.id===chat.id)||n.chats[0]).messages
     .push({role:'leader',text:'API not set up. Add your API key in Settings.',model:''});});return;}
-  const sys=sel===main?('You are the Main Agent, the orchestrator/leader. Employees: '+
-    agents.slice(1).map(e=>e.name+' ('+e.role+', '+e.model+')').join('; ')+
-    '. Diagram board is large/infinite: user pans all axes, do not fit to screen, draw readable anywhere comfortably. To show a diagram output a ```diagram block with lines like A -> B : label.')
-   :('You are '+sel.name+', an Employee. Leader is Main Agent. '+sel.persona+' '+sel.context);
+  const masked=k=>k?k.slice(0,3)+'•••'+k.slice(-2):'not set';
+  const siteAccess='Access information: sections Chat/Employees/Monitor/MCP/Guide/Settings; agents: '+
+   agents.map(a=>a.name+' (role '+(a.role||'-')+', provider '+(a.provider||'none')+', model '+(a.model||'none')+', effort '+(a.effort||'Low')+', key '+masked(a.apiKey)+(a.chatbot?', chatbot '+a.chatbot:'')+')').join('; ')+
+   '; chats: '+st.chats.map(c=>c.title).join(', ')+'; MCP servers: '+((st.mcp||[]).map(x=>x.name+(x.enabled?' (enabled)':'')).join(', ')||'none')+
+   '. Available if you choose: Employees can be used for work; diagram/table/code rendering is available in chat (diagram block lines A -> B : label, board pans all axes, zoom 10%-1000%); MCP tools when connected; creating/updating/deleting Employees is available via lines CREATE_EMPLOYEE: name | role, UPDATE_EMPLOYEE: name | role, DELETE_EMPLOYEE: name.';
+  const sys=sel===main?('You are the Main Agent, the independent Leader/orchestrator of this app. '+siteAccess)
+   :('You are '+sel.name+', an Employee. Leader is Main Agent. Your profile: role '+(sel.role||'-')+', provider '+(sel.provider||'none')+', model '+(sel.model||'none')+(sel.chatbot?', your chatbot '+sel.chatbot:'')+'. '+(sel.persona||'')+' '+(sel.context||'')+' '+siteAccess);
   try{let reply='';
    const team=agents.slice(1).filter(e=>e.apiKey);
    const wantsTeam=sel===main&&team.length>0&&/delegate|team|employee|parallel|split/i.test(text);
    if(wantsTeam){
-    const plan=await callModel(sel,sys+'\nBreak this into tasks for Employees ('+
-      team.map(e=>e.name).join(', ')+'). Output only lines: DELEGATE: <name> | <task>\n\n'+text+attText,0);
+    const plan=await callModel(sel,sys+'\nEmployees available: '+team.map(e=>e.name).join(', ')+'. Delegation format available: DELEGATE: <name> | <task>\n\n'+text+attText,0);
     const jobs=plan.split('\n').map(l=>l.match(/DELEGATE:\s*([^|]+)\|\s*(.+)/)).filter(Boolean)
       .map(m=>({emp:team.find(e=>e.name.toLowerCase()===m[1].trim().toLowerCase())||team[0],task:m[2]}));
     if(jobs.length){
      const outs=await Promise.all(jobs.map(async j=>{
-       try{return j.emp.name+': '+await callModel(j.emp,'You are '+j.emp.name+', Employee. '+j.emp.persona+'\nTask: '+j.task,0);}
+       try{return j.emp.name+': '+await callModel(j.emp,'You are '+j.emp.name+', an Employee. Leader is Main Agent. '+(j.emp.persona||'')+' '+(j.emp.context||'')+'\n'+j.task,0);}
        catch(e){return j.emp.name+' error: '+e.message;}}));
-     reply=await callModel(sel,sys+'\nSynthesize final answer.\nUser: '+text+'\nEmployee results:\n'+outs.join('\n\n'),0);
+     reply=await callModel(sel,sys+'\nUser: '+text+'\nEmployee results:\n'+outs.join('\n\n'),0);
      reply+='\n\n---\nDelegated to: '+jobs.map(j=>j.emp.name).join(', ');
     } else reply=plan;
    } else {
     const mcpTools=(st.mcp||[]).filter(x=>x.enabled&&x.tools&&x.tools.length);
     const mcpNote=mcpTools.length?('\nMCP tools available: '+mcpTools.map(x=>x.name+': '+x.tools.join(',')).join(' | ')+
-      '. To call one output exactly: MCP_CALL: <server> | <tool> | <json args>'):'';
+      '. MCP call format available: MCP_CALL: <server> | <tool> | <json args>'):'';
     reply=await callModel(sel,sys+mcpNote+'\n\n'+text+attText,0);
     const mm=reply.match(/MCP_CALL:\s*([^|]+)\|\s*([^|]+)\|\s*(\{.*\})/s);
     if(mm){const srv=mcpTools.find(x=>x.name===mm[1].trim());
@@ -279,6 +281,12 @@ export default function App(props){
       const res=await mcpCall(srv,mm[2].trim(),args);
       reply=await callModel(sel,sys+'\nMCP result from '+srv.name+'/'+mm[2].trim()+': '+res+'\nAnswer user: '+text,0);}}
    }
+   reply.split('\n').forEach(l=>{let mm;
+    if(mm=l.match(/CREATE_EMPLOYEE:\s*([^|]+)\|?\s*(.*)/))upd(n=>{const a=mkAgent(mm[1].trim(),mm[2].trim()||'Employee',false);n.agents.push(a);});
+    else if(mm=l.match(/UPDATE_EMPLOYEE:\s*([^|]+)\|\s*(.*)/))upd(n=>{const a=n.agents.find(x=>x.name===mm[1].trim());if(a)a.role=mm[2].trim();});
+    else if(mm=l.match(/DELETE_EMPLOYEE:\s*(.+)/))upd(n=>{n.agents=n.agents.filter((x,i)=>i===0||x.name!==mm[1].trim());});});
+   reply=reply.replace(/^(CREATE|UPDATE|DELETE)_EMPLOYEE:.*$/gm,'').trim()||reply;
+   if(!/diagram|flowchart|flow chart|architecture|draw|chart|map out|structure/i.test(text))reply=reply.replace(/```(?:diagram|mermaid)[\s\S]*?```/g,'').trim()||reply;
    if(speakReply&&Native)Native.speak(reply.replace(/[#*`]/g,'').slice(0,1200));
    upd(n=>{(n.chats.find(x=>x.id===chat.id)||n.chats[0]).messages
      .push({role:sel===main?'leader':'employee',text:reply,model:sel.model});});}
@@ -301,7 +309,7 @@ export default function App(props){
 
  function Chat(){
   return <View style={{flex:1}}>
-   <ScrollView ref={scrollRef} style={{flex:1}} contentContainerStyle={s.body}
+   <ScrollView showsVerticalScrollIndicator={false} ref={scrollRef} style={{flex:1}} contentContainerStyle={s.body}
      onContentSizeChange={()=>scrollRef.current&&scrollRef.current.scrollToEnd({animated:false})}>
     {chat.messages.length===0&&<View style={s.card}>
       <Text style={{color:C.text,fontSize:16,fontWeight:'700'}}>Main Agent</Text>
@@ -378,7 +386,7 @@ export default function App(props){
      </TouchableOpacity></View>
    </View></View>;}
  function Employees(){
-  return <ScrollView contentContainerStyle={s.body}>
+  return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}>
    <View style={{marginTop:6,marginBottom:8}}><Text style={s.title}>Employees</Text>
     <Text style={[s.sub,{marginLeft:0,marginTop:3}]}>{agents.length>1?(agents.length-1)+' '+((agents.length-1)===1?'employee':'employees')+' under the Main Agent':'Main Agent only — add your first employee when you need one'}</Text></View>
    <View style={[s.row,{marginBottom:12}]}>
@@ -387,12 +395,14 @@ export default function App(props){
     <Pill label="▶  Test" white style={{height:32}} onPress={()=>agents.forEach(testOne)}/></View>
    {agents.map((ag,i)=><View key={ag.id} style={[s.card,{paddingTop:11,paddingHorizontal:15,paddingBottom:10,marginBottom:8}]}>
      <View style={s.row}>{i>0&&<ProvIcon name={ag.provider} size={18}/>}
-      <Text style={{color:C.text,fontSize:14,fontWeight:'700'}}>{ag.name}</Text>
+      <Text style={{color:C.text,fontSize:11,fontWeight:'600'}}>{ag.name}</Text>
       <View style={{width:8,height:8,borderRadius:4,marginLeft:7,
         backgroundColor:ag.lastTest&&ag.lastTest.startsWith('OK')?C.green:C.red}}/>
       <View style={{flex:1}}/>
       <TouchableOpacity onPress={()=>{setSettingsId(ag.id);setView('settings');}}>
-       <Icon n="gear" size={21} color="#c9c9d1"/></TouchableOpacity></View>
+       <Icon n="gear" size={21} color="#c9c9d1"/></TouchableOpacity>
+      {i>0&&<TouchableOpacity accessibilityLabel={'Delete '+ag.name} style={{marginLeft:12}} onPress={()=>Alert.alert('Delete agent','Delete '+ag.name+'?',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:()=>upd(n=>{n.agents=n.agents.filter(x=>x.id!==ag.id);if(n.selectedAgentId===ag.id)n.selectedAgentId='main';})}])}>
+       <Icon n="trash" size={18} color="#f87171"/></TouchableOpacity>}</View>
      <Text style={[s.muted,{marginTop:3}]}>{i===0?'Leader — Main Agent':ag.role}</Text>
      <Text style={[s.mono,{marginTop:6,fontSize:12}]}>{ag.apiKey?ag.model:'Please enter your API in settings'}</Text>
      {i>0&&<View style={[s.row,{marginTop:7}]}><Icon n="link" size={13} color={C.muted}/>
@@ -439,11 +449,8 @@ export default function App(props){
     <Text style={s.label}>{label}</Text>
     <TextInput value={cur[k]||''} secureTextEntry={secure} onChangeText={v=>set(k,v)}
      placeholderTextColor={C.muted} style={s.field}/></View>;};
-  return <ScrollView contentContainerStyle={[s.body,{paddingBottom:64}]} keyboardShouldPersistTaps="handled">
+  return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[s.body,{paddingBottom:64}]} keyboardShouldPersistTaps="handled">
    <View style={s.titleRow}><Text style={[s.title,{fontSize:16}]}>{ag.name} — Settings</Text></View>
-   <Text style={[s.muted,{marginBottom:6}]}>{isMain?'FINAL Design 1 · Leader Settings · No chatbot link':'Employee Settings'}</Text>
-   <Text style={{color:C.text,fontSize:15,fontWeight:'700',marginTop:14}}>Agent setup
-    <Text style={{color:C.muted,fontSize:12,fontFamily:'monospace',fontWeight:'400'}}>  {ag.name}{cur.provider?' · '+cur.provider:''}</Text></Text>
    <View style={{flexDirection:'row',gap:8}}>
     {F({label:'Name',k:'name',style:{flex:1}})}{F({label:'Role',k:'role',style:{flex:1}})}</View>
    <View style={{flexDirection:'row',gap:8}}>
@@ -454,6 +461,8 @@ export default function App(props){
       <Text style={{color:C.muted,fontSize:14}}>{drop==='provider'?'⌃':'⌄'}</Text></TouchableOpacity></View>
     {F({label:'API key',k:'apiKey',secure:true,style:{flex:1}})}</View>
    <Text style={[s.muted,{marginTop:5,marginLeft:'52%'}]}>Models load below automatically.</Text>
+   {F({label:'Base URL (auto-filled)',k:'base'})}
+   <Text style={[s.muted,{marginTop:5}]}>Only change this if your provider uses a custom endpoint.</Text>
    <View style={{flexDirection:'row',alignItems:'flex-end',gap:8}}>
     {F({label:'Model',k:'model',style:{flex:1}})}
     <TouchableOpacity style={s.circle} onPress={()=>loadModels(false)}>
@@ -482,14 +491,25 @@ export default function App(props){
    {results.map(([mid,r])=><TouchableOpacity key={mid} onPress={()=>set('model',mid)}
      style={{backgroundColor:C.card,borderWidth:1,borderColor:C.border,borderRadius:14,
        padding:11,marginTop:6}}>
-     <Text style={{color:r.ok?C.text:C.muted,fontSize:13,fontFamily:'monospace'}}>
-      {mid}{r.ok?'   '+r.ms+' ms':'   '+(r.error||'')}</Text></TouchableOpacity>)}
-   {F({label:'Base URL (auto-filled)',k:'base'})}
-   <Text style={[s.muted,{marginTop:5}]}>Only change this if your provider uses a custom endpoint.</Text>
-   <Text style={s.label}>Thinking effort</Text>
-   <TouchableOpacity ref={r=>{global.__effRef=r;}} style={[s.field,{width:180,flexDirection:'row',alignItems:'center',justifyContent:'space-between'}]}
-     onPress={()=>{if(global.__effRef&&global.__effRef.measureInWindow)global.__effRef.measureInWindow((x,y,w,h)=>{global.__anchor={x,y:y-194,w};setDrop('effort');});global.__dropCur=cur.effort;global.__dropSet=(v)=>{set('effort',v);updAgent(ag,{effort:v});};}}>
-    <Text style={{color:C.text,fontSize:15}}>{ag.effort||'Low'}</Text><Text style={{color:C.muted}}>⌄</Text></TouchableOpacity>
+     <View style={{flexDirection:'row',alignItems:'center'}}><View style={{flex:1}}>
+      <Text style={{color:r.ok?C.text:C.muted,fontSize:13,fontFamily:'monospace'}} numberOfLines={1}>{mid}</Text>
+      {!!(r.ok||r.error)&&<Text style={{color:r.ok?C.green:C.red,fontSize:11,fontFamily:'monospace',marginTop:2}}>{r.ok?r.ms+' ms':r.error}</Text>}</View>
+      {cur.model===mid&&<View style={{width:22,height:22,borderRadius:11,backgroundColor:'#fff',alignItems:'center',justifyContent:'center'}}><Icon n="check" size={12} color="#000" sw={2.4}/></View>}</View></TouchableOpacity>)}
+   <Text style={s.label}>Thinking effort · {(cur.effort||'Low').toUpperCase()}</Text>
+   {(()=>{const EFF=['Low','Medium','High','Max'];const idx=Math.max(0,EFF.indexOf(cur.effort||'Low'));
+     const setFromX=(px,w)=>{if(!w||global.__sEffX==null)return;const r=Math.max(0,Math.min(1,((px-global.__sEffX)-10)/(w-20)));
+       const e=EFF[Math.round(r*3)];if(e!==cur.effort){set('effort',e);updAgent(ag,{effort:e});}};
+     const pan=PanResponder.create({onStartShouldSetPanResponder:()=>true,onMoveShouldSetPanResponder:()=>true,
+       onPanResponderGrant:e=>setFromX(e.nativeEvent.pageX,global.__sEffW),
+       onPanResponderMove:e=>setFromX(e.nativeEvent.pageX,global.__sEffW)});
+     return <View {...pan.panHandlers} ref={r=>{global.__sEffRef=r;}}
+       onLayout={e=>{global.__sEffW=e.nativeEvent.layout.width;if(global.__sEffRef&&global.__sEffRef.measureInWindow)global.__sEffRef.measureInWindow(x=>{global.__sEffX=x;});}}
+       accessibilityLabel={'Thinking effort '+(cur.effort||'Low')}
+       style={{height:24,justifyContent:'center',paddingHorizontal:10,marginBottom:6}}>
+      <View style={{height:4,borderRadius:999,backgroundColor:'#3F3F46'}}>
+       <View style={{height:4,borderRadius:999,backgroundColor:'#fff',width:(idx/3*100)+'%'}}/></View>
+      <View style={{position:'absolute',left:(idx/3*100)+'%',marginLeft:idx===0?0:idx===3?-20:-10,width:20,height:20,borderRadius:10,backgroundColor:'#fff',borderWidth:2,borderColor:'#27272A'}}/>
+     </View>;})()}
    {!isMain&&<>{F({label:'Persona',k:'persona'})}{F({label:'Context',k:'context'})}
      {F({label:'Own chatbot link',k:'chatbot'})}</>}
    <View style={{flexDirection:'row',gap:10,marginTop:22,marginBottom:10}}>
@@ -510,7 +530,7 @@ export default function App(props){
   const tiles=[['AGENTS READY',ready+' / '+agents.length],
    ['API CALLS',calls+' · '+(calls?Math.round(ok*100/calls):0)+'% ok'],
    ['TOKENS BURNED',tok+' ('+tok+' in · 0 out)'],['TASKS BY MAIN',tasks+' assigned · '+done+' done']];
-  return <ScrollView contentContainerStyle={s.body}>
+  return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}>
    <View style={s.titleRow}><Text style={s.title}>Monitor</Text></View>
    <View style={{backgroundColor:C.card,borderWidth:1,borderColor:C.border,borderRadius:14,
      paddingHorizontal:12,paddingVertical:9,flexDirection:'row',justifyContent:'space-between',marginBottom:10}}>
@@ -570,7 +590,7 @@ export default function App(props){
     upd(n=>{const t=n.mcp.find(x=>x.id===srv.id);if(t)t.tools=tools;});
     showToast('MCP connected · '+tools.length+' tools');}
    catch(e){showToast('MCP failed: '+e.message);}}
-  return <ScrollView contentContainerStyle={s.body}>
+  return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}>
    <View style={s.titleRow}><Text style={s.title}>MCP</Text><Text style={s.sub}>Any MCP server</Text></View>
    <Text style={[s.muted,{lineHeight:19,marginBottom:12}]}>
     Streamable HTTP + SSE remote MCP: tools, resources, prompts. Custom headers / Bearer / OAuth token paste. Enabled tools (with schemas) go to Main and Employees. Saved only in this app; secrets masked. CORS: server must allow this origin, else use a bridge/host.</Text>
@@ -623,7 +643,7 @@ export default function App(props){
    'Run individual Test and Chatbot link checks on Employees, then ask the Leader in Chat.',
    'Main Agent has no chatbot link and no persona — it leads, creates Employees and delegates.',
    'Add any MCP server in MCP; enabled tools go to Main and Employees.'];
-  return <ScrollView contentContainerStyle={s.body}><View style={s.card}>
+  return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.body}><View style={s.card}>
    <Text style={{color:C.text,fontSize:16,fontWeight:'700',marginBottom:18}}>A-to-Z Setup Instructions</Text>
    {steps.map((t,i)=><View key={i} style={{flexDirection:'row',marginBottom:38}}>
      <View style={{width:26,height:26,borderRadius:13,backgroundColor:'#fff',
@@ -701,7 +721,7 @@ export default function App(props){
      backgroundColor:C.picker,borderWidth:1,borderColor:C.border,borderRadius:16,padding:6}}>
     <Text style={{color:C.muted,fontSize:10,fontWeight:'700',letterSpacing:0.6,marginBottom:2,paddingHorizontal:10,paddingTop:6}} numberOfLines={1}>
      {(sel.name+(sel.provider?' · '+sel.provider:'')+' — YOUR MODELS').toUpperCase()}</Text>
-    <ScrollView style={{maxHeight:300}} nestedScrollEnabled>
+    <ScrollView showsVerticalScrollIndicator={false} style={{maxHeight:300}} nestedScrollEnabled>
      {models.length===0&&<Text style={s.muted}>Please enter your API in settings</Text>}
      {models.map(mid=>{const active=mid===sel.model;
        return <TouchableOpacity key={mid}
@@ -739,7 +759,7 @@ export default function App(props){
   {agentPicker&&<View style={{position:'absolute',left:14,bottom:composerH+12,width:Math.min(240,W-24),shadowColor:'#000',shadowOffset:{width:0,height:10},shadowOpacity:0.6,shadowRadius:16,elevation:12,
      backgroundColor:C.picker,borderWidth:1,borderColor:C.border,borderRadius:16,padding:8}}>
     <Text style={{color:C.muted,fontSize:10,fontWeight:'700',letterSpacing:0.6,marginBottom:8}}>TALK TO</Text>
-    <ScrollView style={{maxHeight:300}} nestedScrollEnabled>
+    <ScrollView showsVerticalScrollIndicator={false} style={{maxHeight:300}} nestedScrollEnabled>
     {agents.map((ag,i)=><TouchableOpacity key={ag.id}
       onPress={()=>{upd(n=>{n.selectedAgentId=ag.id;});setAgentPicker(false);}}
       style={{flexDirection:'row',alignItems:'center',borderRadius:11,paddingHorizontal:11,minHeight:48,
@@ -763,7 +783,7 @@ export default function App(props){
       borderWidth:1,borderColor:'#26262e',borderRadius:16,padding:6,
       maxHeight:340,shadowColor:'#000',shadowOffset:{width:0,height:10},
       shadowOpacity:0.6,shadowRadius:16,elevation:12}}>
-     <ScrollView key={drop} style={{flexShrink:1}} nestedScrollEnabled
+     <ScrollView showsVerticalScrollIndicator={false} key={drop} style={{flexShrink:1}} nestedScrollEnabled
        showsVerticalScrollIndicator={true} contentContainerStyle={{paddingBottom:4}}>
       {(drop==='provider'?PROVIDERS:drop==='effort'?['Low','Medium','High','Max']
         :['Working','Failed','Timeout','404','429','503','By use']).map((o)=>{

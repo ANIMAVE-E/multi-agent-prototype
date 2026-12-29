@@ -2711,6 +2711,7 @@ function handleAction(act,id,extra){
   else if(act==='add-key')openSheet(agents[0],'api');
   else if(act==='settings-main')openSheet(agents[0],'all');
   else if(act==='agent-settings'&&a)openSheet(a,'all');
+  else if(act==='agent-delete'&&a&&!a.leader){if(confirm('Delete agent '+a.name+'?')){agents=agents.filter(function(x){return x!==a;});renderAgents();renderShelf();toast(a.name+' deleted.');}}
   else if(act==='agent-test'&&a)testOneAgent(a);
   else if(act==='agent-verify'&&a)verifyChatbot(a,true);
   else if(act==='run-test')runEndToEndTest();
@@ -2866,7 +2867,8 @@ function bottomHTML(){
       +'<div class="agent-id"><h3>'+providerIcon(a)+'<span class="agent-name">'+esc(a.name)+'</span>'
       +'<span class="ready-dot '+(ready?'is-ready':'is-not')+'" role="img" aria-label="'+(ready?'Ready':'Not ready')+'" title="'+(ready?'Ready':'Not ready')+'"></span></h3>'
       +'<div class="role">'+esc(a.leader?'Leader — Main Agent':(a.role||'Employee'))+'</div></div>'
-      +'<button type="button" class="gear-btn" data-act="agent-settings" data-id="'+a.id+'" title="'+esc(a.name)+' settings" aria-label="'+esc(a.name)+' settings">'+icon('gear')+'</button></div>'
+      +'<button type="button" class="gear-btn" data-act="agent-settings" data-id="'+a.id+'" title="'+esc(a.name)+' settings" aria-label="'+esc(a.name)+' settings">'+icon('gear')+'</button>'
+      +(!a.leader?'<button type="button" class="gear-btn" data-act="agent-delete" data-id="'+a.id+'" title="Delete '+esc(a.name)+'" aria-label="Delete '+esc(a.name)+'" style="color:#f87171;margin-left:2px">'+icon('trash')+'</button>':'')+'</div>'
       +'<div class="card-model"><span class="card-model-name">'+esc(a.model||'No model selected')+'</span>'
       +(modelPass(a)?'<span class="tick-circle" role="img" aria-label="Model passed" title="Model passed">'+icon('tick')+'</span>':'')+'</div>'
       +(!a.leader?'<div class="card-bot"><span>'+icon('link')+esc(hasLink?linkHost(a):'No chatbot link')+'</span>'
@@ -2980,7 +2982,10 @@ function renderReactNow(){
         h('div',{className:'agent-id'},h('h3',null,h('span',{dangerouslySetInnerHTML:{__html:providerIcon(a)}}),h('span',{className:'agent-name'},a.name),
           h('span',{className:'ready-dot '+(ready?'is-ready':'is-not'),role:'img','aria-label':ready?'Ready':'Not ready',title:ready?'Ready':'Not ready'})),
           h('div',{className:'role'},a.leader?'Leader — Main Agent':(a.role||'Employee'))),
-        h(GearBtn,{act:'agent-settings',id:a.id,name:a.name})),
+        h(GearBtn,{act:'agent-settings',id:a.id,name:a.name}),
+        !a.leader?h('button',{type:'button',className:'gear-btn',title:'Delete '+a.name,'aria-label':'Delete '+a.name,style:{color:'#f87171',marginLeft:2},
+          onClick:function(){handleAction('agent-delete',a.id);}},
+          h('span',{dangerouslySetInnerHTML:{__html:icon('trash')}})):null),
       h('div',{className:'card-model'},
         h('span',{className:'card-model-name'},a.model||'No model selected'),
         modelPass(a)?h('span',{className:'tick-circle',role:'img','aria-label':'Model passed',title:'Model passed',dangerouslySetInnerHTML:{__html:icon('tick')}}):null),
@@ -4934,6 +4939,8 @@ function openSheet(a,focus,isNew){
     +'<div class="field"><label for="fKey">API key</label><input id="fKey" type="password" value="'+esc(a.apiKey)+'" placeholder="Paste API key" autocomplete="off">'
     +'<div class="hint" id="keyHint">Models load below automatically.</div></div></div>'
     +'<div class="auto-note" id="autoNote" role="status"></div>'
+    +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Auto-filled from provider">'
+    +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
     +'<div class="field"><label for="fModel">Model</label><div class="dd-wrap" id="modelWrap"><div class="model-row">'
     +'<span class="dd-wrap" style="flex:1;min-width:0;display:block"><input id="fModel" value="'+esc(a.model)+'" placeholder="Choose model" autocomplete="off" readonly aria-haspopup="listbox" aria-expanded="false" style="width:100%">'
     +'<button type="button" class="dd-chev" id="modelChev" aria-label="Open model list">'+icon('down')+'</button></span>'
@@ -4944,8 +4951,6 @@ function openSheet(a,focus,isNew){
     +'<div class="model-status" id="modelStatus">Type a provider, paste its API key — models appear here as a dropdown.</div>'
     +'<div class="times-hint">Test icon pings every model, 6 at a time · each max <b>1:30</b> then auto-stops (timed out, separate from 404/429/503) · tap a model to select it.</div>'
     +'<div class="times-results" id="timesResults" hidden></div></div>'
-    +'<div class="field"><label for="fBase">Base URL (auto-filled)</label><input id="fBase" value="'+esc(a.baseUrl)+'" placeholder="Auto-filled from provider">'
-    +'<div class="hint">Only change this if your provider uses a custom endpoint.</div></div>'
     +(a.leader
       ?'<div class="field"><label for="fEffort">Thinking effort</label><div class="dd-wrap" id="effortWrap"><input id="fEffortText" value="'+esc(a.effort)+'" readonly aria-haspopup="listbox" aria-expanded="false"><button type="button" class="dd-chev" id="effortChev" aria-label="Open effort list">'+icon('down')+'</button><div class="dd-menu" id="effortMenu" role="listbox" hidden></div></div><select id="fEffort" hidden>'
         +EFFORTS.map(function(v){return '<option'+(v===a.effort?' selected':'')+'>'+v+'</option>';}).join('')+'</select></div>'
