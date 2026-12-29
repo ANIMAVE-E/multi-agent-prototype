@@ -90,6 +90,18 @@ const s=StyleSheet.create({
 function Pill({label,white,onPress,style}){return <TouchableOpacity style={[white?s.pillW:s.pillD,style]} onPress={onPress}>
  <Text style={white?s.pillWText:s.pillDText}>{label}</Text></TouchableOpacity>;}
 export function parseDiagram(code){const nodes=[],edges=[];code.split('\n').forEach(l=>{l=l.trim();if(!l||/^(flowchart|graph|subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i.test(l))return;const p=l.split(/-->|->/);const clean=x=>x.trim().replace(/^\w+\[(.+)\]$/,'$1').replace(/"/g,'');if(p.length>=2){const a=clean(p[0]),b=clean(p[1]);if(!nodes.includes(a))nodes.push(a);if(!nodes.includes(b))nodes.push(b);edges.push([a,b]);}});return{nodes,edges};}
+export function highlightTokens(code){
+ const KW=/^(const|let|var|function|return|if|else|for|while|new|class|extends|import|from|export|default|async|await|try|catch|throw|typeof|this|null|undefined|true|false|def|print|lambda|with|as|None|True|False|public|private|static|void|int|float|bool)$/;
+ const re=/(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*)|('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|(\b\d[\d_]*(?:\.\d+)?\b)|([A-Za-z_$][\w$-]*)(\s*\()?/g;
+ const out=[];let last=0,m;
+ while((m=re.exec(code))){if(m.index>last)out.push({t:code.slice(last,m.index),c:'#E4E4E7'});last=re.lastIndex;
+  if(m[1])out.push({t:m[1],c:'#6A737D'});else if(m[2])out.push({t:m[2],c:'#A5D6A7'});
+  else if(m[3])out.push({t:m[3],c:'#F78C6C'});
+  else if(m[4]){out.push({t:m[4],c:KW.test(m[4])?'#C792EA':(m[5]?'#82AAFF':(/^[A-Z]/.test(m[4])?'#FFCB6B':'#E4E4E7'))});
+   if(m[5])out.push({t:m[5],c:'#E4E4E7'});}}
+ if(last<code.length)out.push({t:code.slice(last),c:'#E4E4E7'});
+ return out;}
+export function isHtmlCode(lang,code){return /^(html|htm)$/i.test(lang||'')||/<!doctype\s+html|<html[\s>]|<body[\s>]|<div[\s>]|<script[\s>]|<style[\s>]|<canvas[\s>]|<button[\s>]|<h[1-6][\s>]/i.test(code||'');}
 function Diagram({code}){
  const nodes=[],edges=[];
  code.split('\n').forEach(l=>{l=l.trim();if(!l||/^(flowchart|graph|subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i.test(l))return;let label='';
@@ -99,8 +111,23 @@ function Diagram({code}){
    if(!nodes.includes(a))nodes.push(a);if(!nodes.includes(b))nodes.push(b);edges.push([a,b,label]);}
   else{const a=clean(l);if(a&&!nodes.includes(a))nodes.push(a);}});
  const colors=['#1d4ed8','#047857','#b45309','#7c3aed','#be185d','#0e7490'];
- return <View style={{backgroundColor:'#0a0a0e',borderRadius:16,borderWidth:1,borderColor:C.border,
-   paddingHorizontal:14,paddingVertical:14}}>
+ const [tf,setTf]=useState({x:0,y:0,k:1});const tfRef=useRef({x:0,y:0,k:1,d:0});
+ const pan=useRef(PanResponder.create({
+  onStartShouldSetPanResponder:()=>true,onMoveShouldSetPanResponder:()=>true,
+  onPanResponderGrant:()=>{tfRef.current.d=0;},
+  onPanResponderMove:(e,g)=>{const ts=e.nativeEvent.touches||[];
+   if(ts.length===2){const d=Math.hypot(ts[0].pageX-ts[1].pageX,ts[0].pageY-ts[1].pageY);
+    if(tfRef.current.d>0)tfRef.current.k=Math.max(0.3,Math.min(4,tfRef.current.k*d/tfRef.current.d));
+    tfRef.current.d=d;}
+   else{tfRef.current.x+=g.dx-(tfRef.current.lx||0);tfRef.current.y+=g.dy-(tfRef.current.ly||0);}
+   tfRef.current.lx=g.dx;tfRef.current.ly=g.dy;
+   setTf({x:tfRef.current.x,y:tfRef.current.y,k:tfRef.current.k});},
+  onPanResponderRelease:()=>{tfRef.current.lx=0;tfRef.current.ly=0;tfRef.current.d=0;},
+  onPanResponderTerminate:()=>{tfRef.current.lx=0;tfRef.current.ly=0;tfRef.current.d=0;}
+ })).current;
+ return <View {...pan.panHandlers} style={{backgroundColor:'#0a0a0e',borderRadius:16,borderWidth:1,borderColor:C.border,
+   paddingHorizontal:14,paddingVertical:14,overflow:'hidden',minHeight:240}}>
+  <View style={{transform:[{translateX:tf.x},{translateY:tf.y},{scale:tf.k}]}}>
   {nodes.map((n,i)=><View key={n}>
    {i>0&&<View style={{alignItems:'center',height:38,justifyContent:'center'}}>
      <Svg width={160} height={38}><Line x1={40} y1={0} x2={40} y2={26} stroke="#ccc" strokeWidth={2.5}/>
@@ -111,6 +138,7 @@ function Diagram({code}){
      height:86,alignItems:'center',justifyContent:'center',paddingHorizontal:12}}>
     <Text style={{color:'#fff',fontSize:16,fontWeight:'700',textAlign:'center'}}>{n}</Text></View>
   </View>)}
+  </View>
  </View>;}
 function Rich({text}){
  const parts=text.split('```');
@@ -118,7 +146,7 @@ function Rich({text}){
   if(i%2===1){const nl=p.indexOf('\n');const lang=nl>=0?p.slice(0,nl).trim():'';
    const code=nl>=0?p.slice(nl+1):p;
    if(lang==='diagram'||lang==='mermaid'||code.includes('->'))return <Diagram key={i} code={code}/>;
-   return <View key={i} style={s.card}><Text style={[s.mono,{fontSize:13}]}>{code.trim()}</Text></View>;}
+   return <View key={i} style={s.card}>{isHtmlCode(lang,code)&&<Text style={{color:'#a7a7b0',fontSize:11,marginBottom:6}}>HTML</Text>}<Text style={[s.mono,{fontSize:13}]}>{highlightTokens(code.trim()).map((t,j)=><Text key={j} style={{color:t.c}}>{t.t}</Text>)}</Text></View>;}
   if(!p.trim())return null;
   const lines=p.trim().split('\n');const out=[];let plain=[];
   const flush=()=>{if(plain.length){out.push(<Text key={'p'+out.length} style={[s.text,{lineHeight:22,marginVertical:4}]}>
