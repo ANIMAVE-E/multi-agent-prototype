@@ -22,7 +22,16 @@ class MainActivity : ReactActivity() {
         View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
     }
     window.statusBarColor = Color.TRANSPARENT
+    window.navigationBarColor = Color.TRANSPARENT
     super.onCreate(savedInstanceState)
+    // Re-apply after AppCompat/RN setup: content extends to the gesture/
+    // navigation bar (transparent, black blend) so the composer sits low
+    // like web (bottom:14px+safe-area) with no extra nav band gap.
+    if (Build.VERSION.SDK_INT >= 30) {
+      window.setDecorFitsSystemWindows(false)
+    }
+    window.statusBarColor = Color.TRANSPARENT
+    window.navigationBarColor = Color.TRANSPARENT
   }
 
   /**

@@ -160,7 +160,7 @@ export default function App(props){
  const [agentPicker,setAgentPicker]=useState(!!(demo&&demo.agentPicker));const [ctxPicker,setCtxPicker]=useState(!!(demo&&demo.ctxPicker));
  const [drop,setDrop]=useState(demo?demo.drop||null:null);
  const [settingsId,setSettingsId]=useState(demo&&demo.view==='settings'?'main':null);
- const [updSt,setUpdSt]=useState(()=>demo&&demo.upd?{label:demo.upd,busy:false,ready:false}:{label:'Check for updates · v1.4.10',busy:false,ready:false});
+ const [updSt,setUpdSt]=useState(()=>demo&&demo.upd?{label:demo.upd,busy:false,ready:false}:{label:'Check for updates · v1.4.11',busy:false,ready:false});
  const [call,setCall]=useState(false);const [attach,setAttach]=useState(null);const [toast,setToast]=useState('');const [composerH,setComposerH]=useState(150);
  const scrollRef=useRef(null);
  useEffect(()=>{if(demo||!AsyncStorage)return;
@@ -292,7 +292,7 @@ export default function App(props){
      <Icon n="clip" size={14} color={C.green}/>
      <Text style={{color:C.text,fontSize:12.5,marginLeft:8,flex:1}}>{attach.name} · {Math.round(attach.size/1024)} KB</Text>
      <TouchableOpacity onPress={()=>setAttach(null)}><Text style={{color:C.muted}}>✕</Text></TouchableOpacity></View>}
-   <View style={{paddingHorizontal:14,paddingBottom:6,backgroundColor:'#000'}} onLayout={e=>setComposerH(e.nativeEvent.layout.height)}>
+   <View style={{paddingHorizontal:14,paddingBottom:2,backgroundColor:'#000'}} onLayout={e=>setComposerH(e.nativeEvent.layout.height)}>
     <View style={{backgroundColor:'#242429',borderWidth:1,borderColor:'#36363f',borderRadius:16,
       paddingHorizontal:12,paddingTop:9,paddingBottom:9,minHeight:88,position:'relative',zIndex:2,
       shadowColor:'#000',shadowOffset:{width:0,height:10},shadowOpacity:0.7,shadowRadius:18,elevation:14}}>
@@ -609,7 +609,7 @@ export default function App(props){
  Object.entries(sel.testResults||{}).filter(([,r])=>r.ok)
   .sort((a,b)=>(a[1].ms||9e9)-(b[1].ms||9e9)).forEach(([m])=>{
    if(!models.includes(m)&&models.length<40)models.push(m);});
- return <KeyboardAvoidingView style={s.root} behavior={Platform.OS==='ios'?'padding':'height'} keyboardVerticalOffset={0}><StatusBar barStyle="light-content" backgroundColor="#000"/>{topBar}
+ return <KeyboardAvoidingView style={s.root} behavior={Platform.OS==='ios'?'padding':'height'} keyboardVerticalOffset={0}><StatusBar barStyle="light-content" backgroundColor="transparent" translucent/>{topBar}
   {view==='chat'?Chat():view==='agents'?<Employees/>:view==='monitor'?<Monitor/>
    :view==='mcp'?<Mcp/>:view==='guide'?<Guide/>:<Settings/>}
   {drawer&&<View style={{position:'absolute',top:0,left:0,right:0,bottom:0,height:'100%',flexDirection:'row'}}>
@@ -644,7 +644,7 @@ export default function App(props){
         setUpdSt(u=>({...u,busy:true,label:'Checking for updates…'}));
         try{const r=await fetch('https://multi-agent-prototype.vercel.app/app-update/version.json?t='+Date.now());
          const j=await r.json();
-         if(j.versionCode>33&&j.directApkUrl){
+         if(j.versionCode>34&&j.directApkUrl){
           if(!Native||!Native.downloadUpdate)throw new Error('In-app download unavailable in this build');
           setUpdSt(u=>({...u,label:'Downloading v'+j.versionName+' · 0%'}));
           const sub=DeviceEventEmitter.addListener('MultiAgentUpdateProgress',pct=>
@@ -654,7 +654,7 @@ export default function App(props){
           try{await Native.installUpdate();
            setUpdSt(u=>({...u,busy:false,label:'Install prompt opened'}));}
           catch(e){setUpdSt(u=>({...u,busy:false,label:e.message}));}}
-         else setUpdSt(u=>({...u,busy:false,label:'Up to date ✓ v1.4.10'}));}
+         else setUpdSt(u=>({...u,busy:false,label:'Up to date ✓ v1.4.11'}));}
         catch(e){setUpdSt(u=>({...u,busy:false,label:'Update failed: '+e.message}));}}}>
       <Icon n="refresh" size={16}/><Text style={{color:C.text,fontSize:12.5,fontWeight:'600',marginLeft:6,flex:1}} numberOfLines={1}>{updSt.label}</Text></TouchableOpacity>
      <TouchableOpacity style={{backgroundColor:'#18181f',borderWidth:1,borderColor:C.border,borderRadius:16,
