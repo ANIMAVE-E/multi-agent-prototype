@@ -661,7 +661,7 @@ fun AgentSettingsScreen(
                 items(filteredModels, key = { it.modelId }) { model ->
                     val isSelected = model.modelId == selectedModel
                     Surface(
-                        onClick = { selectedModel = model.modelId },
+                        onClick = { selectedModel = model.modelId; onToggleModelPinned(agent.id, model.modelId, true) },
                         shape = RoundedCornerShape(14.dp),
                         color = semantic.cardContainer,
                         border = BorderStroke(
@@ -803,7 +803,7 @@ fun AgentSettingsScreen(
                                                 model = model,
                                                 isSelected = model.modelId == selectedModel,
                                                 isFastest = model.modelId == fastestModel?.modelId,
-                                                onClick = { selectedModel = model.modelId },
+                                                onClick = { selectedModel = model.modelId; onToggleModelPinned(agent.id, model.modelId, true) },
                                                 onTogglePinned = {
                                                     onToggleModelPinned(agent.id, model.modelId, !model.inPicker)
                                                 }

@@ -142,7 +142,9 @@ internal fun computeTopPickerModels(
     // 4. Remaining cached models
     agentModels.forEach { ordered.putIfAbsent(it.modelId, it) }
 
-    return ordered.values.take(4)
+    // ALL user-selected (pinned) models must show; top-4 only fills when fewer pinned.
+    val pinnedCount = agentModels.count { it.inPicker }
+    return ordered.values.take(maxOf(4, pinnedCount))
 }
 
 @Composable
@@ -572,6 +574,7 @@ private fun ComposerWithOverlaidShelf(
                             border = BorderStroke(1.dp, semantic.menuBorder),
                             modifier = Modifier
                                 .widthIn(min = 216.dp, max = 256.dp)
+                                .heightIn(max = 380.dp)
                                 .testTag("chat_model_picker_menu")
                         ) {
                             if (pickerModels.isEmpty()) {
@@ -597,7 +600,7 @@ private fun ComposerWithOverlaidShelf(
                                     onClick = { onToggleModelMenu(false) }
                                 )
                             } else {
-                                pickerModels.take(4).forEach { modelEntry ->
+                                pickerModels.forEach { modelEntry ->
                                     val isSelected = modelEntry.modelId == activeAgent?.selectedModel
                                     DropdownMenuItem(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),

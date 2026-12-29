@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -21,14 +22,30 @@ interface AgentDao {
     @Query("SELECT * FROM agents WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AgentEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(agent: AgentEntity)
+    // NEVER REPLACE here: REPLACE deletes the agent row first and the
+    // model_entries FK ON DELETE CASCADE wipes every saved/pinned model.
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(agent: AgentEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(agents: List<AgentEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnoreAll(agents: List<AgentEntity>)
 
     @Update
     suspend fun update(agent: AgentEntity)
+
+    @Update
+    suspend fun updateAll(agents: List<AgentEntity>)
+
+    @Transaction
+    suspend fun upsert(agent: AgentEntity) {
+        if (insertIgnore(agent) == -1L) update(agent)
+    }
+
+    @Transaction
+    suspend fun upsertAll(agents: List<AgentEntity>) {
+        insertIgnoreAll(agents)
+        updateAll(agents)
+    }
 
     @Query("UPDATE agents SET selectedModel = :modelId WHERE id = :agentId")
     suspend fun updateSelectedModel(agentId: String, modelId: String)
@@ -78,8 +95,18 @@ interface ChatDao {
     @Query("SELECT * FROM chat_threads WHERE id = :id LIMIT 1")
     suspend fun getThread(id: String): ChatThreadEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertThread(thread: ChatThreadEntity)
+    // NEVER REPLACE here: REPLACE deletes the thread row first and the
+    // chat_messages FK ON DELETE CASCADE wipes user + reply messages.
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertThreadIgnore(thread: ChatThreadEntity): Long
+
+    @Update
+    suspend fun updateThread(thread: ChatThreadEntity)
+
+    @Transaction
+    suspend fun upsertThread(thread: ChatThreadEntity) {
+        if (insertThreadIgnore(thread) == -1L) updateThread(thread)
+    }
 
     @Query("DELETE FROM chat_threads WHERE id = :id")
     suspend fun deleteThread(id: String)
