@@ -6956,7 +6956,7 @@ document.addEventListener('click',function(e){
   }else if(b.dataset.rich==='preview'){
     var pv=card.querySelector('.rich-preview');
     if(pv.hidden){
-      var doc=/<html[\s>]/i.test(code)?code:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+code+'</body></html>';
+      var doc=/<html[\s>]/i.test(code)?code:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+code+'</body></body></html>';
       var resize='<script>function __pv(){parent.postMessage({__pvHeight:document.documentElement.scrollHeight},"*")}window.addEventListener("load",__pv);setTimeout(__pv,60);setTimeout(__pv,400);new MutationObserver(__pv).observe(document.documentElement,{childList:true,subtree:true,attributes:true});<\/script>';
       doc=/<\/body>/i.test(doc)?doc.replace(/<\/body>/i,resize+'</body>'):doc+resize;
       pv.innerHTML='<iframe sandbox="allow-scripts" title="Preview"></iframe>';
@@ -7340,6 +7340,208 @@ function specToElements(spec){
     }).observe(document.body,{childList:true,subtree:true});
   }
   setInterval(function(){initAll(document);},1500);
+})();
+</script>
+<style>
+/* DIAGRAM_LAYOUT_V2: fixed smaller window, never huge */
+.board-view{height:360px!important;max-height:360px!important}
+@media(min-width:1024px){.board-view{height:420px!important;max-height:420px!important}}
+</style>
+<script>
+/* DIAGRAM_LAYOUT_V2 (2026-12-29): why every model drew squeezed/tangled:
+   old rank = longest path iterated through cycles (Retry/Telemetry/Tools
+   back-edges inflated ranks to ~node count -> huge empty height, long
+   edges from top), wide ranks laid in ONE row (5x246px) then whole width
+   scaled into 354px (tiny, clipped), no crossing reduction, no port
+   spreading, saved old positions persisted. Renderer fix only. */
+(function(){
+try{if(localStorage.getItem('multi-agent-diagram-v2')!=='1'){
+  localStorage.removeItem('multi-agent-board-edits');
+  localStorage.setItem('multi-agent-diagram-v2','1');}}catch(e){}
+function shapeOf(n){var s=String((n&&n.shape)||'rect').toLowerCase();
+  return /diamond|decision/.test(s)?'diamond':/ellipse|circle|oval|round/.test(s)?'ellipse':'rect';}
+window.__diagramLayoutV2=function(spec){
+  var nodes=(spec.nodes||[]).map(function(n,i){
+    var label=String(n.label||n.id||('Node '+(i+1))),sh=shapeOf(n);
+    var w=sh==='diamond'?176:Math.max(132,Math.min(188,44+label.length*7.4));
+    return {id:String(n.id||('n'+i)),label:label,shape:sh,i:i,w:w,
+      h:sh==='diamond'?78:sh==='ellipse'?62:54,rank:0,order:i};});
+  var byId={};nodes.forEach(function(n){byId[n.id]=n;});
+  var seen={},edges=[];
+  (spec.edges||[]).forEach(function(e){
+    var f=String(e.from),t=String(e.to);
+    if(!byId[f]||!byId[t]||f===t)return;
+    var key=f+'>'+t+'|'+(e.label||'');if(seen[key])return;seen[key]=1;
+    edges.push({from:f,to:t,label:String(e.label||''),back:false,
+      dotted:/\.-|dotted|dashed/.test(String(e.style||'')),thick:/==|thick/.test(String(e.style||''))});});
+  /* mark cycle/back edges via DFS so they never inflate ranks */
+  var adj={};nodes.forEach(function(n){adj[n.id]=[];});
+  edges.forEach(function(e){adj[e.from].push(e);});
+  var state={};
+  function dfs(id){state[id]=1;
+    adj[id].forEach(function(e){
+      if(state[e.to]===1)e.back=true;
+      else if(!state[e.to])dfs(e.to);});
+    state[id]=2;}
+  nodes.forEach(function(n){if(!state[n.id])dfs(n.id);});
+  /* rank = longest path on forward edges only (DAG now), bounded */
+  for(var pass=0;pass<nodes.length;pass++){var changed=false;
+    edges.forEach(function(e){if(e.back)return;
+      var a=byId[e.from],b=byId[e.to];
+      if(b.rank<a.rank+1){b.rank=a.rank+1;changed=true;}});
+    if(!changed)break;}
+  var ranks={};nodes.forEach(function(n){(ranks[n.rank]=ranks[n.rank]||[]).push(n);});
+  var rankKeys=Object.keys(ranks).map(Number).sort(function(a,b){return a-b;});
+  /* barycenter sweeps: order each rank by neighbours to cut crossings */
+  function pos(n){return ranks[n.rank].indexOf(n);}
+  for(var sweep=0;sweep<6;sweep++){
+    var keys=sweep%2?rankKeys.slice().reverse():rankKeys;
+    keys.forEach(function(r){
+      ranks[r].forEach(function(n){
+        var ns=[];
+        edges.forEach(function(e){if(e.back)return;
+          if(e.to===n.id&&byId[e.from].rank!==r)ns.push(pos(byId[e.from]));
+          if(e.from===n.id&&byId[e.to].rank!==r)ns.push(pos(byId[e.to]));});
+        n._b=ns.length?ns.reduce(function(a,b){return a+b;},0)/ns.length:pos(n);});
+      ranks[r].sort(function(a,b){return a._b-b._b||a.i-b.i;});});}
+  /* wrap wide ranks into sub-rows: max ~600px wide, never one huge row */
+  var GAPX=34,GAPY=72,SUBGAP=30,PAD=26,MAXW=604,y=PAD,maxW=0;
+  rankKeys.forEach(function(r){
+    var row=ranks[r],sub=[],subW=0;
+    function flush(){
+      if(!sub.length)return;
+      var tw=sub.reduce(function(a,n){return a+n.w;},0)+GAPX*(sub.length-1);
+      maxW=Math.max(maxW,tw);
+      var x=PAD,hh=Math.max.apply(null,sub.map(function(n){return n.h;}));
+      sub.forEach(function(n){n.x=x;n.y=y+(hh-n.h)/2;x+=n.w+GAPX;});
+      y+=hh+SUBGAP;sub=[];subW=0;}
+    row.forEach(function(n){
+      var add=(sub.length?GAPX:0)+n.w;
+      if(sub.length&&subW+add>MAXW)flush();
+      sub.push(n);subW+=(sub.length>1?GAPX:0)+n.w;});
+    flush();y+=GAPY-SUBGAP;});
+  var width=maxW+PAD*2,height=y-GAPY+PAD;
+  /* centre every sub-row on the widest row */
+  var rowsY={};nodes.forEach(function(n){var k=Math.round(n.y);(rowsY[k]=rowsY[k]||[]).push(n);});
+  Object.keys(rowsY).forEach(function(k){var row=rowsY[k];
+    var minX=Math.min.apply(null,row.map(function(n){return n.x;}));
+    var maxX=Math.max.apply(null,row.map(function(n){return n.x+n.w;}));
+    var dx=(width-(maxX-minX))/2-minX;
+    row.forEach(function(n){n.x+=dx;});});
+  /* port spreading + channel offsets so parallel edges don't overlap */
+  var outC={},inC={},outI={},inI={};
+  edges.forEach(function(e){outC[e.from]=(outC[e.from]||0)+1;inC[e.to]=(inC[e.to]||0)+1;});
+  edges.forEach(function(e,i){
+    var a=byId[e.from],b=byId[e.to];
+    outI[e.from]=(outI[e.from]||0)+1;inI[e.to]=(inI[e.to]||0)+1;
+    e.sx=a.x+a.w/2+(outI[e.from]-(outC[e.from]+1)/2)*16;
+    e.tx=b.x+b.w/2+(inI[e.to]-(inC[e.to]+1)/2)*16;
+    e.chan=((i%5)-2)*7;
+    e.sideX=width+34+((i%3)*18);});
+  return {nodes:nodes,edges:edges,byId:byId,width:width+70,height:height};
+};
+specToElements=function(spec){
+  var L=window.__diagramLayoutV2(spec),els=[];
+  L.edges.forEach(function(e,i){els.push({id:'e'+i,type:'arrow',from:e.from,to:e.to,
+    label:e.label,color:'#E4E4E7',back:e.back,sx:e.sx,tx:e.tx,chan:e.chan,
+    sideX:e.sideX,dotted:e.dotted,thick:e.thick});});
+  L.nodes.forEach(function(n){els.push({id:n.id,type:n.shape,x:n.x,y:n.y,w:n.w,h:n.h,
+    label:n.label,fill:BOARD_FILLS[n.i%BOARD_FILLS.length],color:'#FFFFFF'});});
+  return els;
+};
+var _boardElSVG=boardElSVG;
+boardElSVG=function(el,byId,sel,live,idx){
+  if(el.type!=='arrow'||el.sx==null)return _boardElSVG(el,byId,sel,live,idx);
+  var a=byId[el.from],b=byId[el.to];if(!a||!b)return '';
+  var g='<g class="board-el" data-el="'+esc(el.id)+'">';
+  var dash=el.dotted?' stroke-dasharray="6 5"':'';
+  var sw=el.thick?3.6:2.2,d,labelX,labelY,anchor='middle';
+  if(el.back||b.y<a.y+a.h-4){
+    /* feedback/up edge: route around the right side, short and clear */
+    var x1=a.x+a.w,y1=a.y+a.h/2,x2=b.x+b.w,y2=b.y+b.h/2,sx=el.sideX||Math.max(x1,x2)+44;
+    d='M'+x1+' '+y1+' C'+sx+' '+y1+','+sx+' '+y2+','+(x2+5)+' '+y2;
+    labelX=sx+6;labelY=(y1+y2)/2;anchor='start';
+  }else if(Math.abs((b.y)-(a.y+a.h))<8&&Math.abs(el.tx-el.sx)<4){
+    d='M'+el.sx+' '+(a.y+a.h)+' L'+el.tx+' '+(b.y-5);
+    labelX=el.sx+8;labelY=(a.y+a.h+b.y)/2;anchor='start';
+  }else{
+    /* orthogonal elbow through the gap channel between ranks */
+    var top=a.y+a.h,bot=b.y,mid=top+Math.max(16,(bot-top)/2+(el.chan||0));
+    mid=Math.min(bot-14,Math.max(top+12,mid));
+    var r=10,dir=el.tx>=el.sx?1:-1;
+    if(Math.abs(el.tx-el.sx)<2*r){
+      d='M'+el.sx+' '+top+' C'+el.sx+' '+mid+','+el.tx+' '+mid+','+el.tx+' '+(bot-5);
+    }else{
+      d='M'+el.sx+' '+top+' L'+el.sx+' '+(mid-r)+' Q'+el.sx+' '+mid+' '+(el.sx+dir*r)+' '+mid
+        +' L'+(el.tx-dir*r)+' '+mid+' Q'+el.tx+' '+mid+' '+el.tx+' '+(mid+r)
+        +' L'+el.tx+' '+(bot-5);}
+    labelX=(el.sx+el.tx)/2;labelY=mid-6;
+  }
+  g+='<path d="'+d+'" fill="none" stroke="#E4E4E7" stroke-width="'+sw+'"'+dash+' marker-end="url(#barr)"/>';
+  if(el.label)g+='<text x="'+labelX+'" y="'+labelY+'" fill="#FDE68A" stroke="#0B0B10" stroke-width="4" paint-order="stroke" font-size="12" font-weight="600" text-anchor="'+anchor+'" font-family="Inter,sans-serif">'+esc(el.label)+'</text>';
+  return g+'</g>';
+};
+/* mermaid: keep shapes + edge styles/labels (old parser dropped shapes) */
+parseMermaid=function(code){
+  var nodes={},edges=[];
+  function node(id,label,shape){id=id.trim();if(!id)return id;
+    if(!nodes[id])nodes[id]={id:id,label:(label||id).replace(/^["']|["']$/g,''),shape:shape||'rect'};
+    else{if(label)nodes[id].label=label.replace(/^["']|["']$/g,'');
+      if(shape&&shape!=='rect')nodes[id].shape=shape;}
+    return id;}
+  function parseRef(part){
+    var m=part.trim().match(/^([A-Za-z0-9_]+)\s*(?:\{\{([^}]+)\}\}|\{([^}]+)\}|\(\(\(([^)]+)\)\)\)|\(\(([^)]+)\)\)|\[\[([^\]]+)\]\]|\[([^\]]+)\]|\(([^)]+)\)|>([^\]]+)\])?/);
+    if(!m)return null;
+    var shape=(m[2]||m[3])?'diamond':(m[4]||m[5]||m[8])?'ellipse':'rect';
+    return node(m[1],m[2]||m[3]||m[4]||m[5]||m[6]||m[7]||m[8]||m[9],shape);}
+  String(code).split(/\n/).forEach(function(raw){
+    var line=raw.trim();
+    if(!line||/^(flowchart|graph|sequenceDiagram|%%|subgraph\b|end$|classDef\b|class\s|style\s|linkStyle\b|click\s|direction\b)/i.test(line))return;
+    line=line.replace(/:::[\w-]+/g,'').replace(/;$/,'');
+    var tokens=line.split(/\s*(-->|-\.->|==>|---|-\.-|===)\s*/);
+    if(tokens.length<3){parseRef(line);return;}
+    var prev=null,style='';
+    for(var i=0;i<tokens.length;i++){
+      var tok=tokens[i];
+      if(/^(-->|-\.->|==>|---|-\.-|===)$/.test(tok)){style=tok;continue;}
+      var label='',part=tok;
+      var lm=part.match(/^\|([^|]*)\|\s*(.*)$/);
+      if(lm){label=lm[1];part=lm[2];}
+      var lm2=part.match(/^(.*?)\s*--\s*([^-]+?)\s*$/);
+      if(!label&&prev&&lm2&&tokens[i+1]){/* label sits before arrow in next segment */}
+      part.split(/\s*&\s*/).forEach(function(p){
+        var id=parseRef(p);if(!id)return;
+        if(prev)edges.push({from:prev,to:id,label:label,
+          style:style==='-.->'||style==='-.-'?'dotted':style==='==>'||style==='==='?'thick':''});
+        prev=id;});
+    }
+  });
+  return {title:'Diagram',nodes:Object.keys(nodes).map(function(k){return nodes[k];}),edges:edges};
+};
+if(typeof DRAW_DIAGRAM!=='undefined')
+  DRAW_DIAGRAM.description+=' Layout is automatic top-down: give nodes+edges (shape rect/diamond/ellipse per node when useful) and short edge labels; feedback edges are routed around the side. Do not add coordinates.';
+/* fixed smaller window: centre short diagrams vertically in the 360px view */
+function centreViews(root){
+  (root||document).querySelectorAll('.board-view').forEach(function(view){
+    var pan=view.querySelector('.board-pan');if(!pan)return;
+    var h=pan.offsetHeight,vh=view.clientHeight||360;
+    pan.style.marginTop=(h&&h<vh?Math.round((vh-h)/2):0)+'px';
+    /* initial fit: whole diagram visible centred in fixed window once;
+       user then pans/pinch-zooms 10%-1000% freely (never refit) */
+    if(h>vh&&!view.dataset.fitDone&&pan.offsetWidth){
+      view.dataset.fitDone='1';
+      var k=Math.max(0.1,Math.min(1,vh/h));
+      if(view._pan){view._pan.scale=k;
+        view._pan.tx=Math.round((view.clientWidth-pan.offsetWidth*k)/2);
+        view._pan.ty=0;}
+      pan.style.transform='translate('+Math.round((view.clientWidth-pan.offsetWidth*k)/2)+'px,0px) scale('+k+')';
+      view.dataset.zoom=Math.round(k*100)+'%';}});}
+centreViews(document);
+if(window.MutationObserver)new MutationObserver(function(){centreViews(document);})
+  .observe(document.body,{childList:true,subtree:true});
+setInterval(function(){centreViews(document);},1200);
+try{renderChatForTarget();}catch(e){}
+setTimeout(function(){hydrateDiagrams(document);centreViews(document);},80);
 })();
 </script>
 </body>
