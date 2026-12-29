@@ -181,7 +181,8 @@ fun TopFloatingBar(
     showBack: Boolean,
     onLeftClick: () -> Unit,
     onCallClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showLeftButton: Boolean = true
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val frostedBorder = semantic.borderSubtle
@@ -192,17 +193,21 @@ fun TopFloatingBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CircularActionButton(
-            icon = if (showBack) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Menu,
-            contentDescription = stringResource(
-                if (showBack) R.string.cd_navigate_back else R.string.cd_open_menu
-            ),
-            onClick = onLeftClick,
-            containerColor = semantic.frostedContainer,
-            contentColor = if (semantic.isDark) Color.White else semantic.textPrimary,
-            borderColor = frostedBorder,
-            testTag = if (showBack) "top_back_button" else "top_menu_button"
-        )
+        if (showLeftButton) {
+            CircularActionButton(
+                icon = if (showBack) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Menu,
+                contentDescription = stringResource(
+                    if (showBack) R.string.cd_navigate_back else R.string.cd_open_menu
+                ),
+                onClick = onLeftClick,
+                containerColor = semantic.frostedContainer,
+                contentColor = if (semantic.isDark) Color.White else semantic.textPrimary,
+                borderColor = frostedBorder,
+                testTag = if (showBack) "top_back_button" else "top_menu_button"
+            )
+        } else {
+            Spacer(modifier = Modifier.size(48.dp))
+        }
         FrostedCallPillButton(
             contentDescription = stringResource(R.string.cd_voice_call),
             onClick = onCallClick,

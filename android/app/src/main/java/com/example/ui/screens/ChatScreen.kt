@@ -175,6 +175,7 @@ fun ChatScreen(
         ) {
             TopFloatingBar(
                 showBack = false,
+                showLeftButton = false,
                 onLeftClick = onOpenDrawer,
                 onCallClick = onOpenCall
             )

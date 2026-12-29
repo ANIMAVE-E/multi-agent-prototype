@@ -11,10 +11,21 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.AppDatabase
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatThreadEntity
+import com.example.data.network.AppUpdateInfo
+import com.example.ui.AppUpdateUiState
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.DrawerDestination
 import com.example.ui.components.MultiAgentDrawerContent
 import com.example.ui.screens.ChatScreen
@@ -64,7 +75,8 @@ class ChatScreenUiTest {
         assertTrue(composeRule.onAllNodesWithText("Main Agent").fetchSemanticsNodes().isNotEmpty())
         composeRule.onNodeWithText("Configure endpoint").assertIsDisplayed()
 
-        // 2. Top-right call pill is 58dp wide (non-circular pill)
+        // 2. Hamburger menu is removed on Chat only; top-right call pill remains 58dp wide
+        composeRule.onNodeWithTag("top_menu_button").assertDoesNotExist()
         val callBounds = composeRule.onNodeWithTag("top_call_button").getUnclippedBoundsInRoot()
         val callWidth = (callBounds.right - callBounds.left).value
         assertEquals(58f, callWidth, 1.5f)
@@ -154,7 +166,66 @@ class ChatScreenUiTest {
     }
 
     @Test
-    fun drawerContent_rendersAllNavigationAndSettingsControls() {
+    fun chatScreen_swipeFromLeftEdgeOpensDrawer() {
+        val agents = AppDatabase.defaultAgentSeeds()
+        val mainAgent = agents.first()
+
+        composeRule.setContent {
+            MultiAgentTheme(darkTheme = true) {
+                val drawerState = rememberDrawerState(DrawerValue.Closed)
+                Box(modifier = Modifier.size(width = 354.dp, height = 780.dp)) {
+                    ModalNavigationDrawer(
+                        drawerState = drawerState,
+                        gesturesEnabled = true,
+                        drawerContent = {
+                            MultiAgentDrawerContent(
+                                currentRoute = DrawerDestination.CHAT.route,
+                                threads = emptyList(),
+                                activeThreadId = null,
+                                isDarkTheme = true,
+                                onNavigate = {},
+                                onNewChat = {},
+                                onSelectThread = {},
+                                onDeleteThread = {},
+                                onToggleTheme = {},
+                                onClearDataClick = {},
+                                currentVersionName = "1.5.2",
+                                currentVersionCode = 40
+                            )
+                        }
+                    ) {
+                        ChatScreen(
+                            agents = agents,
+                            activeAgent = mainAgent,
+                            messages = emptyList(),
+                            isSending = false,
+                            prefillText = null,
+                            onPrefillConsumed = {},
+                            onOpenDrawer = {},
+                            onOpenCall = {},
+                            onSelectAgent = {},
+                            onOpenAgentSettings = {},
+                            onSendMessage = { _, _, _ -> }
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_menu_button").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("chat_composer_card").performTouchInput {
+            swipeRight(startX = 2f, endX = 300f)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Check for updates"))
+        composeRule.onNodeWithText("Check for updates").assertIsDisplayed()
+        composeRule.onNodeWithText("Version 1.5.2 (40)").assertIsDisplayed()
+    }
+
+    @Test
+    fun drawerContent_rendersAllNavigationAndSettingsUpdateControls() {
         val thread = ChatThreadEntity("t1", "Team check", "main-agent", 1000L, 1000L)
         composeRule.setContent {
             MultiAgentTheme(darkTheme = true) {
@@ -168,7 +239,10 @@ class ChatScreenUiTest {
                     onSelectThread = {},
                     onDeleteThread = {},
                     onToggleTheme = {},
-                    onClearDataClick = {}
+                    onClearDataClick = {},
+                    currentVersionName = "1.5.2",
+                    currentVersionCode = 40,
+                    updateUiState = AppUpdateUiState.UpToDate("1.5.2", 40)
                 )
             }
         }
@@ -179,5 +253,37 @@ class ChatScreenUiTest {
         composeRule.onNodeWithText("Team check").assertIsDisplayed()
         composeRule.onNodeWithText("Dark theme").assertIsDisplayed()
         composeRule.onNodeWithText("Clear saved data").assertIsDisplayed()
+        composeRule.onNodeWithText("Check for updates").assertIsDisplayed()
+        composeRule.onNodeWithText("Version 1.5.2 (40)").assertIsDisplayed()
+        composeRule.onNodeWithText("You are on the latest version").assertIsDisplayed()
+    }
+
+    @Test
+    fun appUpdateDialog_displaysDownloadProgressWhenDownloading() {
+        val info = AppUpdateInfo(
+            versionName = "1.6.0",
+            versionCode = 41,
+            directApkUrl = "https://github.com/ANIMAVE-E/multi-agent-prototype/releases/download/v1.6.0/app-release.apk"
+        )
+        composeRule.setContent {
+            MultiAgentTheme(darkTheme = true) {
+                AppUpdateDialog(
+                    state = AppUpdateUiState.Downloading(
+                        info = info,
+                        bytesDownloaded = 2L * 1024L * 1024L,
+                        totalBytes = 4L * 1024L * 1024L
+                    ),
+                    onDismiss = {},
+                    onDownload = {},
+                    onCancelDownload = {},
+                    onWaitingForPermission = {},
+                    onInstallerError = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Downloading update").assertIsDisplayed()
+        composeRule.onNodeWithTag("update_download_progress").assertIsDisplayed()
+        composeRule.onNodeWithText("Downloading APK… 50% (2.0 MB / 4.0 MB)").assertIsDisplayed()
     }
 }

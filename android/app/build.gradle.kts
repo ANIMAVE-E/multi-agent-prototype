@@ -14,8 +14,8 @@ android {
     applicationId = "in.neotech.multiagent"
     minSdk = 24
     targetSdk = 35
-    versionCode = 39
-    versionName = "1.5.1"
+    versionCode = 40
+    versionName = "1.5.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

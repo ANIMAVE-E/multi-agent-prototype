@@ -250,9 +250,12 @@ class MultiAgentRepository(
                 SimpleChatTurn(
                     role = "system",
                     content = """
-                        You are ${activeAgent.name}, the Leader. Access information: configured Employees are listed below, and a delegation block [[DELEGATE:Exact Employee Name]] question [[/DELEGATE]] is available in this app.
+                        You are ${activeAgent.name}, the Leader orchestrating a team of specialized Employee AI agents.
                         Configured employees:
                         $roster
+                        If the user asks to consult, ask, or delegate work to a specific employee, emit a single block:
+                        [[DELEGATE:Exact Employee Name]] concise question for the employee [[/DELEGATE]]
+                        Otherwise answer directly and concisely.
                     """.trimIndent()
                 )
             )
@@ -260,7 +263,7 @@ class MultiAgentRepository(
             turns.add(
                 SimpleChatTurn(
                     role = "system",
-                    content = "You are ${activeAgent.name} (${activeAgent.role})."
+                    content = "You are ${activeAgent.name} (${activeAgent.role}). Answer clearly and concisely."
                 )
             )
         }
@@ -299,7 +302,7 @@ class MultiAgentRepository(
                 agentId = activeAgent.id,
                 agentLabel = activeAgent.role,
                 modelId = activeAgent.selectedModel.ifBlank { "not configured" },
-                content = "${activeAgent.provider} · ${activeAgent.selectedModel.ifBlank { "no model" }} — " + (primaryRes.error ?: "Request failed. Check Agent Settings."),
+                content = primaryRes.error ?: "Request failed. Check Agent Settings.",
                 latencyMs = primaryRes.latencyMs,
                 createdAt = callTime
             )

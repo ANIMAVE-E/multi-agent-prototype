@@ -17,4 +17,5 @@
     <string name="cd_switch_agent">Switch active agent</string>
     <string name="cd_open_chats">Open saved chats</string>
     <string name="cd_delete_item">Delete item</string>
+    <string name="cd_check_updates">Check for app updates</string>
 </resources>

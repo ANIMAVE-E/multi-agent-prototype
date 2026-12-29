@@ -35,6 +35,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.ui.AppViewModel
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.DrawerDestination
 import com.example.ui.components.MultiAgentDrawerContent
 import com.example.ui.components.VoiceSessionSheet
@@ -93,6 +94,8 @@ private fun MultiAgentRootApp(
     val batchElapsedSeconds by vm.batchElapsedSeconds.collectAsStateWithLifecycle()
     val testingMcpIds by vm.testingMcpIds.collectAsStateWithLifecycle()
     val snackbarMessage by vm.snackbarMessage.collectAsStateWithLifecycle()
+    val updateUiState by vm.updateUiState.collectAsStateWithLifecycle()
+    val showUpdateDialog by vm.showUpdateDialog.collectAsStateWithLifecycle()
 
     var showVoiceSheet by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
@@ -151,6 +154,14 @@ private fun MultiAgentRootApp(
                 onClearDataClick = {
                     scope.launch { drawerState.close() }
                     showClearDataDialog = true
+                },
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                updateUiState = updateUiState,
+                onCheckForUpdatesClick = { vm.checkForUpdates() },
+                onOpenUpdateDialog = {
+                    scope.launch { drawerState.close() }
+                    vm.openUpdateDialog()
                 }
             )
         }
@@ -282,6 +293,17 @@ private fun MultiAgentRootApp(
                 navigateTopLevel(DrawerDestination.CHAT.route)
                 vm.sendChatMessage(text)
             }
+        )
+    }
+
+    if (showUpdateDialog) {
+        AppUpdateDialog(
+            state = updateUiState,
+            onDismiss = { vm.dismissUpdateDialog() },
+            onDownload = { vm.downloadAvailableUpdate() },
+            onCancelDownload = { vm.cancelUpdateDownload() },
+            onWaitingForPermission = { vm.setWaitingForInstallPermission(it) },
+            onInstallerError = { vm.onInstallerError(it) }
         )
     }
 

@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.AgentEntity
 import com.example.data.local.AppDatabase
 import com.example.data.local.AppPreferences
@@ -11,6 +12,10 @@ import com.example.data.local.ChatThreadEntity
 import com.example.data.local.McpServerEntity
 import com.example.data.local.ModelEntryEntity
 import com.example.data.local.TelemetryEventEntity
+import com.example.data.network.ApkDownloadResult
+import com.example.data.network.AppUpdateInfo
+import com.example.data.network.AppUpdateManager
+import com.example.data.network.UpdateCheckResult
 import com.example.data.repository.MultiAgentRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -29,12 +34,38 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.UUID
 
+sealed class AppUpdateUiState {
+    data object Idle : AppUpdateUiState()
+    data object Checking : AppUpdateUiState()
+    data class UpToDate(val versionName: String, val versionCode: Int) : AppUpdateUiState()
+    data class Available(val info: AppUpdateInfo) : AppUpdateUiState()
+    data class Downloading(
+        val info: AppUpdateInfo,
+        val bytesDownloaded: Long,
+        val totalBytes: Long
+    ) : AppUpdateUiState() {
+        val progressFraction: Float?
+            get() = if (totalBytes > 0L) {
+                (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+                null
+            }
+    }
+    data class ReadyToInstall(
+        val info: AppUpdateInfo,
+        val apkFilePath: String,
+        val waitingForInstallPermission: Boolean = false
+    ) : AppUpdateUiState()
+    data class Error(val message: String, val info: AppUpdateInfo? = null) : AppUpdateUiState()
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     val repo = MultiAgentRepository(
         db = AppDatabase.getInstance(application),
         prefs = AppPreferences(application)
     )
+    private val updateManager = AppUpdateManager()
 
     val isDarkTheme: StateFlow<Boolean> = repo.isDarkTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -93,8 +124,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    private val _updateUiState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
+    val updateUiState: StateFlow<AppUpdateUiState> = _updateUiState.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
     private var batchTestJob: Job? = null
     private var batchTimerJob: Job? = null
+    private var updateDownloadJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -411,6 +449,109 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             repo.clearAllSavedData()
             _snackbarMessage.value = "All saved data cleared"
         }
+    }
+
+    fun checkForUpdates() {
+        val current = _updateUiState.value
+        if (current is AppUpdateUiState.Checking || current is AppUpdateUiState.Downloading) return
+
+        viewModelScope.launch {
+            _updateUiState.value = AppUpdateUiState.Checking
+            when (val res = updateManager.checkForUpdates(BuildConfig.VERSION_CODE)) {
+                is UpdateCheckResult.Available -> {
+                    _updateUiState.value = AppUpdateUiState.Available(res.info)
+                    _showUpdateDialog.value = true
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _updateUiState.value = AppUpdateUiState.UpToDate(
+                        versionName = BuildConfig.VERSION_NAME,
+                        versionCode = BuildConfig.VERSION_CODE
+                    )
+                }
+                is UpdateCheckResult.Error -> {
+                    _updateUiState.value = AppUpdateUiState.Error(message = res.message)
+                }
+            }
+        }
+    }
+
+    fun downloadAvailableUpdate() {
+        val info = when (val state = _updateUiState.value) {
+            is AppUpdateUiState.Available -> state.info
+            is AppUpdateUiState.Error -> state.info
+            else -> null
+        } ?: return
+
+        if (updateDownloadJob?.isActive == true) return
+        _showUpdateDialog.value = true
+
+        updateDownloadJob = viewModelScope.launch {
+            _updateUiState.value = AppUpdateUiState.Downloading(
+                info = info,
+                bytesDownloaded = 0L,
+                totalBytes = -1L
+            )
+            val result = updateManager.downloadApk(
+                apkUrl = info.directApkUrl,
+                cacheDir = getApplication<Application>().cacheDir
+            ) { bytesRead, totalBytes ->
+                _updateUiState.value = AppUpdateUiState.Downloading(
+                    info = info,
+                    bytesDownloaded = bytesRead,
+                    totalBytes = totalBytes
+                )
+            }
+            when (result) {
+                is ApkDownloadResult.Success -> {
+                    _updateUiState.value = AppUpdateUiState.ReadyToInstall(
+                        info = info,
+                        apkFilePath = result.apkFile.absolutePath,
+                        waitingForInstallPermission = false
+                    )
+                }
+                is ApkDownloadResult.Error -> {
+                    _updateUiState.value = AppUpdateUiState.Error(
+                        message = result.message,
+                        info = info
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        val state = _updateUiState.value
+        if (state is AppUpdateUiState.Downloading) {
+            _updateUiState.value = AppUpdateUiState.Available(state.info)
+        }
+        _showUpdateDialog.value = false
+    }
+
+    fun openUpdateDialog() {
+        _showUpdateDialog.value = true
+    }
+
+    fun dismissUpdateDialog() {
+        if (_updateUiState.value is AppUpdateUiState.Downloading) {
+            cancelUpdateDownload()
+        } else {
+            _showUpdateDialog.value = false
+        }
+    }
+
+    fun setWaitingForInstallPermission(waiting: Boolean) {
+        val state = _updateUiState.value
+        if (state is AppUpdateUiState.ReadyToInstall) {
+            _updateUiState.value = state.copy(waitingForInstallPermission = waiting)
+        }
+    }
+
+    fun onInstallerError(message: String) {
+        val state = _updateUiState.value
+        val info = (state as? AppUpdateUiState.ReadyToInstall)?.info
+        _updateUiState.value = AppUpdateUiState.Error(message = message, info = info)
     }
 
     fun isInsecureHttpUrl(url: String): Boolean = repo.client.isInsecureRemoteHttp(url)

@@ -60,6 +60,7 @@ class AllScreensSmokeUiTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Employees").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_menu_button").assertIsDisplayed()
         composeRule.onNodeWithTag("employees_test_all_button").assertIsDisplayed()
         composeRule.onNodeWithTag("agent_settings_btn_main-agent").assertIsDisplayed()
         composeRule.onNodeWithText("Main Agent").assertIsDisplayed()

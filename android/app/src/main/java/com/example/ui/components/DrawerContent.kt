@@ -3,7 +3,9 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,12 +28,14 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Power
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Power
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,8 +59,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.local.ChatThreadEntity
+import com.example.ui.AppUpdateUiState
 import com.example.ui.theme.MultiAgentThemeTokens
 
 enum class DrawerDestination(
@@ -81,7 +87,12 @@ fun MultiAgentDrawerContent(
     onSelectThread: (ChatThreadEntity) -> Unit,
     onDeleteThread: (String) -> Unit,
     onToggleTheme: () -> Unit,
-    onClearDataClick: () -> Unit
+    onClearDataClick: () -> Unit,
+    currentVersionName: String = BuildConfig.VERSION_NAME,
+    currentVersionCode: Int = BuildConfig.VERSION_CODE,
+    updateUiState: AppUpdateUiState = AppUpdateUiState.Idle,
+    onCheckForUpdatesClick: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {}
 ) {
     val semantic = MultiAgentThemeTokens.semantic
 
@@ -101,32 +112,34 @@ fun MultiAgentDrawerContent(
                 )
             }
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxHeight()
+                .fillMaxWidth()
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
         ) {
             // Header
-            Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = semantic.textPrimary
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.app_subtitle_prototype),
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
-                    color = semantic.textSecondary
-                )
+            item(key = "header") {
+                Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = semantic.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.app_subtitle_prototype),
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
+                        color = semantic.textSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
             // Primary Navigation
-            DrawerDestination.entries.forEach { dest ->
+            items(DrawerDestination.entries, key = { "nav_${it.route}" }) { dest ->
                 val selected = currentRoute == dest.route
                 val icon = when (dest) {
                     DrawerDestination.CHAT -> if (selected) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline
@@ -144,168 +157,279 @@ fun MultiAgentDrawerContent(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Text(
-                text = "CHATS",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.5.sp),
-                color = semantic.textSecondary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-            )
-
-            // + New chat button
-            Surface(
-                onClick = onNewChat,
-                shape = RoundedCornerShape(14.dp),
-                color = semantic.inputContainer,
-                border = BorderStroke(1.dp, semantic.borderSubtle),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("drawer_new_chat_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            // Chats Section Header + New Chat Button
+            item(key = "chats_header") {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "CHATS",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.5.sp),
+                    color = semantic.textSecondary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+                Surface(
+                    onClick = onNewChat,
+                    shape = RoundedCornerShape(14.dp),
+                    color = semantic.inputContainer,
+                    border = BorderStroke(1.dp, semantic.borderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("drawer_new_chat_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = semantic.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "New chat",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = semantic.textPrimary
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = semantic.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "New chat",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = semantic.textPrimary
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
             // Saved Chats List
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(threads, key = { it.id }) { thread ->
-                    val isSelected = thread.id == activeThreadId && currentRoute == DrawerDestination.CHAT.route
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) semantic.pillContainer else Color.Transparent,
+            items(threads, key = { it.id }) { thread ->
+                val isSelected = thread.id == activeThreadId && currentRoute == DrawerDestination.CHAT.route
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) semantic.pillContainer else Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectThread(thread) }
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onSelectThread(thread) }
+                            .padding(start = 12.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
+                        Text(
+                            text = thread.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isSelected) semantic.textPrimary else semantic.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = thread.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isSelected) semantic.textPrimary else semantic.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(vertical = 12.dp)
+                                .weight(1f)
+                                .padding(vertical = 12.dp)
+                        )
+                        IconButton(onClick = { onDeleteThread(thread.id) }) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = stringResource(R.string.cd_delete_item),
+                                tint = semantic.textTertiary,
+                                modifier = Modifier.size(16.dp)
                             )
-                            IconButton(onClick = { onDeleteThread(thread.id) }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = stringResource(R.string.cd_delete_item),
-                                    tint = semantic.textTertiary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
                         }
                     }
                 }
             }
 
-            HorizontalDivider(color = semantic.borderSubtle, thickness = 1.dp)
-            Spacer(modifier = Modifier.height(14.dp))
+            // Settings Section (Theme, Clear Data, Version + Check for Updates)
+            item(key = "settings_section") {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = semantic.borderSubtle, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(12.dp))
 
-            Text(
-                text = "SETTINGS",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.5.sp),
-                color = semantic.textSecondary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+                Text(
+                    text = "SETTINGS",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.5.sp),
+                    color = semantic.textSecondary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
 
-            // Dark / Light Theme Toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onToggleTheme)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("drawer_theme_toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isDarkTheme) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
-                        contentDescription = null,
-                        tint = semantic.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = if (isDarkTheme) "Dark theme" else "Light theme",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = semantic.textPrimary
+                // Dark / Light Theme Toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onToggleTheme)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("drawer_theme_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
+                            contentDescription = null,
+                            tint = semantic.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = if (isDarkTheme) "Dark theme" else "Light theme",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = semantic.textPrimary
+                        )
+                    }
+                    Switch(
+                        checked = isDarkTheme,
+                        onCheckedChange = { onToggleTheme() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = semantic.userBubbleContent,
+                            checkedTrackColor = semantic.userBubbleContainer,
+                            uncheckedThumbColor = semantic.textSecondary,
+                            uncheckedTrackColor = semantic.pillContainer
+                        )
                     )
                 }
-                Switch(
-                    checked = isDarkTheme,
-                    onCheckedChange = { onToggleTheme() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = semantic.userBubbleContent,
-                        checkedTrackColor = semantic.userBubbleContainer,
-                        uncheckedThumbColor = semantic.textSecondary,
-                        uncheckedTrackColor = semantic.pillContainer
-                    )
-                )
-            }
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-            // Clear saved data button
-            Surface(
-                onClick = onClearDataClick,
-                shape = RoundedCornerShape(14.dp),
-                color = semantic.inputContainer,
-                border = BorderStroke(1.dp, semantic.borderSubtle),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("drawer_clear_data_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Clear saved data button
+                Surface(
+                    onClick = onClearDataClick,
+                    shape = RoundedCornerShape(14.dp),
+                    color = semantic.inputContainer,
+                    border = BorderStroke(1.dp, semantic.borderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("drawer_clear_data_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        tint = semantic.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = semantic.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Clear saved data",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = semantic.textPrimary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // App Version & Check for Updates
+                val openDialogInsteadOfChecking = updateUiState is AppUpdateUiState.Available ||
+                    updateUiState is AppUpdateUiState.Downloading ||
+                    updateUiState is AppUpdateUiState.ReadyToInstall ||
+                    (updateUiState is AppUpdateUiState.Error && updateUiState.info != null)
+
+                Surface(
+                    onClick = {
+                        if (openDialogInsteadOfChecking) {
+                            onOpenUpdateDialog()
+                        } else {
+                            onCheckForUpdatesClick()
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = semantic.inputContainer,
+                    border = BorderStroke(1.dp, semantic.borderSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("drawer_check_updates_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (updateUiState is AppUpdateUiState.Checking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = semantic.textPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.SystemUpdate,
+                                    contentDescription = stringResource(R.string.cd_check_updates),
+                                    tint = semantic.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "Check for updates",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = semantic.textPrimary
+                                )
+                                Text(
+                                    text = "Version $currentVersionName ($currentVersionCode)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = semantic.textSecondary
+                                )
+                            }
+                        }
+
+                        val badgeText = when (updateUiState) {
+                            is AppUpdateUiState.Available -> "Update"
+                            is AppUpdateUiState.Downloading -> {
+                                val pct = updateUiState.progressFraction?.let { "${(it * 100).toInt()}%" } ?: "..."
+                                pct
+                            }
+                            is AppUpdateUiState.ReadyToInstall -> "Install"
+                            else -> null
+                        }
+                        if (badgeText != null) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = semantic.greenContainer,
+                                border = BorderStroke(1.dp, semantic.green.copy(alpha = 0.5f))
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                    Text(
+                                        text = badgeText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = semantic.green
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val statusLine: Pair<String, Color>? = when (updateUiState) {
+                    is AppUpdateUiState.Checking -> "Checking for updates…" to semantic.textSecondary
+                    is AppUpdateUiState.UpToDate -> "You are on the latest version" to semantic.green
+                    is AppUpdateUiState.Available ->
+                        "Update available: v${updateUiState.info.versionName} (${updateUiState.info.versionCode})" to semantic.amber
+                    is AppUpdateUiState.Downloading ->
+                        "Downloading v${updateUiState.info.versionName}…" to semantic.textPrimary
+                    is AppUpdateUiState.ReadyToInstall ->
+                        "Update v${updateUiState.info.versionName} ready to install" to semantic.green
+                    is AppUpdateUiState.Error -> updateUiState.message to semantic.red
+                    is AppUpdateUiState.Idle -> null
+                }
+
+                if (statusLine != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Clear saved data",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = semantic.textPrimary
+                        text = statusLine.first,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusLine.second,
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .testTag("drawer_update_status_text")
                     )
                 }
             }
