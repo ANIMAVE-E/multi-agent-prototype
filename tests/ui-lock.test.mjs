@@ -121,6 +121,9 @@ check('model picker tick white circle black icon', html.includes('#modelMenu but
 check('settings dropdowns custom cards no datalist', !html.includes('<datalist') && ['providerMenu','modelDDMenu','effortMenu','data-dd-provider','data-dd-model','data-dd-effort'].every(x=>html.includes(x)) && readFileSync('UI.env','utf8').includes('SETTINGS_DROPDOWNS=Provider Model Effort'));
 check('attachment real picker read seen delegated', ['attachInput','readAttachment','extractPdfText','attachmentContext(currentAttachments)','withImages','image_url','input_image'].every(x=>html.includes(x)) && !html.includes('Attach files — comes with the real build'));
 check('activity tick green circle', html.includes('.activity.is-done .arr{background:#22C55E;color:#fff;border-radius:50%'));
+check('interactive board card in chat', ['board-card','board-tools','BOARD_TOOLS','mountBoard','boardPointer','multi-agent-boards','data-tool','Expand'].every(x=>html.includes(x)));
+check('board tools pencil shapes arrow text eraser colours', ['pencil','ellipse','diamond','arrow','eraser','BOARD_COLORS','pinch'].every(x=>html.includes(x)));
+check('rich chat cards table code chart', ['rich-card','rich-table','code-card','chart-card','draw_chart','DRAW_CHART','data-rich','Preview'].every(x=>html.includes(x)));
 console.log('index sha256:', createHash('sha256').update(html).digest('hex'));
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
