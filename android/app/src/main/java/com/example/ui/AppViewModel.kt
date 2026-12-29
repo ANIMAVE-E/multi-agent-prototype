@@ -1,0 +1,430 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.AgentEntity
+import com.example.data.local.AppDatabase
+import com.example.data.local.AppPreferences
+import com.example.data.local.ChatMessageEntity
+import com.example.data.local.ChatThreadEntity
+import com.example.data.local.McpServerEntity
+import com.example.data.local.ModelEntryEntity
+import com.example.data.local.TelemetryEventEntity
+import com.example.data.repository.MultiAgentRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.UUID
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    val repo = MultiAgentRepository(
+        db = AppDatabase.getInstance(application),
+        prefs = AppPreferences(application)
+    )
+
+    val isDarkTheme: StateFlow<Boolean> = repo.isDarkTheme
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val agents: StateFlow<List<AgentEntity>> = repo.agents
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allModels: StateFlow<List<ModelEntryEntity>> = repo.allModels
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val threads: StateFlow<List<ChatThreadEntity>> = repo.threads
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allMessages: StateFlow<List<ChatMessageEntity>> = repo.allMessages
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val telemetry: StateFlow<List<TelemetryEventEntity>> = repo.telemetry
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val mcpServers: StateFlow<List<McpServerEntity>> = repo.mcpServers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeThreadId: StateFlow<String?> = repo.activeThreadId
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeAgentId: StateFlow<String> = repo.activeAgentId
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "main-agent")
+
+    val currentMessages: StateFlow<List<ChatMessageEntity>> = activeThreadId
+        .flatMapLatest { id ->
+            if (id.isNullOrBlank()) flowOf(emptyList()) else repo.observeMessages(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _isSendingMessage = MutableStateFlow(false)
+    val isSendingMessage: StateFlow<Boolean> = _isSendingMessage.asStateFlow()
+
+    private val _testingAgentIds = MutableStateFlow<Set<String>>(emptySet())
+    val testingAgentIds: StateFlow<Set<String>> = _testingAgentIds.asStateFlow()
+
+    private val _isTestingAllAgents = MutableStateFlow(false)
+    val isTestingAllAgents: StateFlow<Boolean> = _isTestingAllAgents.asStateFlow()
+
+    private val _isFetchingModels = MutableStateFlow(false)
+    val isFetchingModels: StateFlow<Boolean> = _isFetchingModels.asStateFlow()
+
+    private val _batchTestingAgentId = MutableStateFlow<String?>(null)
+    val batchTestingAgentId: StateFlow<String?> = _batchTestingAgentId.asStateFlow()
+
+    private val _batchElapsedSeconds = MutableStateFlow(0)
+    val batchElapsedSeconds: StateFlow<Int> = _batchElapsedSeconds.asStateFlow()
+
+    private val _testingMcpIds = MutableStateFlow<Set<String>>(emptySet())
+    val testingMcpIds: StateFlow<Set<String>> = _testingMcpIds.asStateFlow()
+
+    private val _snackbarMessage = MutableStateFlow<String?>(null)
+    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private var batchTestJob: Job? = null
+    private var batchTimerJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repo.ensureSeeded()
+        }
+    }
+
+    fun consumeSnackbar() {
+        _snackbarMessage.value = null
+    }
+
+    fun postMessage(text: String) {
+        _snackbarMessage.value = text
+    }
+
+    fun toggleTheme() {
+        viewModelScope.launch {
+            repo.setDarkTheme(!isDarkTheme.value)
+        }
+    }
+
+    fun startNewChat(targetAgentId: String = "main-agent") {
+        viewModelScope.launch {
+            repo.createNewThread(targetAgentId)
+        }
+    }
+
+    fun selectThread(thread: ChatThreadEntity) {
+        viewModelScope.launch {
+            repo.setActiveThreadId(thread.id)
+            repo.setActiveAgentId(thread.targetAgentId)
+        }
+    }
+
+    fun deleteThread(threadId: String) {
+        viewModelScope.launch {
+            repo.deleteThread(threadId)
+            if (activeThreadId.value == threadId) {
+                repo.setActiveThreadId(null)
+            }
+        }
+    }
+
+    fun selectActiveAgent(agentId: String) {
+        viewModelScope.launch {
+            repo.setActiveAgentId(agentId)
+        }
+    }
+
+    fun openChatWithAgent(agentId: String) {
+        viewModelScope.launch {
+            val existing = threads.value.firstOrNull { it.targetAgentId == agentId }
+            if (existing != null) {
+                repo.setActiveThreadId(existing.id)
+                repo.setActiveAgentId(agentId)
+            } else {
+                val agentName = agents.value.firstOrNull { it.id == agentId }?.name ?: "Agent"
+                repo.createNewThread(agentId, "$agentName chat")
+            }
+        }
+    }
+
+    fun sendChatMessage(
+        text: String,
+        attachmentName: String? = null,
+        attachmentMimeType: String? = null
+    ) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() && attachmentName.isNullOrBlank()) return
+        if (_isSendingMessage.value) return
+
+        viewModelScope.launch {
+            _isSendingMessage.value = true
+            try {
+                val agent = agents.value.firstOrNull { it.id == activeAgentId.value }
+                    ?: agents.value.firstOrNull()
+                if (agent == null) {
+                    _snackbarMessage.value = "No agent available."
+                    return@launch
+                }
+                val currentThread = threads.value.firstOrNull { it.id == activeThreadId.value }
+                    ?: repo.createNewThread(agent.id, trimmed.take(36).ifBlank { "New chat" })
+
+                repo.sendMessageWithDelegation(
+                    thread = currentThread,
+                    activeAgent = agent,
+                    allAgents = agents.value,
+                    promptText = trimmed.ifBlank { "Inspect attached file: $attachmentName" },
+                    attachmentName = attachmentName,
+                    attachmentMimeType = attachmentMimeType
+                )
+            } finally {
+                _isSendingMessage.value = false
+            }
+        }
+    }
+
+    fun testAgent(agent: AgentEntity) {
+        if (_testingAgentIds.value.contains(agent.id)) return
+        viewModelScope.launch {
+            _testingAgentIds.value = _testingAgentIds.value + agent.id
+            try {
+                val res = repo.pingAndRecordAgent(agent)
+                _snackbarMessage.value = if (res.success) {
+                    "${agent.name}: Passed · ${formatLatency(res.latencyMs)}"
+                } else {
+                    "${agent.name}: ${res.error ?: "Failed"}"
+                }
+            } finally {
+                _testingAgentIds.value = _testingAgentIds.value - agent.id
+            }
+        }
+    }
+
+    fun testAllAgents() {
+        if (_isTestingAllAgents.value) return
+        viewModelScope.launch {
+            _isTestingAllAgents.value = true
+            val all = agents.value
+            _testingAgentIds.value = all.map { it.id }.toSet()
+            try {
+                val sem = Semaphore(3)
+                var passed = 0
+                all.map { agent ->
+                    async {
+                        sem.withPermit {
+                            val res = repo.pingAndRecordAgent(agent)
+                            if (res.success) passed++
+                            _testingAgentIds.value = _testingAgentIds.value - agent.id
+                        }
+                    }
+                }.awaitAll()
+                _snackbarMessage.value = "Tested ${all.size} agents · $passed passed"
+            } finally {
+                _testingAgentIds.value = emptySet()
+                _isTestingAllAgents.value = false
+            }
+        }
+    }
+
+    fun saveChatbotLink(agent: AgentEntity, rawUrl: String) {
+        viewModelScope.launch {
+            val res = repo.verifyChatbotLink(agent, rawUrl)
+            _snackbarMessage.value = if (res.success) {
+                "Chatbot link verified (${formatLatency(res.latencyMs)})"
+            } else {
+                "Link saved, check failed: ${res.error ?: "unreachable"}"
+            }
+        }
+    }
+
+    fun addEmployee(name: String) {
+        viewModelScope.launch {
+            val created = repo.addEmployee(name)
+            _snackbarMessage.value = "Added ${created.name}"
+        }
+    }
+
+    fun deleteEmployee(agentId: String) {
+        viewModelScope.launch {
+            repo.deleteAgent(agentId)
+            _snackbarMessage.value = "Employee removed"
+        }
+    }
+
+    fun saveAgentConfig(agent: AgentEntity) {
+        viewModelScope.launch {
+            repo.saveAgent(agent)
+            _snackbarMessage.value = "Saved ${agent.name}"
+        }
+    }
+
+    fun refreshModelsForAgent(draftAgent: AgentEntity, onDone: ((String) -> Unit)? = null) {
+        if (_isFetchingModels.value) return
+        viewModelScope.launch {
+            _isFetchingModels.value = true
+            try {
+                repo.saveAgent(draftAgent)
+                val res = repo.fetchAndStoreModels(draftAgent)
+                val msg = when {
+                    res.error != null -> "Model load failed: ${res.error}"
+                    res.models.isEmpty() -> "Endpoint returned 0 models."
+                    else -> "Loaded ${res.models.size} models (${formatLatency(res.latencyMs)})"
+                }
+                _snackbarMessage.value = msg
+                onDone?.invoke(msg)
+            } finally {
+                _isFetchingModels.value = false
+            }
+        }
+    }
+
+    fun startOrStopBatchModelTest(draftAgent: AgentEntity, models: List<ModelEntryEntity>) {
+        if (_batchTestingAgentId.value != null) {
+            stopBatchModelTest()
+            return
+        }
+        if (models.isEmpty()) {
+            _snackbarMessage.value = "Load models first before testing."
+            return
+        }
+        batchTestJob = viewModelScope.launch {
+            repo.saveAgent(draftAgent)
+            _batchTestingAgentId.value = draftAgent.id
+            _batchElapsedSeconds.value = 0
+            batchTimerJob?.cancel()
+            batchTimerJob = launch {
+                while (true) {
+                    delay(1000L)
+                    _batchElapsedSeconds.value += 1
+                }
+            }
+            try {
+                val semaphore = Semaphore(6)
+                models.map { entry ->
+                    async {
+                        semaphore.withPermit {
+                            repo.pingAndRecordModelEntry(draftAgent, entry)
+                        }
+                    }
+                }.awaitAll()
+                _snackbarMessage.value = "Finished testing ${models.size} models"
+            } finally {
+                batchTimerJob?.cancel()
+                _batchTestingAgentId.value = null
+            }
+        }
+    }
+
+    fun stopBatchModelTest() {
+        batchTestJob?.cancel()
+        batchTimerJob?.cancel()
+        _batchTestingAgentId.value = null
+    }
+
+    fun addMcpServer(server: McpServerEntity) {
+        viewModelScope.launch {
+            repo.saveMcpServer(server)
+            _snackbarMessage.value = "Added MCP server: ${server.name}"
+        }
+    }
+
+    fun toggleMcpEnabled(server: McpServerEntity, enabled: Boolean) {
+        viewModelScope.launch {
+            repo.saveMcpServer(server.copy(isEnabled = enabled))
+        }
+    }
+
+    fun testMcpServer(server: McpServerEntity) {
+        if (_testingMcpIds.value.contains(server.id)) return
+        viewModelScope.launch {
+            _testingMcpIds.value = _testingMcpIds.value + server.id
+            try {
+                val res = repo.testAndRecordMcpServer(server)
+                _snackbarMessage.value = if (res.success) {
+                    "${server.name}: Connected · ${res.toolsCount} tools"
+                } else {
+                    "${server.name}: ${res.error ?: "Failed"}"
+                }
+            } finally {
+                _testingMcpIds.value = _testingMcpIds.value - server.id
+            }
+        }
+    }
+
+    fun deleteMcpServer(id: String) {
+        viewModelScope.launch {
+            repo.deleteMcpServer(id)
+            _snackbarMessage.value = "MCP server removed"
+        }
+    }
+
+    fun importMcpJson(rawJson: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            val parsed = repo.parseMcpJson(rawJson)
+            if (parsed.error != null) {
+                _snackbarMessage.value = parsed.error
+                return@launch
+            }
+            repo.saveMcpServers(parsed.servers)
+            _snackbarMessage.value = "Imported ${parsed.servers.size} MCP server(s)"
+            onSuccess()
+        }
+    }
+
+    fun connectStudyLabBoard(link: String, surface: String) {
+        val trimmed = link.trim()
+        if (trimmed.isEmpty()) {
+            _snackbarMessage.value = "Paste a board connect link first."
+            return
+        }
+        val server = McpServerEntity(
+            id = "study-lab-board",
+            name = "Study Lab Board",
+            transport = "STREAMABLE_HTTP",
+            serverUrl = trimmed,
+            isBoardConnector = true,
+            boardSurface = surface
+        )
+        viewModelScope.launch {
+            repo.saveMcpServer(server)
+            val res = repo.testAndRecordMcpServer(server)
+            _snackbarMessage.value = if (res.success) {
+                "Study Lab Board connected"
+            } else {
+                "Board link saved (check failed: ${res.error ?: "unreachable"})"
+            }
+        }
+    }
+
+    fun clearSavedData() {
+        stopBatchModelTest()
+        viewModelScope.launch {
+            repo.clearAllSavedData()
+            _snackbarMessage.value = "All saved data cleared"
+        }
+    }
+
+    fun isInsecureHttpUrl(url: String): Boolean = repo.client.isInsecureRemoteHttp(url)
+
+    companion object {
+        fun formatLatency(ms: Long?): String {
+            if (ms == null || ms <= 0L) return "—"
+            return if (ms < 1000L) "${ms}ms" else String.format("%.1fs", ms / 1000.0)
+        }
+
+        fun formatCompactTokens(tokens: Int): String = when {
+            tokens >= 1_000_000 -> String.format("%.1fM", tokens / 1_000_000.0)
+            tokens >= 1_000 -> String.format("%.1fk", tokens / 1_000.0)
+            else -> tokens.toString()
+        }
+    }
+}

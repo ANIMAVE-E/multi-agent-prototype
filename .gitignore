@@ -8,3 +8,11 @@ keystore/
 keystore.properties
 .env
 *.log
+
+local.properties
+*.apk
+android/app/build/
+android/build/
+
+android/app/src/main/res/font/*.ttf
+android/app/src/main/res/drawable/ic_launcher_fg_art.png

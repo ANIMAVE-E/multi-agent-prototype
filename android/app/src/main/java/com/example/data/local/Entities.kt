@@ -1,0 +1,137 @@
+package com.example.data.local
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "agents")
+data class AgentEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val role: String, // "Leader" or "Employee"
+    val iconType: String, // "cpu", "sparkle", "split"
+    val provider: String,
+    val baseUrl: String,
+    val apiKey: String,
+    val selectedModel: String,
+    val thinkingEffort: String, // "Low", "Medium", "High"
+    val chatbotLink: String = "",
+    val chatbotVerified: Boolean = false,
+    val chatbotLastStatus: String = "not checked", // "not checked", "ok", "failed"
+    val lastPingPassed: Boolean? = null,
+    val lastPingLatencyMs: Long? = null,
+    val lastPingError: String? = null,
+    val lastActiveAt: Long? = null,
+    val sortOrder: Int = 0,
+    val isDefault: Boolean = false
+) {
+    val isLeader: Boolean get() = role.equals("Leader", ignoreCase = true)
+    val isConfigured: Boolean
+        get() = baseUrl.isNotBlank() && selectedModel.isNotBlank() &&
+            (apiKey.isNotBlank() || baseUrl.contains("localhost") || baseUrl.contains("127.0.0.1"))
+    val isReady: Boolean get() = isConfigured && lastPingPassed == true
+}
+
+@Entity(
+    tableName = "model_entries",
+    primaryKeys = ["agentId", "modelId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = AgentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["agentId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("agentId")]
+)
+data class ModelEntryEntity(
+    val agentId: String,
+    val modelId: String,
+    val category: String, // "Fast everyday", "Light & cheap", "Best overall", "Other"
+    val description: String = "",
+    val supportsVision: Boolean = false,
+    val testStatus: String = "UNTESTED", // "UNTESTED", "WORKING", "FAILED", "TIMEOUT"
+    val latencyMs: Long? = null,
+    val errorCode: String? = null,
+    val lastTestedAt: Long? = null
+)
+
+@Entity(tableName = "chat_threads")
+data class ChatThreadEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val targetAgentId: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Entity(
+    tableName = "chat_messages",
+    foreignKeys = [
+        ForeignKey(
+            entity = ChatThreadEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["threadId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("threadId")]
+)
+data class ChatMessageEntity(
+    @PrimaryKey val id: String,
+    val threadId: String,
+    val senderType: String, // "USER", "AGENT", "ERROR"
+    val agentId: String? = null,
+    val agentLabel: String = "",
+    val modelId: String = "",
+    val content: String,
+    val attachmentName: String? = null,
+    val attachmentMimeType: String? = null,
+    val delegationSummary: String? = null,
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val latencyMs: Long = 0,
+    val createdAt: Long
+)
+
+@Entity(
+    tableName = "telemetry_events",
+    indices = [Index("agentId"), Index("timestamp")]
+)
+data class TelemetryEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val agentId: String,
+    val modelId: String,
+    val callType: String, // "CHAT", "PING", "DELEGATION", "MODEL_LIST"
+    val success: Boolean,
+    val statusCode: Int? = null,
+    val latencyMs: Long = 0,
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val wasDelegated: Boolean = false,
+    val viaChatbot: Boolean = false,
+    val timestamp: Long
+)
+
+@Entity(tableName = "mcp_servers")
+data class McpServerEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val transport: String, // "STREAMABLE_HTTP", "SSE", "STDIO_BRIDGE"
+    val serverUrl: String,
+    val stdioCommand: String = "",
+    val bridgeUrl: String = "",
+    val protocolVersion: String = "2024-11-05",
+    val bearerToken: String = "",
+    val headersJson: String = "",
+    val isEnabled: Boolean = true,
+    val connectionStatus: String = "UNTESTED", // "UNTESTED", "CONNECTED", "FAILED"
+    val discoveredToolsCount: Int = 0,
+    val discoveredToolsPreview: String = "",
+    val lastError: String? = null,
+    val lastCheckedAt: Long? = null,
+    val isBoardConnector: Boolean = false,
+    val boardSurface: String = "Web board"
+)

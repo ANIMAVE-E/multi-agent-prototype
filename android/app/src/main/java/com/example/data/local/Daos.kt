@@ -1,0 +1,125 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface AgentDao {
+    @Query("SELECT * FROM agents ORDER BY sortOrder ASC, name ASC")
+    fun observeAll(): Flow<List<AgentEntity>>
+
+    @Query("SELECT * FROM agents ORDER BY sortOrder ASC, name ASC")
+    suspend fun getAll(): List<AgentEntity>
+
+    @Query("SELECT * FROM agents WHERE id = :id LIMIT 1")
+    fun observeById(id: String): Flow<AgentEntity?>
+
+    @Query("SELECT * FROM agents WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): AgentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(agent: AgentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(agents: List<AgentEntity>)
+
+    @Update
+    suspend fun update(agent: AgentEntity)
+
+    @Query("DELETE FROM agents WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM agents")
+    suspend fun clearAll()
+}
+
+@Dao
+interface ModelEntryDao {
+    @Query("SELECT * FROM model_entries WHERE agentId = :agentId ORDER BY modelId ASC")
+    fun observeByAgent(agentId: String): Flow<List<ModelEntryEntity>>
+
+    @Query("SELECT * FROM model_entries")
+    fun observeAll(): Flow<List<ModelEntryEntity>>
+
+    @Query("SELECT * FROM model_entries WHERE agentId = :agentId")
+    suspend fun getByAgent(agentId: String): List<ModelEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<ModelEntryEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: ModelEntryEntity)
+
+    @Query("DELETE FROM model_entries WHERE agentId = :agentId")
+    suspend fun deleteByAgent(agentId: String)
+
+    @Query("DELETE FROM model_entries")
+    suspend fun clearAll()
+}
+
+@Dao
+interface ChatDao {
+    @Query("SELECT * FROM chat_threads ORDER BY updatedAt DESC")
+    fun observeThreads(): Flow<List<ChatThreadEntity>>
+
+    @Query("SELECT * FROM chat_threads WHERE id = :id LIMIT 1")
+    suspend fun getThread(id: String): ChatThreadEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertThread(thread: ChatThreadEntity)
+
+    @Query("DELETE FROM chat_threads WHERE id = :id")
+    suspend fun deleteThread(id: String)
+
+    @Query("DELETE FROM chat_threads")
+    suspend fun clearThreads()
+
+    @Query("SELECT * FROM chat_messages WHERE threadId = :threadId ORDER BY createdAt ASC")
+    fun observeMessages(threadId: String): Flow<List<ChatMessageEntity>>
+
+    @Query("SELECT * FROM chat_messages WHERE threadId = :threadId ORDER BY createdAt ASC")
+    suspend fun getMessages(threadId: String): List<ChatMessageEntity>
+
+    @Query("SELECT * FROM chat_messages")
+    fun observeAllMessages(): Flow<List<ChatMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMessage(message: ChatMessageEntity)
+
+    @Query("DELETE FROM chat_messages")
+    suspend fun clearMessages()
+}
+
+@Dao
+interface TelemetryDao {
+    @Query("SELECT * FROM telemetry_events ORDER BY timestamp DESC")
+    fun observeAll(): Flow<List<TelemetryEventEntity>>
+
+    @Insert
+    suspend fun insert(event: TelemetryEventEntity)
+
+    @Query("DELETE FROM telemetry_events")
+    suspend fun clearAll()
+}
+
+@Dao
+interface McpDao {
+    @Query("SELECT * FROM mcp_servers ORDER BY isBoardConnector DESC, name ASC")
+    fun observeAll(): Flow<List<McpServerEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(server: McpServerEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(servers: List<McpServerEntity>)
+
+    @Query("DELETE FROM mcp_servers WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM mcp_servers")
+    suspend fun clearAll()
+}

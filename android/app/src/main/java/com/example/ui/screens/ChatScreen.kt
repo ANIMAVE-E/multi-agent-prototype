@@ -1,0 +1,1108 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.data.local.AgentEntity
+import com.example.data.local.ChatMessageEntity
+import com.example.ui.components.AgentGlyph
+import com.example.ui.components.FormattedMarkdownText
+import com.example.ui.components.OutlinedPillButton
+import com.example.ui.components.PrimaryPillButton
+import com.example.ui.components.TopFloatingBar
+import com.example.ui.theme.BlueGreyBorder
+import com.example.ui.theme.BlueGreyDeep
+import com.example.ui.theme.BlueGreyHighlight
+import com.example.ui.theme.BlueGreyMid
+import com.example.ui.theme.ComposerContextPurple
+import com.example.ui.theme.ComposerSendDisabled
+import com.example.ui.theme.ComposerSendDisabledText
+import com.example.ui.theme.ComposerSendEnabled
+import com.example.ui.theme.ComposerSendEnabledText
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.MultiAgentThemeTokens
+
+@Composable
+fun ChatScreen(
+    agents: List<AgentEntity>,
+    activeAgent: AgentEntity?,
+    messages: List<ChatMessageEntity>,
+    isSending: Boolean,
+    prefillText: String?,
+    onPrefillConsumed: () -> Unit,
+    onOpenDrawer: () -> Unit,
+    onOpenCall: () -> Unit,
+    onSelectAgent: (String) -> Unit,
+    onOpenAgentSettings: (String) -> Unit,
+    onSendMessage: (text: String, attachmentName: String?, attachmentMime: String?) -> Unit
+) {
+    val semantic = MultiAgentThemeTokens.semantic
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+
+    var inputText by remember { mutableStateOf("") }
+    var attachedName by remember { mutableStateOf<String?>(null) }
+    var attachedMime by remember { mutableStateOf<String?>(null) }
+    var showAgentMenu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(prefillText) {
+        if (!prefillText.isNullOrBlank()) {
+            inputText = if (inputText.isBlank()) prefillText else "$inputText $prefillText"
+            onPrefillConsumed()
+        }
+    }
+
+    LaunchedEffect(messages.size, isSending) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.size - 1)
+        }
+    }
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val resolvedName = runCatching {
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && nameIdx >= 0) cursor.getString(nameIdx) else null
+                }
+            }.getOrNull() ?: uri.lastPathSegment ?: "attachment"
+            attachedName = resolvedName
+            attachedMime = context.contentResolver.getType(uri)
+        }
+    }
+
+    val bgColor = MaterialTheme.colorScheme.background
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .imePadding()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            TopFloatingBar(
+                showBack = false,
+                onLeftClick = onOpenDrawer,
+                onCallClick = onOpenCall
+            )
+
+            // Message Thread or Clean Not-Configured Empty State
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (messages.isEmpty() && !isSending) {
+                    ChatEmptyState(
+                        activeAgent = activeAgent,
+                        onConfigure = {
+                            val id = activeAgent?.id ?: "main-agent"
+                            onOpenAgentSettings(id)
+                        },
+                        onSwitchPrompt = { prompt -> inputText = prompt }
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 720.dp)
+                            .align(Alignment.Center),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 12.dp,
+                            bottom = 18.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        items(messages, key = { it.id }) { msg ->
+                            MessageBubbleItem(
+                                message = msg,
+                                onOpenSettings = {
+                                    onOpenAgentSettings(msg.agentId ?: activeAgent?.id ?: "main-agent")
+                                }
+                            )
+                        }
+                        if (isSending) {
+                            item(key = "sending_indicator") {
+                                SendingBubble(activeAgent = activeAgent)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom Backdrop (exact web fade: 0 -> .55 -> .92 -> solid to bottom) + Overlapping Composer & Shelf
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.28f to bgColor.copy(alpha = 0.55f),
+                                0.50f to bgColor.copy(alpha = 0.92f),
+                                0.62f to bgColor,
+                                1.0f to bgColor
+                            )
+                        )
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 448.dp)
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 8.dp)
+                        .navigationBarsPadding()
+                        .padding(bottom = 2.dp)
+                ) {
+                    ComposerWithOverlaidShelf(
+                        agents = agents,
+                        activeAgent = activeAgent,
+                        inputText = inputText,
+                        onInputChange = { inputText = it },
+                        attachedName = attachedName,
+                        onClearAttachment = {
+                            attachedName = null
+                            attachedMime = null
+                        },
+                        isSending = isSending,
+                        showAgentMenu = showAgentMenu,
+                        onToggleAgentMenu = { showAgentMenu = it },
+                        onSelectAgent = onSelectAgent,
+                        onOpenDrawer = onOpenDrawer,
+                        onAttachClick = { documentPicker.launch(arrayOf("*/*")) },
+                        onMicClick = onOpenCall,
+                        onOpenAgentSettings = {
+                            onOpenAgentSettings(activeAgent?.id ?: "main-agent")
+                        },
+                        onSend = {
+                            val canSend = (inputText.isNotBlank() || !attachedName.isNullOrBlank()) && !isSending
+                            if (canSend) {
+                                onSendMessage(inputText, attachedName, attachedMime)
+                                inputText = ""
+                                attachedName = null
+                                attachedMime = null
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerWithOverlaidShelf(
+    agents: List<AgentEntity>,
+    activeAgent: AgentEntity?,
+    inputText: String,
+    onInputChange: (String) -> Unit,
+    attachedName: String?,
+    onClearAttachment: () -> Unit,
+    isSending: Boolean,
+    showAgentMenu: Boolean,
+    onToggleAgentMenu: (Boolean) -> Unit,
+    onSelectAgent: (String) -> Unit,
+    onOpenDrawer: () -> Unit,
+    onAttachClick: () -> Unit,
+    onMicClick: () -> Unit,
+    onOpenAgentSettings: () -> Unit,
+    onSend: () -> Unit
+) {
+    val semantic = MultiAgentThemeTokens.semantic
+    val overlap = 16.dp // exact web .as-shelf margin-top: -16px
+    val composerShape = RoundedCornerShape(16.dp) // exact web .as-ask border-radius: 16px
+    val shelfShape = RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp) // exact web .as-shelf 0 0 12px 12px
+
+    Layout(
+        content = {
+            // Child 0: Bottom Shelf (tucked 16dp under composer card, border-top: 0 -> ZERO double seam)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp) // exact web .as-shelf margin: -16px 8px 0 8px
+                    .zIndex(0f)
+                    .testTag("chat_bottom_shelf")
+                    .clip(shelfShape)
+                    .background(semantic.shelfContainer)
+                    .drawBehind {
+                        // Draw left, bottom, and right border ONLY (no top border / no seam under composer)
+                        val strokePx = 1.dp.toPx()
+                        val half = strokePx / 2f
+                        val r = 12.dp.toPx()
+                        val path = Path().apply {
+                            moveTo(half, 0f)
+                            lineTo(half, size.height - r)
+                            quadraticTo(half, size.height - half, r, size.height - half)
+                            lineTo(size.width - r, size.height - half)
+                            quadraticTo(size.width - half, size.height - half, size.width - half, size.height - r)
+                            lineTo(size.width - half, 0f)
+                        }
+                        drawPath(
+                            path = path,
+                            color = semantic.shelfBorder,
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+            ) {
+                // Soft downward shadow cast from composer card bottom edge onto the shelf
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = overlap)
+                        .height(8.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = if (semantic.isDark) 0.42f else 0.14f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = overlap)
+                        .height(48.dp)
+                        .padding(start = 0.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Left: Robot + Folder icons (exact web #shelfAgent + #shelfProject, icon-only at 354dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((-8).dp)
+                    ) {
+                        Box {
+                            IconButton(
+                                onClick = { onToggleAgentMenu(true) },
+                                modifier = Modifier.testTag("chat_agent_switcher")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SmartToy,
+                                    contentDescription = stringResource(R.string.cd_switch_agent),
+                                    tint = semantic.shelfText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showAgentMenu,
+                                onDismissRequest = { onToggleAgentMenu(false) },
+                                containerColor = semantic.menuContainer,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, semantic.menuBorder),
+                                modifier = Modifier.widthIn(min = 196.dp, max = 260.dp)
+                            ) {
+                                agents.forEach { agent ->
+                                    val isSelected = agent.id == activeAgent?.id
+                                    DropdownMenuItem(
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                        text = {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(
+                                                        if (isSelected && semantic.isDark) Color.White.copy(alpha = 0.06f)
+                                                        else Color.Transparent
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = agent.name,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = if (isSelected) semantic.textPrimary else semantic.textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (isSelected) {
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    // Exact web tick badge: 22dp white circle, black bold checkmark inside
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .size(22.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                if (semantic.isDark) Color.White else semantic.textPrimary
+                                                            )
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = "Selected",
+                                                            tint = if (semantic.isDark) Color.Black else Color.White,
+                                                            modifier = Modifier.size(13.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onClick = {
+                                            onToggleAgentMenu(false)
+                                            onSelectAgent(agent.id)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onOpenDrawer,
+                            modifier = Modifier.testTag("chat_open_threads_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = stringResource(R.string.cd_open_chats),
+                                tint = semantic.shelfText,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    // Right: Exact web #modelBtn — CPU chip icon + model name or "Add API"
+                    val isConfigured = activeAgent?.isConfigured == true && activeAgent.selectedModel.isNotBlank()
+                    val modelOrAddApiText = if (isConfigured) {
+                        activeAgent.selectedModel
+                    } else {
+                        "Add API"
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenAgentSettings)
+                            .padding(horizontal = 6.dp)
+                            .testTag("chat_model_chip"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Memory,
+                            contentDescription = null,
+                            tint = semantic.shelfText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = modelOrAddApiText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = if (isConfigured) JetBrainsMonoFamily else MaterialTheme.typography.bodySmall.fontFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = if (isConfigured) semantic.textPrimary else semantic.shelfText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 160.dp)
+                        )
+                    }
+                }
+            }
+
+            // Child 1: Big Charcoal Composer Card (exact linear-gradient #29292F -> #242429, 16dp radius, #404048 border)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(1f)
+                    .shadow(
+                        elevation = if (semantic.isDark) 16.dp else 6.dp,
+                        shape = composerShape,
+                        ambientColor = Color.Black.copy(alpha = 0.55f),
+                        spotColor = Color.Black.copy(alpha = 0.65f)
+                    )
+                    .clip(composerShape)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(semantic.composerStart, semantic.composerEnd),
+                            start = Offset.Zero,
+                            end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+                        )
+                    )
+                    .drawWithContent {
+                        drawContent()
+                        // Subtle top inner sheen: inset 0 1px 0 #ffffff07
+                        if (semantic.isDark) {
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.055f),
+                                start = Offset(14.dp.toPx(), 1.dp.toPx()),
+                                end = Offset(size.width - 14.dp.toPx(), 1.dp.toPx()),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                        }
+                        // Exact 1dp outer border (#404048)
+                        val strokePx = 1.dp.toPx()
+                        drawRoundRect(
+                            color = semantic.composerBorder,
+                            topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                            size = Size(size.width - strokePx, size.height - strokePx),
+                            cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                    .testTag("chat_composer_card")
+            ) {
+                // Glossy blue-grey orb (.composer-orb) top-right, clickable to open drawer like web
+                Box(
+                    contentAlignment = Alignment.TopEnd,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(topEnd = 16.dp, bottomStart = 20.dp))
+                        .clickable(
+                            onClickLabel = stringResource(R.string.cd_open_menu),
+                            onClick = onOpenDrawer
+                        )
+                        .testTag("chat_composer_orb_button")
+                ) {
+                    GlossyBlueGreyOrb(
+                        pulsing = isSending,
+                        modifier = Modifier.padding(top = 6.dp, end = 6.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp)
+                ) {
+                    if (!attachedName.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (semantic.isDark) Color.White.copy(alpha = 0.08f) else semantic.pillContainer,
+                            modifier = Modifier.padding(bottom = 8.dp, end = 26.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 10.dp, end = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AttachFile,
+                                    contentDescription = null,
+                                    tint = semantic.textSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = attachedName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = semantic.composerText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 200.dp)
+                                )
+                                IconButton(onClick = onClearAttachment) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Remove attachment",
+                                        tint = semantic.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    BasicTextField(
+                        value = inputText,
+                        onValueChange = onInputChange,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = semantic.composerText,
+                            fontSize = 14.sp,
+                            lineHeight = 22.sp
+                        ),
+                        cursorBrush = SolidColor(semantic.composerText),
+                        maxLines = 5,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 34.dp)
+                            .padding(start = 2.dp, end = 28.dp, top = 2.dp, bottom = 6.dp)
+                            .testTag("chat_message_input"),
+                        decorationBox = { innerTextField ->
+                            Box {
+                                if (inputText.isEmpty()) {
+                                    Text(
+                                        text = "Ask anything",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontSize = 14.sp,
+                                            lineHeight = 22.sp
+                                        ),
+                                        color = semantic.textTertiary
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // Left: Paperclip (exact web #A1A1AA, 18dp, no bg/border)
+                        IconButton(
+                            onClick = onAttachClick,
+                            modifier = Modifier.testTag("chat_attach_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AttachFile,
+                                contentDescription = stringResource(R.string.cd_attach_file),
+                                tint = semantic.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Right: Mic + Send with context ring (exact web spacing)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onMicClick,
+                                modifier = Modifier.testTag("chat_mic_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = stringResource(R.string.cd_voice_input),
+                                    tint = semantic.textSecondary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(2.dp))
+                            val canSend = (inputText.isNotBlank() || !attachedName.isNullOrBlank()) && !isSending
+                            DoubleRingSendButton(
+                                canSend = canSend,
+                                isSending = isSending,
+                                onClick = onSend
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { measurables, constraints ->
+        val overlapPx = overlap.roundToPx()
+        val shelfPlaceable = measurables[0].measure(constraints.copy(minHeight = 0))
+        val composerPlaceable = measurables[1].measure(constraints.copy(minHeight = 0))
+
+        val totalWidth = maxOf(composerPlaceable.width, shelfPlaceable.width)
+        val totalHeight = composerPlaceable.height + shelfPlaceable.height - overlapPx
+
+        layout(totalWidth, totalHeight) {
+            val shelfX = (totalWidth - shelfPlaceable.width) / 2
+            val shelfY = composerPlaceable.height - overlapPx
+            shelfPlaceable.placeRelative(x = shelfX, y = shelfY)
+            composerPlaceable.placeRelative(x = 0, y = 0)
+        }
+    }
+}
+
+@Composable
+private fun GlossyBlueGreyOrb(
+    pulsing: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val alpha = if (pulsing) {
+        val transition = rememberInfiniteTransition(label = "glossyOrbPulse")
+        val value by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.45f,
+            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+            label = "glossyOrbAlpha"
+        )
+        value
+    } else 1f
+
+    Canvas(
+        modifier = modifier
+            .size(11.dp) // exact web .composer-orb::before width/height: 11px
+            .alpha(alpha)
+            .testTag("chat_composer_status_dot")
+    ) {
+        val r = size.minDimension / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        // Exact web radial-gradient(circle at 31% 22%, #7d879c, #374359 45%, #1b2535 96%)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to BlueGreyHighlight,
+                    0.45f to BlueGreyMid,
+                    0.96f to BlueGreyDeep,
+                    1.0f to BlueGreyDeep
+                ),
+                center = Offset(size.width * 0.31f, size.height * 0.22f),
+                radius = r * 1.45f
+            ),
+            radius = r,
+            center = center
+        )
+        // Exact web border: 0.5px solid #9590b5
+        drawCircle(
+            color = BlueGreyBorder,
+            radius = r - 0.3.dp.toPx(),
+            center = center,
+            style = Stroke(width = 0.6.dp.toPx())
+        )
+        // Subtle specular sheen matching inset 0 1px 1px #ffffff2b
+        drawCircle(
+            color = Color.White.copy(alpha = 0.24f),
+            radius = r * 0.20f,
+            center = Offset(size.width * 0.33f, size.height * 0.28f)
+        )
+    }
+}
+
+@Composable
+private fun DoubleRingSendButton(
+    canSend: Boolean,
+    isSending: Boolean,
+    onClick: () -> Unit
+) {
+    val semantic = MultiAgentThemeTokens.semantic
+    val coreFill = when {
+        canSend -> ComposerSendEnabled
+        semantic.isDark -> ComposerSendDisabled
+        else -> semantic.pillContainer
+    }
+    val arrowTint = when {
+        canSend -> ComposerSendEnabledText
+        semantic.isDark -> ComposerSendDisabledText
+        else -> semantic.textSecondary
+    }
+    val outerRingColor = if (semantic.isDark) Color.White.copy(alpha = 0.16f) else Color(0xFFB4B4C0)
+    val innerRingColor = if (semantic.isDark) Color(0xFF565562) else Color(0xFF9393A2)
+    val tickOutline = if (semantic.isDark) semantic.composerEnd else semantic.inputContainer
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = canSend, onClick = onClick)
+            .testTag("chat_send_button")
+    ) {
+        Canvas(modifier = Modifier.size(42.dp)) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val outerR = size.minDimension / 2f - 1.dp.toPx()
+            val innerR = outerR - 3.dp.toPx()
+            val coreR = 17.dp.toPx().coerceAtMost(innerR - 1.dp.toPx())
+
+            // Outer grey context ring (matches web .as-send::before conic ring track rgba(255,255,255,.16))
+            drawCircle(
+                color = outerRingColor,
+                radius = outerR,
+                center = c,
+                style = Stroke(width = 1.8.dp.toPx())
+            )
+            // Inner grey ring
+            drawCircle(
+                color = innerRingColor,
+                radius = innerR,
+                center = c,
+                style = Stroke(width = 1.dp.toPx())
+            )
+            // Core fill (#42404A disabled / #9B7BE1 enabled — exact web --kc-send tokens)
+            drawCircle(
+                color = coreFill,
+                radius = coreR,
+                center = c
+            )
+
+            // Purple context tick badge on top-right perimeter (#A58AEB)
+            val badgeCenter = Offset(size.width * 0.80f, size.height * 0.19f)
+            val badgeRadius = 5.2.dp.toPx()
+            drawCircle(
+                color = tickOutline,
+                radius = badgeRadius + 1.2.dp.toPx(),
+                center = badgeCenter
+            )
+            drawCircle(
+                color = ComposerContextPurple,
+                radius = badgeRadius,
+                center = badgeCenter
+            )
+            val tickPath = Path().apply {
+                moveTo(badgeCenter.x - 2.2.dp.toPx(), badgeCenter.y + 0.1.dp.toPx())
+                lineTo(badgeCenter.x - 0.4.dp.toPx(), badgeCenter.y + 1.8.dp.toPx())
+                lineTo(badgeCenter.x + 2.4.dp.toPx(), badgeCenter.y - 1.6.dp.toPx())
+            }
+            drawPath(
+                path = tickPath,
+                color = Color.White,
+                style = Stroke(
+                    width = 1.35.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+
+        if (isSending) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = arrowTint
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.ArrowUpward,
+                contentDescription = stringResource(R.string.cd_send_message),
+                tint = arrowTint,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatEmptyState(
+    activeAgent: AgentEntity?,
+    onConfigure: () -> Unit,
+    onSwitchPrompt: (String) -> Unit
+) {
+    val semantic = MultiAgentThemeTokens.semantic
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = semantic.cardContainer,
+            border = BorderStroke(1.dp, semantic.borderSubtle),
+            modifier = Modifier.size(56.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                AgentGlyph(
+                    iconType = activeAgent?.iconType ?: "cpu",
+                    tint = semantic.textPrimary,
+                    size = 24.dp
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = activeAgent?.name ?: "Main Agent",
+            style = MaterialTheme.typography.headlineSmall,
+            color = semantic.textPrimary,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = if (activeAgent?.isConfigured == true) {
+                "${activeAgent.role} · ${activeAgent.selectedModel}"
+            } else {
+                "Configure a Base URL, API key, and model to start sending real requests."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = semantic.textSecondary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+        if (activeAgent?.isConfigured != true) {
+            PrimaryPillButton(
+                text = "Configure endpoint",
+                leadingIcon = Icons.Rounded.Settings,
+                onClick = onConfigure,
+                testTag = "chat_empty_configure_button"
+            )
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedPillButton(
+                    text = "Check team",
+                    onClick = { onSwitchPrompt("Ask Agent 1 about its capabilities") }
+                )
+                OutlinedPillButton(
+                    text = "Summarize",
+                    onClick = { onSwitchPrompt("Summarize what you can help me with") }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageBubbleItem(
+    message: ChatMessageEntity,
+    onOpenSettings: () -> Unit
+) {
+    val semantic = MultiAgentThemeTokens.semantic
+
+    when (message.senderType) {
+        "USER" -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp), // exact web .msg-user .bubble radius: 16px
+                    color = semantic.userBubbleContainer,
+                    modifier = Modifier.widthIn(max = 290.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        if (!message.attachmentName.isNullOrBlank()) {
+                            Text(
+                                text = "📎 ${message.attachmentName}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                                color = semantic.userBubbleContent.copy(alpha = 0.72f),
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = message.content,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            ),
+                            color = semantic.userBubbleContent
+                        )
+                    }
+                }
+            }
+        }
+
+        "ERROR" -> {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "${message.agentLabel.ifBlank { "Agent" }}  •  ${message.modelId}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = semantic.red,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+                )
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = semantic.cardContainer,
+                    border = BorderStroke(1.dp, semantic.borderSubtle),
+                    modifier = Modifier.fillMaxWidth(0.92f)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.ErrorOutline,
+                                contentDescription = null,
+                                tint = semantic.red,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = message.content,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp
+                                ),
+                                color = semantic.red
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedPillButton(
+                            text = "Open settings",
+                            onClick = onOpenSettings,
+                            contentColor = semantic.textPrimary,
+                            borderColor = semantic.borderStrong
+                        )
+                    }
+                }
+            }
+        }
+
+        else -> {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+                ) {
+                    Text(
+                        text = message.agentLabel.ifBlank { "Leader" },
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = MaterialTheme.typography.bodyMedium.fontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = if (semantic.isDark) Color.White else semantic.textPrimary
+                    )
+                    Text(
+                        text = "  •  ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = semantic.textSecondary
+                    )
+                    Text(
+                        text = message.modelId,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 12.sp
+                        ),
+                        color = semantic.textSecondary
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp), // exact web .msg .text radius: 16px
+                    color = semantic.cardContainer,
+                    border = BorderStroke(1.dp, semantic.borderSubtle),
+                    modifier = Modifier.fillMaxWidth(0.92f)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        if (!message.delegationSummary.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = semantic.inputContainer,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            ) {
+                                Text(
+                                    text = message.delegationSummary,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                                    color = semantic.greenBright,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        FormattedMarkdownText(
+                            markdown = message.content,
+                            textColor = semantic.textPrimary,
+                            mutedColor = semantic.textSecondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SendingBubble(activeAgent: AgentEntity?) {
+    val semantic = MultiAgentThemeTokens.semantic
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "${activeAgent?.name ?: "Leader"}  •  ${activeAgent?.selectedModel.orEmpty()}",
+            style = MaterialTheme.typography.labelMedium,
+            color = semantic.textSecondary,
+            modifier = Modifier.padding(start = 2.dp, bottom = 4.dp)
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = semantic.cardContainer,
+            border = BorderStroke(1.dp, semantic.borderSubtle)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = semantic.textPrimary
+                )
+                Text(
+                    text = "Waiting for endpoint response…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = semantic.textSecondary
+                )
+            }
+        }
+    }
+}
