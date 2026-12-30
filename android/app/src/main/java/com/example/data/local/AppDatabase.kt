@@ -18,9 +18,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         McpServerEntity::class,
         PipelineRunEntity::class,
         ArtifactEntity::class,
-        RunTraceEntity::class
+        RunTraceEntity::class,
+        EventLogEntity::class,
+        BlackboardEntryEntity::class,
+        PeerMessageEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,6 +35,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pipelineRunDao(): PipelineRunDao
     abstract fun artifactDao(): ArtifactDao
     abstract fun runTraceDao(): RunTraceDao
+    abstract fun eventLogDao(): EventLogDao
+    abstract fun blackboardDao(): BlackboardDao
+    abstract fun peerMessageDao(): PeerMessageDao
 
     companion object {
         @Volatile
@@ -86,6 +92,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN configVersion INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE agents ADD COLUMN toolScope TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE artifacts ADD COLUMN parentId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE artifacts ADD COLUMN bundleId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE artifacts ADD COLUMN author TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE artifacts ADD COLUMN runId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE artifacts ADD COLUMN contentHash TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE TABLE IF NOT EXISTS event_log (seq INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, eventId TEXT NOT NULL, runId TEXT NOT NULL DEFAULT '', threadId TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', refHash TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_event_log_runId ON event_log (runId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_event_log_type ON event_log (type)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_event_log_threadId ON event_log (threadId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS blackboard_entries (id TEXT NOT NULL PRIMARY KEY, runId TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_blackboard_entries_runId ON blackboard_entries (runId)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS peer_messages (id TEXT NOT NULL PRIMARY KEY, runId TEXT NOT NULL DEFAULT '', fromAgent TEXT NOT NULL DEFAULT '', toAgent TEXT NOT NULL DEFAULT '', content TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 1, createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_peer_messages_runId ON peer_messages (runId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_peer_messages_toAgent ON peer_messages (toAgent)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -93,7 +121,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "multi_agent_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -2098,7 +2098,7 @@ function blankStats(){return {calls:0,ok:0,fail:0,ms:0,tokIn:0,tokOut:0,tasks:0,
 function cleanStats(t){var b=blankStats();if(!t||typeof t!=='object')return b;
   Object.keys(b).forEach(function(k){b[k]=Math.max(0,Number(t[k])||0);});return b;}
 function statsOf(a){if(!a.stats)a.stats=blankStats();return a.stats;}
-function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',context:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,lastTest:null,modelTests:null,stats:blankStats()};}
+function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',context:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,configVersion:1,toolScope:null,lastTest:null,modelTests:null,stats:blankStats()};}
 var agents=[defaultAgent()];
 var nextId=2, effort='Low', chatHistory=[], chatBusy=false;
 var pendingAttachments=[], currentAttachments=[];
@@ -2123,6 +2123,8 @@ function cleanAgent(a,i){
       status:Number(a.lastTest.status)||0}:null,
     botTest:(a.botTest&&typeof a.botTest==='object')?{ok:!!a.botTest.ok,at:Number(a.botTest.at)||0,
       error:str(a.botTest.error).slice(0,300)}:null,
+    configVersion:Math.max(1,Number(a.configVersion)||1),
+    toolScope:(a.toolScope&&(Array.isArray(a.toolScope)||typeof a.toolScope==='object'))?a.toolScope:null,
     modelTests:cleanModelTests(a.modelTests),stats:cleanStats(a.stats)};
 }
 /* Saved model-test results survive a refresh too — restored in Settings
@@ -2163,7 +2165,7 @@ function loadState(){
       if(Array.isArray(data.histories[k]))
         histories[k]=data.histories[k].filter(function(m){
           return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';
-        }).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};}).slice(-100);
+        }).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};});
     });
   }
   if(!histories[agents[0].id])histories[agents[0].id]=[];
@@ -2171,8 +2173,8 @@ function loadState(){
   if(Array.isArray(data.chatThreads)){
     data.chatThreads.forEach(function(t){
       if(!t||!agents.some(function(a){return a.id===Number(t.agentId);}))return;
-      var msgs=Array.isArray(t.messages)?t.messages.filter(function(m){return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';}).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};}).slice(-100):[];
-      chatThreads.push({id:Number(t.id)||nextChatId,agentId:Number(t.agentId),title:typeof t.title==='string'?t.title:'',created:Number(t.created)||0,updated:Number(t.updated)||0,messages:msgs});
+      var msgs=Array.isArray(t.messages)?t.messages.filter(function(m){return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';}).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};}):[];
+      chatThreads.push({id:Number(t.id)||nextChatId,agentId:Number(t.agentId),title:typeof t.title==='string'?t.title:'',created:Number(t.created)||0,updated:Number(t.updated)||0,messages:msgs,archived:!!t.archived,parentThreadId:t.parentThreadId||null,forkedFromRunId:t.forkedFromRunId||null});
       nextChatId=Math.max(nextChatId,(Number(t.id)||0)+1);
     });
     if(data.currentChatByAgent&&typeof data.currentChatByAgent==='object')currentChatByAgent=data.currentChatByAgent;
@@ -2198,11 +2200,11 @@ function saveState(){
 function flushState(){
   clearTimeout(saveTimer);saveTimer=null;
   var savedHistories={};
-  agents.forEach(function(a){savedHistories[a.id]=histFor(a).slice(-100);});
+  agents.forEach(function(a){savedHistories[a.id]=histFor(a);});
   try{
     localStorage.setItem(STORE_KEY,JSON.stringify({
       agents:agents,nextId:nextId,targetId:targetId,
-      histories:savedHistories,chatThreads:chatThreads.map(function(t){return {id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,updated:t.updated,messages:t.messages.slice(-100)};}),currentChatByAgent:currentChatByAgent,nextChatId:nextChatId,
+      histories:savedHistories,chatThreads:chatThreads.map(function(t){return {id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,updated:t.updated,messages:t.messages,archived:!!t.archived,parentThreadId:t.parentThreadId||null,forkedFromRunId:t.forkedFromRunId||null};}),currentChatByAgent:currentChatByAgent,nextChatId:nextChatId,
       draft:(typeof ask!=='undefined'&&ask)?ask.value:''
     }));
   }catch(e){
@@ -2789,7 +2791,7 @@ function handleAction(act,id,extra){
   else if(act==='run-test')runEndToEndTest();
   else if(act==='add-agent'){
     var n={id:nextId++,name:'Employee '+agents.length,role:'Employee',persona:'',context:'',provider:'',
-      baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:false,lastTest:null,modelTests:null};
+      baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:false,configVersion:1,toolScope:null,lastTest:null,modelTests:null};
     agents.push(n);renderAgents();renderShelf();openSheet(n,'all',true);
   }
   else if(act==='goto-monitor'){setView('monitor');}
@@ -3242,6 +3244,7 @@ function mainSystemPrompt(voiceCall){
           +(tm?'\n  '+tm:'');
       }).join('\n')
     : 'No employees exist yet.');
+  if(typeof archManifest==='function')lines.push('Manifest (function/access information): '+JSON.stringify(archManifest()));
   if(voiceCall){lines.push('Access information: this turn arrived by voice call with the user, and your reply will be spoken aloud to them; the full reply also appears in this chat. The user speaks Hinglish, sometimes slowly or in fragments, and speech recognition may garble words — the recent chat above is the context for what they mean, English technical terms in their speech are intentional, and their exact intent is what matters.');
     if(typeof voiceAltsForNext!=='undefined'&&voiceAltsForNext.length)lines.push('Speech recognition also heard these alternatives for the latest voice turn: '+voiceAltsForNext.map(function(a){return '"'+a+'"';}).join(' / ')+'.');}
   return lines.join('\n');
@@ -3281,7 +3284,8 @@ var GIVE_TASK={name:'give_task_to_agent',
   description:'Give a task to one of your employees and get its result back.',
   params:{type:'object',properties:{
     agent:{type:'string',description:'Name of the employee'},
-    task:{type:'string',description:'The task for that employee'}},
+    task:{type:'string',description:'The task for that employee'},
+    priority:{type:'string',enum:['background','normal','high'],description:'Capacity queue priority'}},
     required:['agent','task']}};
 var CREATE_EMPLOYEE={name:'create_employee',
   description:'Create a new employee. It reuses a configured API key (source_agent, default: you) with the model you pass.',
@@ -3314,7 +3318,7 @@ var USE_CHATBOT={name:'use_chatbot',
 var SITE_ACCESS={name:'site_access',
   description:'Full access to everything in this website. action state returns the whole site snapshot (agents/settings masked keys, chats, Monitor, model results/groups, providers, Guide, section, draft, selection, test state). Other actions act on the site.',
   params:{type:'object',properties:{
-    action:{type:'string',enum:['state','read_chat','clear_chat','set_draft','switch_agent','switch_section','open_drawer','close_drawer','open_settings','update_self','remove_employee','test_agent','verify_chatbot','open_chatbot','load_models','test_models','run_e2e_test','clear_saved_data']},
+    action:{type:'string',enum:['state','manifest','export_events','import_events','read_chat','clear_chat','set_draft','switch_agent','switch_section','open_drawer','close_drawer','open_settings','update_self','remove_employee','test_agent','verify_chatbot','open_chatbot','load_models','test_models','run_e2e_test','clear_saved_data','set_bridge','bridge_health']},
     agent:{type:'string',description:'Agent name the action is about (omit for you / selected agent)'},
     section:{type:'string',enum:['chat','agents','monitor','mcp','guide','settings']},
     text:{type:'string',description:'Draft text for set_draft'},
@@ -3322,7 +3326,8 @@ var SITE_ACCESS={name:'site_access',
     model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
     source_agent:{type:'string',description:'Agent whose configured API key/provider to reuse'},
     models:{type:'array',items:{type:'string'},description:'Model ids for test_models'},
-    limit:{type:'number',description:'Messages to return for read_chat'},chat_id:{type:'number',description:'Chat id from state.chats to read another separate chat'}},
+    limit:{type:'number',description:'Messages to return for read_chat'},chat_id:{type:'number',description:'Chat id from state.chats to read another separate chat'},
+    since_seq:{type:'number',description:'export_events: only events after this seq'},events:{type:'array',items:{type:'object'},description:'import_events: exported events array (dedupe by seq+id)'},url:{type:'string'},token:{type:'string'}},
     required:['action']}};
 var MAIN_TOOLS=[GIVE_TASK,CREATE_EMPLOYEE,UPDATE_EMPLOYEE,SITE_ACCESS];
 var EMPLOYEE_TOOLS=[USE_CHATBOT];
@@ -3446,19 +3451,22 @@ function callModel(agent,system,messages,withTool,opts){
   if(ep.kind==='responses'){
     /* Same wire shape the APK sends to api.meta.ai/v1/responses. */
     var eff=String((opts&&opts.effort)||agent.effort||'Low').toLowerCase();
-    var floors={low:2500,medium:4000,high:8000,max:16000};
+    /* No token cap on normal chat: max_output_tokens only for ping/test
+       calls that pass maxTokens explicitly. */
     body={model:agent.model,
       input:[{role:'system',content:system}].concat(messages.map(function(m){
         return m&&m.type?m:{role:m.role,content:typeof m.content==='string'?m.content:JSON.stringify(m.content)};
       })),
-      reasoning:{effort:eff},max_output_tokens:(opts&&opts.maxTokens)||floors[eff]||2500,stream:false};
+      reasoning:{effort:eff},...(opts&&opts.maxTokens?{max_output_tokens:(opts&&opts.maxTokens)}:{}),stream:false};
     if(toolDefs.length)body.tools=toolDefs.map(function(t){return {type:'function',name:t.name,
       description:t.description,parameters:t.params};});
   }else if(ep.kind==='anthropic'){
     var aEff=String(agent.effort||'Low').toLowerCase();
     var budgets={low:1024,medium:4096,high:8192,max:16384};
     var budget=((opts&&opts.effort==='none')||(opts&&opts.maxTokens&&opts.maxTokens<=1024))?0:(budgets[aEff]||1024);
-    body={model:agent.model,max_tokens:(opts&&opts.maxTokens)||(budget+2048),system:system,messages:messages};
+    /* Anthropic requires max_tokens in the API shape (provider-required);
+       keep it high (thinking budget + 32768) so it is not a working cap. */
+    body={model:agent.model,max_tokens:(opts&&opts.maxTokens)||(budget+32768),system:system,messages:messages};
     if(budget)body.thinking={type:'enabled',budget_tokens:budget};
     if(toolDefs.length)body.tools=toolDefs.map(function(t){return {name:t.name,description:t.description,input_schema:t.params};});
   }else{
@@ -3536,11 +3544,10 @@ function callModel(agent,system,messages,withTool,opts){
       });
     });
   }
-  return attempt().catch(function retry(err){
-    /* HTTP 429 = rate limit / quota, not a bad key. No automatic retry,
-       no fallback — the error below tells the user exactly what happened
-       (per-minute vs daily vs limit-0, and how long the provider named),
-       and the user decides when to try again. */
+  function tryOnce(){return attempt().catch(function retry(err){
+    /* HTTP 429/503 and network pre-response errors get bounded provider
+       backoff in archBackoffTry below (max 2, Retry-After honoured capped
+       10s, same model/provider, logged). Auth/other errors surface at once. */
     /* A model that rejects a reasoning_effort value must not break chat,
        and must never fall back to NO effort — that means Gemini's default
        (dynamic/high) thinking, the slowest setting of all. Step down to
@@ -3568,7 +3575,8 @@ function callModel(agent,system,messages,withTool,opts){
     }
     delete body.reasoning_effort;
     return attempt();
-  }).then(function(out){
+  });}
+  return (typeof archBackoffTry==='function'?archBackoffTry(tryOnce,agent,opts,0):tryOnce()).then(function(out){
     var st=statsOf(agent);st.calls++;st.ok++;st.ms+=Date.now()-callStarted;st.lastAt=Date.now();
     if(out.usage){st.tokIn+=out.usage.tokIn;st.tokOut+=out.usage.tokOut;}
     saveState();return out;
@@ -3641,12 +3649,16 @@ function useChatbot(worker,prompt){
 function callWithTools(agent,system,messages,tools,handler,maxRounds){
   var kind=chatEndpoint(agent).kind;
   function round(n,withTools){
+    /* intervention (pause/cancel/steer) checked between tool rounds */
+    var gate=(typeof archGate==='function')?archGate(agent,messages):Promise.resolve(null);
+    return gate.then(function(g){
+    if(g&&g.cancelled)return 'Run cancelled by user intervention.';
     return callModel(agent,system,messages,withTools?tools:false).then(function(out){
       if(!out.toolCalls.length||!withTools)return out.text;
       if(Array.isArray(out.assistant))out.assistant.forEach(function(it){messages.push(it);});
       else messages.push(out.assistant);
       return Promise.all(out.toolCalls.map(function(t){
-        return Promise.resolve().then(function(){return handler(t);})
+        return Promise.resolve().then(function(){if(typeof appendEvent==='function')appendEvent('tool_call',agent.name,t.name,t.args);return handler(t);})
           .then(function(content){return {id:t.id,content:String(content==null?'':content)};},
                 function(err){return {id:t.id,content:'Tool '+t.name+' failed: '
                   +(err&&err.message?err.message:'error')};});
@@ -3664,6 +3676,7 @@ function callWithTools(agent,system,messages,tools,handler,maxRounds){
         &&/tool|function/i.test(String(err.message||'')))
         return round(0,false);
       throw err;
+    });
     });
   }
   return round(0,true);
@@ -3694,7 +3707,7 @@ function createEmployee(args,thinkingEl){
     provider:src.provider,baseUrl:src.baseUrl,apiKey:src.apiKey,
     model:String((args&&args.model)||src.model),
     effort:EFFORTS.indexOf(args&&args.effort)>=0?args.effort:'Low',
-    chatLink:String((args&&args.chat_link)||''),leader:false,
+    chatLink:String((args&&args.chat_link)||''),leader:false,configVersion:1,toolScope:null,
     lastTest:null,botTest:null,
     modelTests:src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null,
     stats:blankStats()};
@@ -3708,6 +3721,8 @@ function createEmployee(args,thinkingEl){
 function updateEmployee(args){
   var a=findEmployee(args&&args.agent);
   if(!a)return Promise.resolve('There is no employee named "'+(args&&args.agent)+'". Nothing was changed.');
+  var cfgBefore={name:a.name,role:a.role,persona:a.persona,context:a.context,model:a.model,
+    effort:a.effort,provider:a.provider,baseUrl:a.baseUrl,chatLink:a.chatLink};
   if(args.source_agent){
     var src=sourceAgentFor(args.source_agent);
     if(!src)return Promise.resolve('There is no agent named "'+args.source_agent+'". Nothing was changed.');
@@ -3727,8 +3742,12 @@ function updateEmployee(args){
   if(args.chat_link!=null&&String(args.chat_link)!==a.chatLink){
     a.chatLink=String(args.chat_link);a.botTest=null;
   }
+  var cfgChanged=Object.keys(cfgBefore).filter(function(f){return cfgBefore[f]!==a[f];});
+  if(cfgChanged.length){a.configVersion=(a.configVersion||1)+1;
+    if(typeof appendEvent==='function')appendEvent('config_version',agents[0].name,
+      a.name+' config v'+a.configVersion+' changed: '+cfgChanged.join(', '),cfgChanged);}
   renderAgents();renderShelf();renderDrawer();saveState();
-  return Promise.resolve('Updated employee '+employeeSummary(a));
+  return Promise.resolve('Updated employee '+employeeSummary(a)+' (config v'+(a.configVersion||1)+')');
 }
 /* Run one task on an employee, on its own API, with its use_chatbot tool.
    Whatever happens comes back as text, so the Main Agent itself decides
@@ -3738,6 +3757,8 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
   if(!worker)return Promise.resolve('There is no agent named "'+name+'".');
   if(!isConnected(worker))return Promise.resolve(worker.name+' is not connected — no API set up for it yet.');
   var taskStarted=Date.now();statsOf(agents[0]).assigned++;statsOf(worker).tasks++;
+  if(typeof appendEvent==='function')appendEvent('delegation',agents[0].name,'to '+worker.name+': '+String(task||''),task);
+  var archRunId=(typeof archStartRun==='function')?archStartRun('delegate to '+worker.name,worker.name):null;
   var line=silent?null:addActivity(worker.name,String(task||''),thinkingEl);
   return callWithTools(worker,agentSystemPrompt(worker),
       [{role:'user',content:String(task||'')+attachmentContext(currentAttachments)}],
@@ -3751,11 +3772,13 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
           :Promise.resolve('Unknown tool '+t.name+'.');
       },10)
     .then(function(text){
+      if(archRunId&&typeof archFinishRun==='function')archFinishRun(archRunId,'ok');
       var wst=statsOf(worker);wst.tasksOk++;wst.taskMs+=Date.now()-taskStarted;saveState();
       if(line){line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
       return text||worker.name+' returned an empty result.';
     })
     .catch(function(err){
+      if(archRunId&&typeof archFinishRun==='function')archFinishRun(archRunId,'failed',err&&err.message);
       var wst=statsOf(worker);wst.tasksFail++;wst.taskMs+=Date.now()-taskStarted;saveState();
       if(line)line.querySelector('.arr').textContent='✕';
       return worker.name+' could not do it: '+(err&&err.message?err.message:'network error');
@@ -3770,7 +3793,7 @@ function maskedAgent(a){
   return {id:a.id,name:a.name,leader:!!a.leader,role:a.role,persona:a.persona,
     context:a.context,provider:a.provider,baseUrl:a.baseUrl,model:a.model,
     effort:a.effort,apiKey:a.apiKey?'masked (set, fingerprint '+keyFingerprint(a.apiKey)+')':'not set',
-    connected:isConnected(a),chatLink:a.leader?'(Main Agent has no chatbot)':(a.chatLink||''),
+    connected:isConnected(a),configVersion:a.configVersion||1,toolScope:a.toolScope||null,chatLink:a.leader?'(Main Agent has no chatbot)':(a.chatLink||''),
     chatbot:a.leader?'none':chatbotAccessInfo(a),lastTest:a.lastTest,botTest:a.botTest,
     modelTests:a.modelTests?{at:a.modelTests.at,provider:a.modelTests.provider,
       stopped:!!a.modelTests.stopped,counts:modelTestCounts(a),
@@ -3808,6 +3831,7 @@ function siteState(){
       'Keys, employees and chat are saved in this browser (localStorage '+STORE_KEY+'), refresh keeps them.'],
     persisted:'localStorage '+STORE_KEY+' (agents incl. keys masked here, histories, targetId, draft) + multi-agent-view (current section)',
     bridge:bridgeConfig()?('connected: '+bridgeConfig().url):'not set — set_bridge with the bridge server URL/token to let employees use their chatbots',
+    manifest:(typeof archManifest==='function'?archManifest():null),
     notConnected:'No workspace, files, terminal or browser yet. Attach files works: images are seen, text/PDF content is extracted and passed to Main and delegated Employees. Project button is a placeholder.'
   },null,1);
 }
@@ -3988,6 +4012,7 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
     if(onReply)onReply(null,new Error('Main Agent API key does not look valid.'));
     return;
   }
+  var archRunId=(typeof archStartRun==='function')?archStartRun('chat turn with '+leader.name,leader.name):null;
   chatBusy=true;syncComposer();
   var thinking=addAgentMsg('',{thinking:true},leader);
   var work=leader.leader?callMainAgent(thinking,!!onReply)
@@ -4001,6 +4026,8 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
       .then(function(text){
         if(!text)throw new Error('the model returned an empty reply');
         return text;});
+  work=work.then(function(r){if(archRunId&&typeof archFinishRun==='function')archFinishRun(archRunId,'ok');return r;},
+    function(e){if(archRunId&&typeof archFinishRun==='function')archFinishRun(archRunId,'failed',e&&e.message);throw e;});
   work.then(function(reply){
     thinking.remove();
     hist.push({role:'assistant',content:reply,model:leader.model});saveState();
@@ -8502,11 +8529,14 @@ var PLAN_PIPELINE={name:'plan_pipeline',
   params:{type:'object',properties:{goal:{type:'string'},
     cards:{type:'array',items:CARD_SCHEMA}},required:['cards']}};
 var RUN_PIPELINE={name:'run_pipeline',
-  description:'Design 2 Guard/Router+Checker (optional tool, your choice): run Contract Pack cards on their owners in dependency order, parallel cap, area locks, watchdog, budget/circuit breaker, exact-hash cache, deterministic checker with targeted retry (max 2, Power escalation once), labelled merge. Provider errors surface clearly, never quality-retried. Per-card model/effort override never changes saved agent/picker; your override wins.',
+  description:'Design 2 Guard/Router+Checker (optional tool, your choice): run Contract Pack cards on their owners in dependency order, parallel cap from system capacity (Leader can set parallel), area locks, watchdog, budget/circuit breaker warn-only by default (pause only if guard_mode pause is set), exact-hash cache, deterministic checker advisory by default (retry/escalation only if checker_mode enforce), labelled merge. Provider errors surface clearly. Per-card model/effort override never changes saved agent/picker; your override wins.',
   params:{type:'object',properties:{goal:{type:'string'},
     cards:{type:'array',items:CARD_SCHEMA},
-    parallel:{type:'number',description:'Parallel cap 1-8, default 6'},
+    parallel:{type:'number',description:'Parallel workers; default from system capacity (hardwareConcurrency), Leader can set any value'},
     watchdog_ms:{type:'number'},budget_tokens:{type:'number'},
+    guard_mode:{type:'string',enum:['warn','pause'],description:'warn (default) = budget/circuit/watchdog warn-only and continue; pause = stop on them'},
+    checker_mode:{type:'string',enum:['advisory','enforce'],description:'advisory (default) = record checker result, no blocking retry; enforce = targeted retry + escalation'},
+    priority:{type:'string',enum:['background','normal','high'],description:'Capacity queue priority'},
     power_model:{type:'string',description:'Model for one Power escalation'}},
     required:[]}};
 var REBALANCE={name:'rebalance_suggest',
@@ -8564,10 +8594,24 @@ function runCard(card,args,depResults,thinkingEl){
           :t.name==='draw_chart'?drawChartTool(t.args)
           :t.name.indexOf('board_')===0?boardTool(t.name,t.args)
           :Promise.resolve('Unknown tool '+t.name+'.');},10);
-    var timed=Promise.race([work,new Promise(function(_,rej){
-      setTimeout(function(){rej(new Error('watchdog: card '+card.id+' exceeded '+watchdog+'ms'));},watchdog);})]);
+    var guardPause=(typeof archGuardMode==='function'?archGuardMode(args.guard_mode):'warn')==='pause';
+    var watchdogTimer=setTimeout(function(){
+      if(typeof appendEvent==='function')appendEvent('guard',worker.name,
+        'watchdog: card '+card.id+' exceeded '+watchdog+'ms ('+(guardPause?'guard pause':'warn-only, continuing')+')');},watchdog);
+    var timed=guardPause?Promise.race([work,new Promise(function(_,rej){
+      setTimeout(function(){rej(new Error('watchdog: card '+card.id+' exceeded '+watchdog+'ms'));},watchdog);})])
+      :work;
+    timed=timed.then(function(v){clearTimeout(watchdogTimer);return v;},
+      function(e){clearTimeout(watchdogTimer);throw e;});
     return timed.then(function(text){
       var check=d2CheckOutput(card,text);
+      var checkerEnforce=(typeof archCheckerMode==='function'?archCheckerMode(args.checker_mode):'advisory')==='enforce';
+      if(!check.ok&&!checkerEnforce){
+        if(typeof appendEvent==='function')appendEvent('checker',worker.name,
+          'advisory fail card '+card.id+': '+check.fails.join('; '));
+        if(line){line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
+        return {id:card.id,ok:true,retries:n,checkerAdvisory:check.fails,
+          text:text+'\n[Checker advisory: '+check.fails.join('; ')+']'};}
       if(check.ok){d2CacheSet(cacheKey,text);
         if(line){line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
         return {id:card.id,ok:true,text:text,retries:n};}
@@ -8593,12 +8637,19 @@ function runPipeline(args,thinkingEl){
   if(!cards.length)return Promise.resolve('run_pipeline needs cards[] (or call plan_pipeline first).');
   var v=d2ValidateDag(cards);
   if(!v.ok)return Promise.resolve('Invalid DAG, nothing run: '+v.errors.join('; '));
-  var cap=Math.max(1,Math.min(8,Number(args.parallel)||6));
+  var cap=Number(args.parallel)>0?Math.max(1,Math.floor(Number(args.parallel))):(typeof archCapacityNow==='function'?archCapacityNow():((navigator.hardwareConcurrency)||4)); /* capacity-based parallel, no fixed clamp; Leader can set parallel */
   var budget=Number(args.budget_tokens)||0,started=Date.now();
   var done={},failed={},results={},providerFails=0,queue=cards.slice(),runTokens=0;
+  var guardPause=(typeof archGuardMode==='function'?archGuardMode(args.guard_mode):'warn')==='pause';
+  var circuitWarned=false,budgetWarned=false;
+  var archRunId=(typeof archStartRun==='function')?archStartRun('pipeline '+cards.length+' cards',agents[0].name,args.priority):null;
   d2State.stats.runs++;d2Save(d2State);
   function wave(){
-    if(providerFails>=3)return Promise.resolve('circuit-breaker');
+    if(providerFails>=3){ /* circuit breaker: warn-only by default */
+      if(guardPause)return Promise.resolve('circuit-breaker');
+      if(!circuitWarned){circuitWarned=true;
+        if(typeof appendEvent==='function')appendEvent('guard',agents[0].name,
+          'circuit: '+providerFails+' provider failures (warn-only, continuing)');}}
     /* dependents of a failed card are skipped, never run on error text */
     var skipped=queue.filter(function(c){return !done[c.id]
       &&c.depends_on.some(function(d){return failed[d];});});
@@ -8608,14 +8659,17 @@ function runPipeline(args,thinkingEl){
     var ready=d2ReadyCards(queue.filter(function(c){return !done[c.id];}),done);
     if(!ready.length)return Promise.resolve(
       queue.every(function(c){return done[c.id];})?'done':'blocked');
-    /* queue in batches of 20, parallel cap, area locks */
+    /* capacity queue waves, parallel cap, area locks */
     var batch=[],areas={};
-    ready.slice(0,20).forEach(function(c){
+    ready.forEach(function(c){
       if(batch.length>=cap)return;
       if(c.area&&areas[c.area])return;
       if(c.area)areas[c.area]=1;batch.push(c);});
-    if(budget&&runTokens>budget) /* per-run budget, not lifetime total */
-      return Promise.resolve('budget');
+    if(budget&&runTokens>budget){ /* per-run budget, not lifetime total; warn-only by default */
+      if(guardPause)return Promise.resolve('budget');
+      if(!budgetWarned){budgetWarned=true;
+        if(typeof appendEvent==='function')appendEvent('guard',agents[0].name,
+          'budget: run tokens ~'+runTokens+' over budget_tokens '+budget+' (warn-only, continuing)');}}
     return Promise.all(batch.map(function(c){
       var cardStarted=Date.now();
       return runCard(c,args,results,thinkingEl).then(function(r){
@@ -8629,6 +8683,7 @@ function runPipeline(args,thinkingEl){
     })).then(wave);
   }
   return wave().then(function(how){
+    if(archRunId&&typeof archFinishRun==='function')archFinishRun(archRunId,how);
     var merged=cards.map(function(c){
       return '## '+c.id+' — '+c.title+(done[c.id]?'':' (not run: '+how+')')
         +'\n'+(results[c.id]||'');}).join('\n\n');
@@ -9009,5 +9064,676 @@ if(typeof agentSystemPrompt==='function'){var _pa2=agentSystemPrompt;agentSystem
  html[data-design="1"] .composer-wrap{width:min(1080px,calc(100vw - 300px - 80px))}
 }
 </style>
+<script>
+/* ARCH_FINAL_WEB: event log, run persistence, manifest, artifacts,
+   blackboard/peer, MCP scoping/health, intervention, capacity queue,
+   provider backoff, sync export/import, fork/archive, config versions.
+   Function/access information only; Leader free will; no token cap and
+   no fixed max agents are imposed here. Workspace/AWS is a later phase
+   and is reported honestly unavailable until it exists. */
+/*ARCH_PURE_START*/
+function archHash(s){s=String(s==null?'':s);var h1=5381,h2=52711;
+  for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);h1=((h1<<5)+h1+c)>>>0;h2=((h2<<5)+h2^c)>>>0;}
+  return h1.toString(16)+'-'+h2.toString(16)+'-'+s.length;}
+function archNextSeq(events,current){var m=Number(current)||0;
+  (events||[]).forEach(function(e){if(e&&Number(e.seq)>m)m=Number(e.seq);});return m+1;}
+function archTruncateDetail(detail,max){var s=typeof detail==='string'?detail:JSON.stringify(detail==null?'':detail);
+  max=max||500;if(s.length<=max)return {detail:s,hash:null,len:s.length};
+  return {detail:s.slice(0,max)+'…',hash:archHash(s),len:s.length};}
+function archDiffLines(a,b){var A=String(a||'').split('\n'),B=String(b||'').split('\n');
+  if(A.length>400||B.length>400){var inB={},inA={};B.forEach(function(l){inB[l]=1;});A.forEach(function(l){inA[l]=1;});
+    return A.filter(function(l){return !inB[l];}).map(function(l){return '- '+l;})
+      .concat(B.filter(function(l){return !inA[l];}).map(function(l){return '+ '+l;})).join('\n')||'(no line differences)';}
+  var dp=[];for(var i=0;i<=A.length;i++){dp.push([]);for(var j=0;j<=B.length;j++)dp[i].push(0);}
+  for(i=A.length-1;i>=0;i--)for(j=B.length-1;j>=0;j--)
+    dp[i][j]=A[i]===B[j]?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+  var out=[];i=0;j=0;
+  while(i<A.length&&j<B.length){if(A[i]===B[j]){out.push('  '+A[i]);i++;j++;}
+    else if(dp[i+1][j]>=dp[i][j+1])out.push('- '+A[i++]);else out.push('+ '+B[j++]);}
+  while(i<A.length)out.push('- '+A[i++]);while(j<B.length)out.push('+ '+B[j++]);
+  return out.join('\n');}
+function archBackoffDecision(err,attempt){attempt=Number(attempt)||0;
+  if(!err||attempt>=2)return {retry:false,delayMs:0,reason:'attempts done'};
+  var status=Number(err.status)||0;
+  var network=!status&&!err.isTimeout;
+  if(status!==429&&status!==503&&!network)
+    return {retry:false,delayMs:0,reason:'not 429/503/network pre-response'};
+  var delay=Number(err.retryAfterMs)||(500*Math.pow(2,attempt));
+  return {retry:true,delayMs:Math.min(10000,Math.max(0,delay)),
+    reason:status?('HTTP '+status):'network error pre-response'};}
+function archCapacity(hardware,override){var o=Number(override);
+  if(o>0)return Math.max(1,Math.floor(o));
+  var h=Number(hardware);return h>0?Math.max(1,Math.floor(h)):4;}
+function archGuardDecision(mode){return mode==='pause'?'pause':'warn';}
+function archCheckerDecision(mode){return mode==='enforce'?'enforce':'advisory';}
+function archScopeAllows(scope,server,tool){
+  if(!scope)return true;
+  function hit(list){return Array.isArray(list)&&(list.indexOf('*')>=0||list.indexOf(tool)>=0
+    ||list.indexOf(server+':'+tool)>=0||list.indexOf(server+':*')>=0);}
+  if(Array.isArray(scope))return hit(scope);
+  if(typeof scope==='object'){
+    if(hit(scope['*']))return true;
+    if(Object.prototype.hasOwnProperty.call(scope,server))return hit(scope[server]);
+    return true;} /* per-server scope restricts only the named server */
+  return true;}
+function archPriorityRank(p){return p==='high'?3:p==='background'?1:2;}
+function archSyncState(onLine,lastTs,now){
+  if(!onLine)return 'offline';
+  if(!lastTs)return 'stale';
+  return (now-lastTs)<60000?'live':'stale';}
+function archMergeEvents(existing,incoming){var seen={},out=[],added=0;
+  (existing||[]).forEach(function(e){if(e){seen[e.seq+'|'+e.id]=1;out.push(e);}});
+  (incoming||[]).forEach(function(e){if(!e||e.seq==null||!e.id)return;
+    var k=e.seq+'|'+e.id;if(seen[k])return;seen[k]=1;out.push(e);added++;});
+  out.sort(function(a,b){return a.seq-b.seq;});
+  return {events:out,added:added};}
+/*ARCH_PURE_END*/
+(function(){
+var EV_KEY='multi-agent-events-v1',PAY_KEY='multi-agent-event-payloads-v1',
+ ART_KEY='multi-agent-artifacts-v1',BB_KEY='multi-agent-blackboard-v1',
+ CFG_KEY='multi-agent-arch-config-v1',WAKE_KEY='multi-agent-wakeups-v1';
+function load(k,d){try{var v=JSON.parse(localStorage.getItem(k)||'null');return v==null?d:v;}catch(e){return d;}}
+function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}
+  catch(e){archState.storageError=String(e&&e.message||e);return false;}}
+var archState={storageError:'',notice:'',lastBridgeError:'',filter:{type:'',actor:''},
+ paused:false,cancelled:false,steers:[],activeRuns:{},queue:[],queueActive:0,queueSeq:0};
+var archEvents=load(EV_KEY,[]);if(!Array.isArray(archEvents))archEvents=[];
+var archSeq=archEvents.reduce(function(m,e){return Math.max(m,Number(e&&e.seq)||0);},0);
+var archPayloads=load(PAY_KEY,{});if(!archPayloads||typeof archPayloads!=='object')archPayloads={};
+var archArtifacts=load(ART_KEY,[]);if(!Array.isArray(archArtifacts))archArtifacts=[];
+var archBB=load(BB_KEY,{posts:[],peer:[]});
+if(!archBB.posts)archBB.posts=[];if(!archBB.peer)archBB.peer=[];
+var archCfg=Object.assign({guardMode:'warn',checkerMode:'advisory',capacity:null},load(CFG_KEY,{}));
+var archWakeups=load(WAKE_KEY,[]);if(!Array.isArray(archWakeups))archWakeups=[];
+function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(16).slice(2,9);}
+function appendEvent(type,actor,detail,ref){
+  var t=archTruncateDetail(detail==null?'':detail,500);
+  var refOut=ref==null?null:ref;
+  var refStr=typeof refOut==='string'?refOut:JSON.stringify(refOut||'');
+  if(refStr.length>600){var h=archHash(refStr);
+    if(refStr.length<=50000){archPayloads[h]=refStr;save(PAY_KEY,archPayloads);}
+    refOut={payloadHash:h,payloadLen:refStr.length};}
+  if(t.hash){var full=typeof detail==='string'?detail:JSON.stringify(detail);
+    if(full.length<=50000){archPayloads[t.hash]=full;save(PAY_KEY,archPayloads);}
+    refOut=Object.assign({},(refOut&&typeof refOut==='object')?refOut:{ref:refOut},
+      {detailHash:t.hash,detailLen:t.len});}
+  archSeq=archNextSeq(archEvents,archSeq)-1+1;
+  var ev={id:uid('ev'),seq:archSeq,ts:Date.now(),type:String(type||'event'),
+    actor:String(actor||'system'),detail:t.detail,ref:refOut};
+  archEvents.push(ev);save(EV_KEY,archEvents);
+  return ev;}
+function wakeup(text){archWakeups.push({at:Date.now(),text:String(text)});
+  save(WAKE_KEY,archWakeups);appendEvent('wakeup','system',text);}
+function takeWakeups(){if(!archWakeups.length)return '';
+  var w=archWakeups.splice(0,archWakeups.length);save(WAKE_KEY,archWakeups);
+  return 'Wakeups since your last turn:\n'+w.map(function(x){return '- '+x.text;}).join('\n');}
+function capacityNow(){return archCapacity(
+  (typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||0,archCfg.capacity);}
+function guardMode(perRun){return archGuardDecision(perRun||archCfg.guardMode);}
+function checkerMode(perRun){return archCheckerDecision(perRun||archCfg.checkerMode);}
+function rerender(){try{if(typeof renderReact==='function')renderReact();}catch(e){}}
+function activeRunList(){return Object.keys(archState.activeRuns).map(function(k){return archState.activeRuns[k];});}
+function startRun(label,actor,priority){
+  if(!activeRunList().length){archState.cancelled=false;archState.paused=false;}
+  var run={id:uid('run'),label:String(label||'run'),actor:String(actor||'Leader'),
+    startedAt:Date.now(),priority:priority||'normal',interrupted:false};
+  archState.activeRuns[run.id]=run;
+  appendEvent('run_started',run.actor,run.label,run.id);rerender();
+  return run.id;}
+function finishRun(id,status,detail){
+  var run=archState.activeRuns[id];if(!run)return;
+  delete archState.activeRuns[id];
+  appendEvent('run_finished',run.actor,(status||'ok')+': '+run.label+(detail?' — '+detail:''),id);
+  rerender();}
+function markInterrupted(reason,actor){
+  var runs=activeRunList();
+  runs.forEach(function(r){r.interrupted=true;});
+  appendEvent('run_interrupted',actor||'system',reason,runs.map(function(r){return r.id;}));
+  wakeup('Interrupted: '+reason);
+  rerender();}
+function intervene(kind,text){
+  if(kind==='pause')archState.paused=true;
+  if(kind==='resume')archState.paused=false;
+  if(kind==='cancel'){archState.cancelled=true;archState.paused=false;}
+  if(kind==='steer'&&text)archState.steers.push(String(text));
+  appendEvent('intervention','user',kind+(text?': '+text:''),
+    activeRunList().map(function(r){return r.id;}));
+  wakeup('User intervention ('+kind+')'+(text?': '+text:''));
+  rerender();}
+function gate(agent,messages){
+  function drainSteers(){while(archState.steers.length){
+    messages.push({role:'user',content:'[User steer during run] '+archState.steers.shift()});}}
+  drainSteers();
+  if(archState.cancelled)return Promise.resolve({cancelled:true});
+  if(!archState.paused)return Promise.resolve(null);
+  return new Promise(function(resolve){
+    (function poll(){drainSteers();
+      if(archState.cancelled)return resolve({cancelled:true});
+      if(!archState.paused)return resolve(null);
+      setTimeout(poll,300);})();});}
+function backoffTry(fn,agent,opts,attempt){
+  return fn().catch(function(err){
+    var d=archBackoffDecision(err,attempt);
+    if(!d.retry)throw err;
+    if(opts&&opts.deadlineAt&&Date.now()+d.delayMs>opts.deadlineAt)throw err;
+    appendEvent('provider_backoff',agent?agent.name:'agent',
+      d.reason+'; retry '+(attempt+1)+' in '+d.delayMs+'ms; same model/provider '+(agent?agent.model:''));
+    return new Promise(function(res){setTimeout(res,d.delayMs);})
+      .then(function(){return backoffTry(fn,agent,opts,attempt+1);});});}
+/* capacity queue for delegated / pipeline work */
+function enqueue(label,priority,fn){
+  return new Promise(function(resolve,reject){
+    var item={id:uid('q'),seq:++archState.queueSeq,label:String(label||'work'),
+      priority:['background','normal','high'].indexOf(priority)>=0?priority:'normal',
+      state:'waiting',queuedAt:Date.now(),fn:fn,resolve:resolve,reject:reject};
+    archState.queue.push(item);
+    appendEvent('queue_waiting','system',item.label+' ('+item.priority+')',item.id);
+    pumpQueue();rerender();});}
+function pumpQueue(){
+  while(archState.queueActive<capacityNow()&&archState.queue.length){
+    archState.queue.sort(function(a,b){
+      return archPriorityRank(b.priority)-archPriorityRank(a.priority)||a.seq-b.seq;});
+    var item=archState.queue.shift();
+    archState.queueActive++;item.state='running';
+    appendEvent('queue_started','system',item.label,item.id);
+    Promise.resolve().then(item.fn).then(function(r){
+      archState.queueActive--;appendEvent('queue_finished','system',item.label,item.id);
+      item.resolve(r);pumpQueue();rerender();
+    },function(e){archState.queueActive--;item.reject(e);pumpQueue();rerender();});
+  }}
+function queueInfo(){
+  return {capacity:capacityNow(),active:archState.queueActive,
+    waiting:archState.queue.map(function(q){return {id:q.id,label:q.label,
+      priority:q.priority,state:q.state,
+      waitReason:'waiting for a capacity slot (active '+archState.queueActive
+        +' / capacity '+capacityNow()+')'};})};}
+/* artifacts */
+function createArtifact(args,author,runId){
+  args=args||{};
+  var content=String(args.content==null?'':args.content);
+  var bundleId=args.bundle_id||args.bundleId||null;
+  var siblings=bundleId?archArtifacts.filter(function(a){return a.bundleId===bundleId;}):[];
+  var prev=siblings.sort(function(a,b){return b.version-a.version;})[0]||null;
+  var art={id:uid('art'),bundleId:bundleId||uid('bundle'),
+    version:prev?prev.version+1:1,parentVersion:prev?prev.version:null,
+    author:String(author||'agent'),runId:runId||null,
+    type:String(args.type||args.kind||'text'),title:String(args.title||'Artifact'),
+    content:content,hash:archHash(content),createdAt:Date.now()};
+  if(!bundleId)art.bundleId=art.id;
+  archArtifacts.push(art);save(ART_KEY,archArtifacts);
+  appendEvent('artifact',art.author,
+    'created '+art.title+' v'+art.version+' ('+art.type+')',art.id);
+  return art;}
+function findArtifact(id){
+  var exact=archArtifacts.filter(function(a){return a.id===id;})[0];
+  if(exact)return exact;
+  return archArtifacts.filter(function(a){return a.bundleId===id;})
+    .sort(function(a,b){return b.version-a.version;})[0]||null;}
+function artifactMeta(a){return {id:a.id,bundleId:a.bundleId,version:a.version,
+  parentVersion:a.parentVersion,author:a.author,runId:a.runId,type:a.type,
+  title:a.title,hash:a.hash,createdAt:a.createdAt,chars:String(a.content).length};}
+/* manifest: function/access information only */
+function manifest(){
+  var servers=(typeof mcpServers!=='undefined'?mcpServers:[]).map(function(s){
+    return {name:s.name,enabled:!!s.enabled,transport:s.transport||'http',
+      tools:(s.tools||[]).map(function(t){return t.name;}),
+      health:s.health||(s.lastTest?(s.lastTest.ok?'ok':'error'):'unknown'),
+      lastError:s.lastError||null,lastOkAt:s.lastOkAt||null};});
+  var bridge=(typeof bridgeConfig==='function')?bridgeConfig():null;
+  var last=archEvents[archEvents.length-1];
+  return {
+    agents:(typeof agents!=='undefined'?agents:[]).map(function(a){
+      return {name:a.name,leader:!!a.leader,role:a.role||'',model:a.model||'',
+        effort:a.effort||'Low',provider:a.provider||'',
+        connected:typeof isConnected==='function'?isConnected(a):!!(a.apiKey&&a.model),
+        configVersion:a.configVersion||1,toolScope:a.toolScope||null};}),
+    leaderTools:(typeof MAIN_TOOLS!=='undefined'?MAIN_TOOLS:[]).map(function(t){return t.name;}),
+    employeeTools:(typeof EMPLOYEE_TOOLS!=='undefined'?EMPLOYEE_TOOLS:[]).map(function(t){return t.name;}),
+    mcpServers:servers,
+    capacity:queueInfo(),
+    activeRuns:activeRunList(),
+    guardMode:archCfg.guardMode,checkerMode:archCfg.checkerMode,
+    workspace:{available:false,state:'unavailable',
+      info:'No workspace/files/terminal connected yet. AWS workspace is the final phase; until then artifacts, blackboard and event export/import are the shared store and sync path.'},
+    bridge:bridge?{configured:true,url:bridge.url,lastError:archState.lastBridgeError||null}
+      :{configured:false,state:'not set',lastError:archState.lastBridgeError||null},
+    artifacts:archArtifacts.length,blackboardPosts:archBB.posts.length,
+    peerMessages:archBB.peer.length,
+    sync:{state:archSyncState(typeof navigator==='undefined'||navigator.onLine!==false,
+        last?last.ts:0,Date.now()),
+      lastSeq:archSeq,events:archEvents.length,
+      export:'exportEvents(sinceSeq) / site_access export_events',
+      import:'importEvents(events) / site_access import_events, dedupe by seq+id'}};}
+function exportEvents(sinceSeq){
+  var since=Number(sinceSeq)||0;
+  return archEvents.filter(function(e){return e.seq>since;});}
+function importEvents(list){
+  var incoming=Array.isArray(list)?list:(list&&list.events)||[];
+  var merged=archMergeEvents(archEvents,incoming);
+  archEvents=merged.events;
+  archSeq=archEvents.reduce(function(m,e){return Math.max(m,Number(e.seq)||0);},archSeq);
+  save(EV_KEY,archEvents);
+  appendEvent('sync_import','system','imported '+merged.added+' events (dedupe by seq+id)');
+  rerender();
+  return merged.added;}
+/* MCP scoping + health, as Leader configuration */
+var prevMcpCall=(typeof mcpCallTool==='function')?mcpCallTool:null;
+function scopedMcp(agent,args){
+  args=args||{};
+  var serverName=args.server||'';
+  var server=(typeof mcpServers!=='undefined'&&typeof mcpFind==='function')
+    ?(serverName?mcpFind(serverName):mcpServers.filter(function(x){return x.enabled;})[0]):null;
+  var sName=server?server.name:serverName;
+  if(agent&&args.tool&&!archScopeAllows(agent.toolScope,sName,args.tool)){
+    appendEvent('mcp_call',agent.name,'blocked by Leader tool scope: '+sName+'/'+args.tool);
+    return Promise.resolve('Tool "'+args.tool+'" on '+sName
+      +' is outside the tool scope the Leader set for '+agent.name
+      +' (tool_scope_set changes it). Nothing was called.');}
+  appendEvent('mcp_call',agent?agent.name:'agent',
+    (args.action||'call')+' '+sName+(args.tool?'/'+args.tool:''),args);
+  if(!prevMcpCall)return Promise.resolve('MCP is not available in this build.');
+  return prevMcpCall(args).then(function(text){
+    var failed=/^MCP .*failed|^No MCP server|disabled/i.test(String(text));
+    if(server){server.health=failed?'error':'ok';
+      server.lastError=failed?String(text).slice(0,300):null;
+      if(!failed)server.lastOkAt=Date.now();
+      try{if(typeof mcpSave==='function')mcpSave();}catch(e){}}
+    if(failed){appendEvent('mcp_disconnect',agent?agent.name:'agent',
+        sName+': '+String(text).slice(0,300));
+      markInterrupted('MCP failure on '+sName+' — no silent retry; Leader decides next step.',
+        agent?agent.name:'agent');}
+    return text;});}
+if(prevMcpCall)mcpCallTool=function(args){return scopedMcp(null,args);};
+/* chatbot bridge failure: interrupted + wakeup, no silent retry */
+if(typeof useChatbot==='function'){
+  var prevChatbot=useChatbot;
+  useChatbot=function(worker,prompt){
+    appendEvent('delegation',worker?worker.name:'employee','use_chatbot prompt',prompt);
+    return prevChatbot(worker,prompt).then(function(text){
+      if(/bridge error|bridge unreachable/i.test(String(text))){
+        archState.lastBridgeError=String(text).slice(0,300);
+        appendEvent('bridge_failure',worker?worker.name:'employee',String(text).slice(0,300));
+        markInterrupted('Chatbot bridge failure for '+(worker?worker.name:'employee')
+          +' — no silent retry; Leader decides next step.',worker?worker.name:'employee');}
+      return text;});};
+}
+/* arch tools */
+function archTool(name,description,properties,required){
+  return {name:name,description:description,
+    params:{type:'object',properties:properties||{},required:required||[]}};}
+var STR={type:'string'},NUM={type:'number'};
+var ARCH_TOOLS=[
+ archTool('blackboard_post','Post to the shared blackboard every agent can read.',
+   {topic:STR,text:STR},['text']),
+ archTool('blackboard_read','Read shared blackboard posts (optional topic filter).',
+   {topic:STR,limit:NUM}),
+ archTool('peer_message','Send a message to another agent, or read your peer inbox (action read).',
+   {action:{type:'string',enum:['send','read']},to:STR,text:STR,limit:NUM}),
+ archTool('artifact_create','Create a versioned artifact (pass bundle_id to add a new version of an existing bundle).',
+   {title:STR,type:STR,content:STR,bundle_id:STR},['content']),
+ archTool('artifact_list','List versioned artifacts (optional bundle_id/type filter).',
+   {bundle_id:STR,type:STR}),
+ archTool('artifact_get','Get one artifact by id (full content).',{id:STR},['id']),
+ archTool('artifact_fork','Fork an artifact into a new bundle (optional new content/title).',
+   {id:STR,title:STR,content:STR},['id']),
+ archTool('artifact_diff','Line diff between two artifacts (a/b ids) or two texts (content_a/content_b).',
+   {a:STR,b:STR,content_a:STR,content_b:STR}),
+ archTool('capacity_info','Capacity/queue information. Leader can also set_capacity, or set_priority for a queued item / active run (background/normal/high).',
+   {action:{type:'string',enum:['info','set_capacity','set_priority']},
+    capacity:NUM,priority:{type:'string',enum:['background','normal','high']},
+    queue_id:STR,run_id:STR,label:STR}),
+ archTool('workspace_info','Workspace/bridge/sync contract information (honest availability).',{}),
+ archTool('guard_set','Leader configuration: guard_mode warn (default, warn-only) or pause; checker_mode advisory (default) or enforce.',
+   {guard_mode:{type:'string',enum:['warn','pause']},
+    checker_mode:{type:'string',enum:['advisory','enforce']}}),
+ archTool('tool_scope_set','Leader configuration: set which MCP tools an agent may call. tools = array of tool names, server:tool, or *; empty/all clears the scope.',
+   {agent:STR,server:STR,tools:{type:'array',items:STR}},['agent']),
+ archTool('run_fork','Fork a chat/run thread into a new thread with parent reference (optional archive_parent).',
+   {agent:STR,chat_id:NUM,title:STR,archive_parent:{type:'boolean'}})];
+var EMPLOYEE_ARCH=['blackboard_post','blackboard_read','peer_message','artifact_create',
+ 'artifact_list','artifact_get','artifact_fork','artifact_diff','capacity_info','workspace_info'];
+if(typeof MAIN_TOOLS!=='undefined')ARCH_TOOLS.forEach(function(t){
+  if(!MAIN_TOOLS.some(function(x){return x.name===t.name;}))MAIN_TOOLS.push(t);});
+if(typeof EMPLOYEE_TOOLS!=='undefined')ARCH_TOOLS.forEach(function(t){
+  if(EMPLOYEE_ARCH.indexOf(t.name)>=0
+    &&!EMPLOYEE_TOOLS.some(function(x){return x.name===t.name;}))EMPLOYEE_TOOLS.push(t);});
+function currentRunId(agent){
+  var r=activeRunList().filter(function(x){return x.actor===(agent&&agent.name);})[0]
+    ||activeRunList()[0];
+  return r?r.id:null;}
+function handleArchTool(agent,t){
+  var args=t.args||{},name=t.name,actor=agent?agent.name:'agent';
+  var leaderOnly=['guard_set','tool_scope_set','run_fork'];
+  if(leaderOnly.indexOf(name)>=0&&!(agent&&agent.leader))
+    return Promise.resolve(name+' is Leader configuration. Nothing was changed.');
+  if(name==='blackboard_post'){
+    var post={id:uid('bb'),topic:String(args.topic||'general'),text:String(args.text||''),
+      author:actor,at:Date.now(),runId:currentRunId(agent)};
+    archBB.posts.push(post);save(BB_KEY,archBB);
+    appendEvent('blackboard',actor,'post ['+post.topic+'] '+post.text,post.id);
+    return Promise.resolve('Posted to blackboard ['+post.topic+'] as '+post.id+'.');}
+  if(name==='blackboard_read'){
+    var posts=archBB.posts.filter(function(p){return !args.topic||p.topic===args.topic;});
+    var lim=Math.max(1,Number(args.limit)||20);
+    appendEvent('blackboard',actor,'read '+(args.topic||'all'));
+    return Promise.resolve(posts.length?posts.slice(-lim).map(function(p){
+      return '['+p.topic+'] '+p.author+': '+p.text;}).join('\n'):'Blackboard is empty.');}
+  if(name==='peer_message'){
+    if(args.action==='read'){
+      var mine=archBB.peer.filter(function(m){return m.to===actor;});
+      return Promise.resolve(mine.length?mine.slice(-(Math.max(1,Number(args.limit)||20)))
+        .map(function(m){return m.from+': '+m.text;}).join('\n'):'No peer messages for '+actor+'.');}
+    if(!args.to||!args.text)return Promise.resolve('peer_message send needs to + text.');
+    var msg={id:uid('peer'),from:actor,to:String(args.to),text:String(args.text),at:Date.now()};
+    archBB.peer.push(msg);save(BB_KEY,archBB);
+    appendEvent('peer_message',actor,'to '+msg.to+': '+msg.text,msg.id);
+    return Promise.resolve('Peer message sent to '+msg.to+' (in their inbox; they read it with peer_message action read).');}
+  if(name==='artifact_create'){
+    var art=createArtifact(args,actor,currentRunId(agent));
+    return Promise.resolve('Artifact created: '+JSON.stringify(artifactMeta(art)));}
+  if(name==='artifact_list'){
+    var list=archArtifacts.filter(function(a){
+      return (!args.bundle_id||a.bundleId===args.bundle_id)&&(!args.type||a.type===args.type);});
+    return Promise.resolve(list.length?JSON.stringify(list.map(artifactMeta),null,1)
+      :'No artifacts yet.');}
+  if(name==='artifact_get'){
+    var got=findArtifact(args.id);
+    return Promise.resolve(got?JSON.stringify(Object.assign(artifactMeta(got),
+      {content:got.content}),null,1):'No artifact "'+args.id+'".');}
+  if(name==='artifact_fork'){
+    var src=findArtifact(args.id);
+    if(!src)return Promise.resolve('No artifact "'+args.id+'" to fork.');
+    var fork=createArtifact({title:args.title||(src.title+' (fork)'),type:src.type,
+      content:args.content!=null?args.content:src.content},actor,currentRunId(agent));
+    fork.parentVersion=src.version;fork.forkedFrom=src.id;save(ART_KEY,archArtifacts);
+    appendEvent('artifact',actor,'forked '+src.id+' -> '+fork.id,fork.id);
+    return Promise.resolve('Artifact forked: '+JSON.stringify(artifactMeta(fork))
+      +' forkedFrom '+src.id);}
+  if(name==='artifact_diff'){
+    var ca=args.content_a,cb=args.content_b;
+    if(ca==null&&args.a){var aa=findArtifact(args.a);ca=aa?aa.content:null;}
+    if(cb==null&&args.b){var bb=findArtifact(args.b);cb=bb?bb.content:null;}
+    if(ca==null||cb==null)return Promise.resolve('artifact_diff needs a+b artifact ids or content_a+content_b.');
+    return Promise.resolve(archDiffLines(ca,cb));}
+  if(name==='capacity_info'){
+    if(args.action==='set_capacity'||args.action==='set_priority'){
+      if(!(agent&&agent.leader))
+        return Promise.resolve('Capacity/priority setting is Leader configuration. Info: '
+          +JSON.stringify(queueInfo()));}
+    if(args.action==='set_capacity'){
+      archCfg.capacity=Number(args.capacity)>0?Math.floor(Number(args.capacity)):null;
+      save(CFG_KEY,archCfg);
+      appendEvent('guard',actor,'capacity set to '+capacityNow());
+      pumpQueue();rerender();
+      return Promise.resolve('Capacity now '+capacityNow()+'. '+JSON.stringify(queueInfo()));}
+    if(args.action==='set_priority'){
+      var pr=args.priority||'normal',found=null;
+      archState.queue.forEach(function(q){
+        if(q.id===args.queue_id||(args.label&&q.label===args.label)){q.priority=pr;found=q;}});
+      activeRunList().forEach(function(r){
+        if(r.id===args.run_id){r.priority=pr;found=r;}});
+      appendEvent('queue_priority',actor,'priority '+pr+' for '+(args.queue_id||args.run_id||args.label||''));
+      pumpQueue();rerender();
+      return Promise.resolve(found?('Priority set to '+pr+' for '+(found.label||found.id)+'.')
+        :'No queued item / active run matched. '+JSON.stringify(queueInfo()));}
+    return Promise.resolve(JSON.stringify({capacity:queueInfo(),
+      activeRuns:activeRunList(),
+      hardwareConcurrency:(typeof navigator!=='undefined'&&navigator.hardwareConcurrency)||null},null,1));}
+  if(name==='workspace_info'){
+    return Promise.resolve(JSON.stringify({workspace:manifest().workspace,
+      bridge:manifest().bridge,sync:manifest().sync,
+      contract:'Sync now: exportEvents(sinceSeq)/importEvents(events) with dedupe by seq+id. Workspace execution arrives with the AWS final phase; until then no workspace is claimed.'},null,1));}
+  if(name==='guard_set'){
+    if(args.guard_mode)archCfg.guardMode=archGuardDecision(args.guard_mode);
+    if(args.checker_mode)archCfg.checkerMode=archCheckerDecision(args.checker_mode);
+    save(CFG_KEY,archCfg);
+    appendEvent('guard',actor,'guardMode='+archCfg.guardMode+' checkerMode='+archCfg.checkerMode);
+    rerender();
+    return Promise.resolve('Guard configuration: guard_mode='+archCfg.guardMode
+      +' (warn = warn-only, continue; pause = pause only because you set it), checker_mode='
+      +archCfg.checkerMode+' (advisory = record result, no blocking retry).');}
+  if(name==='tool_scope_set'){
+    var target=(typeof anyAgent==='function')?anyAgent(args.agent):null;
+    if(!target)return Promise.resolve('There is no agent named "'+args.agent+'". Nothing was changed.');
+    var tools=Array.isArray(args.tools)?args.tools.map(String)
+      :String(args.tools||'').split(',').map(function(s){return s.trim();}).filter(Boolean);
+    if(!tools.length||(tools.length===1&&tools[0]==='all'))target.toolScope=null;
+    else if(args.server){var scope=(target.toolScope&&typeof target.toolScope==='object'
+        &&!Array.isArray(target.toolScope))?target.toolScope:{};
+      scope[args.server]=tools;target.toolScope=scope;}
+    else target.toolScope=tools;
+    target.configVersion=(target.configVersion||1)+1;
+    appendEvent('config_version',actor,target.name+' toolScope set (config v'
+      +target.configVersion+')',target.toolScope);
+    try{if(typeof saveState==='function')saveState();}catch(e){}
+    return Promise.resolve(target.name+' MCP tool scope: '
+      +JSON.stringify(target.toolScope)+' (config v'+target.configVersion+').');}
+  if(name==='run_fork'){
+    var owner=args.agent&&typeof anyAgent==='function'?anyAgent(args.agent):agents[0];
+    if(!owner)return Promise.resolve('There is no agent named "'+args.agent+'".');
+    var srcThread=args.chat_id
+      ?chatThreads.filter(function(x){return x.id===Number(args.chat_id);})[0]
+      :currentThreadFor(owner);
+    if(!srcThread)return Promise.resolve('No chat with chat_id '+args.chat_id+' to fork.');
+    var threadOwner=agents.filter(function(x){return x.id===srcThread.agentId;})[0]||owner;
+    var forked={id:nextChatId++,agentId:threadOwner.id,
+      title:String(args.title||(threadTitle(srcThread)+' (fork)')),
+      created:Date.now(),updated:Date.now(),
+      messages:JSON.parse(JSON.stringify(srcThread.messages||[])),
+      archived:false,parentThreadId:srcThread.id,
+      forkedFromRunId:currentRunId(agent)};
+    chatThreads.push(forked);
+    if(args.archive_parent)srcThread.archived=true;
+    appendEvent('chat_fork',actor,'forked chat '+srcThread.id+' -> '+forked.id
+      +(args.archive_parent?' (parent archived)':''),forked.id);
+    try{flushState();renderDrawer();}catch(e){}
+    return Promise.resolve('Forked chat '+srcThread.id+' into new chat '+forked.id
+      +' "'+forked.title+'" for '+threadOwner.name+' ('+forked.messages.length
+      +' messages copied, parent reference kept'
+      +(args.archive_parent?', parent archived':'')+').');}
+  return null;}
+/* dispatch: arch tools, MCP scoping, show_output artifact, capacity queue */
+if(typeof callWithTools==='function'){
+  var prevCallWithTools=callWithTools;
+  callWithTools=function(agent,system,messages,tools,handler,maxRounds){
+    return prevCallWithTools(agent,system,messages,tools,function(t){
+      var archResult=handleArchTool(agent,t);
+      if(archResult)return archResult;
+      if(t.name==='mcp_call')return scopedMcp(agent,t.args);
+      if(t.name==='show_output'){
+        try{createArtifact({title:(t.args&&t.args.title)||'Output',
+          type:(t.args&&(t.args.kind||t.args.type))||'output',
+          content:(t.args&&(t.args.content||t.args.text))
+            ||JSON.stringify(t.args||{})},agent?agent.name:'agent',currentRunId(agent));}
+        catch(e){}
+        return handler(t);}
+      if(t.name==='give_task_to_agent')
+        return enqueue('delegate to '+((t.args&&t.args.agent)||'employee'),
+          t.args&&t.args.priority,function(){return handler(t);});
+      if(t.name==='run_pipeline')
+        return enqueue('pipeline '+(((t.args&&t.args.cards)||[]).length)+' cards',
+          t.args&&t.args.priority,function(){return handler(t);});
+      return handler(t);
+    },maxRounds);};
+}
+/* site_access: manifest + sync export/import */
+if(typeof siteAccess==='function'){
+  var prevSiteAccess=siteAccess;
+  siteAccess=function(args){
+    args=args||{};
+    if(args.action==='manifest')return Promise.resolve(JSON.stringify(manifest(),null,1));
+    if(args.action==='export_events')
+      return Promise.resolve(JSON.stringify(exportEvents(args.since_seq)));
+    if(args.action==='import_events'){
+      var list=args.events;
+      if(typeof list==='string'){try{list=JSON.parse(list);}catch(e){
+        return Promise.resolve('import_events: events must be a JSON array.');}}
+      return Promise.resolve('Imported '+importEvents(list)
+        +' new events (dedupe by seq+id). Last seq '+archSeq+'.');}
+    return prevSiteAccess(args);};
+}
+/* prompt information: manifest already in base Leader prompt; add tool
+   access information + wakeups for Leader, tool access for Employees */
+var ARCH_INFO='Access information: shared blackboard (blackboard_post/blackboard_read), '
+ +'peer_message inbox, versioned artifacts (artifact_create/list/get/fork/diff; show_output also stores an artifact), '
+ +'capacity_info (queue/capacity/priority), workspace_info. Event log, run state and sync state are in Monitor and site_access manifest/export_events/import_events. '
+ +'Workspace/files/terminal are not connected yet (AWS final phase); artifacts/blackboard are the shared store until then.';
+if(typeof mainSystemPrompt==='function'){
+  var prevMainPrompt=mainSystemPrompt;
+  mainSystemPrompt=function(v){
+    var w=takeWakeups();
+    return prevMainPrompt(v)+'\n'+ARCH_INFO
+      +'\nLeader configuration tools: guard_set (guard warn/pause, checker advisory/enforce), '
+      +'tool_scope_set (per-agent MCP tool scope), run_fork (fork a chat/run, archive parent).'
+      +(w?'\n'+w:'');};}
+if(typeof agentSystemPrompt==='function'){
+  var prevAgentPrompt=agentSystemPrompt;
+  agentSystemPrompt=function(a){return prevAgentPrompt(a)+'\n'+ARCH_INFO;};}
+/* Monitor: live timeline, intervention, queue, sync state */
+function archMonitorHTML(){
+  var last=archEvents[archEvents.length-1];
+  var sync=archSyncState(typeof navigator==='undefined'||navigator.onLine!==false,
+    last?last.ts:0,Date.now());
+  var types={},actors={};
+  archEvents.forEach(function(e){types[e.type]=1;actors[e.actor]=1;});
+  function opts(map,sel){return '<option value="">all</option>'+Object.keys(map).sort()
+    .map(function(k){return '<option value="'+esc(k)+'"'+(k===sel?' selected':'')+'>'
+      +esc(k)+'</option>';}).join('');}
+  var f=archState.filter;
+  var rows=archEvents.filter(function(e){
+      return (!f.type||e.type===f.type)&&(!f.actor||e.actor===f.actor);})
+    .slice(-50).reverse().map(function(e){
+      return '<div style="display:flex;gap:8px;padding:4px 0;border-bottom:1px solid rgba(127,127,127,.18);font-size:12px">'
+        +'<span style="opacity:.6;flex:none">#'+e.seq+'</span>'
+        +'<b style="flex:none">'+esc(e.type)+'</b>'
+        +'<span style="opacity:.75;flex:none">'+esc(e.actor)+'</span>'
+        +'<span style="min-width:0;overflow-wrap:anywhere">'+esc(e.detail)+'</span>'
+        +'<span style="opacity:.55;flex:none;margin-left:auto">'+esc(fmtTime(e.ts))+'</span></div>';})
+    .join('');
+  var runs=activeRunList();
+  var busy=runs.length||(typeof chatBusy!=='undefined'&&chatBusy);
+  var controls=busy?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">'
+    +'<button type="button" class="btn2" data-arch-act="'+(archState.paused?'resume':'pause')+'">'
+    +(archState.paused?'Resume run':'Pause run')+'</button>'
+    +'<button type="button" class="btn2" data-arch-act="cancel">Cancel run</button>'
+    +'<button type="button" class="btn2" data-arch-act="steer">Steer run</button>'
+    +'<span class="mon-note">Intervention works while a run is busy; it is checked between tool rounds and logged.</span></div>':'';
+  var queue=archState.queue.map(function(q){
+    return '<div class="mon-note">Queued: '+esc(q.label)+' — waiting for a capacity slot (active '
+      +archState.queueActive+' / capacity '+capacityNow()+') '
+      +'<select data-arch-queue-priority="'+esc(q.id)+'" aria-label="Queue priority">'
+      +['background','normal','high'].map(function(p){
+        return '<option value="'+p+'"'+(p===q.priority?' selected':'')+'>'+p+'</option>';}).join('')
+      +'</select></div>';}).join('');
+  var runRows=runs.map(function(r){
+    return '<div class="mon-note">Active run: '+esc(r.label)+' · '+esc(r.actor)
+      +(r.interrupted?' · interrupted (see timeline)':'')+' · priority '+esc(r.priority)
+      +' <select data-arch-run-priority="'+esc(r.id)+'" aria-label="Run priority">'
+      +['background','normal','high'].map(function(p){
+        return '<option value="'+p+'"'+(p===r.priority?' selected':'')+'>'+p+'</option>';}).join('')
+      +'</select></div>';}).join('');
+  return '<section class="panel" id="archMonitor"><div class="eyebrow">Architecture</div>'
+    +'<div class="panel-h"><h2>Event log &amp; runs</h2><span class="sub">sync: '+sync
+    +' · last seq '+archSeq+'</span></div>'
+    +(archState.notice?'<p class="test-empty">'+esc(archState.notice)+'</p>':'')
+    +(archState.storageError?'<p class="test-empty">Event storage warning: '
+      +esc(archState.storageError)+' (events kept in memory this session)</p>':'')
+    +'<div class="mon-tiles">'
+    +'<div class="mon-tile"><small>Events</small><b>'+archEvents.length+'</b></div>'
+    +'<div class="mon-tile"><small>Active runs</small><b>'+runs.length+'</b></div>'
+    +'<div class="mon-tile"><small>Capacity queue</small><b>'+archState.queueActive
+    +' running / '+archState.queue.length+' waiting · capacity '+capacityNow()+'</b></div>'
+    +'<div class="mon-tile"><small>Artifacts / blackboard</small><b>'+archArtifacts.length
+    +' / '+archBB.posts.length+'</b></div></div>'
+    +'<div class="mon-note">Guard mode '+archCfg.guardMode+' (warn-only unless Leader sets pause) · checker '
+    +archCfg.checkerMode+' · workspace unavailable until AWS final phase · bridge '
+    +(bridgeConfig()?'configured':'not set')+'</div>'
+    +controls+runRows+queue
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">'
+    +'<label style="font-size:12px">Type <select data-arch-filter="type">'+opts(types,f.type)+'</select></label>'
+    +'<label style="font-size:12px">Actor <select data-arch-filter="actor">'+opts(actors,f.actor)+'</select></label>'
+    +'<button type="button" class="btn2" data-arch-act="export">Export events</button>'
+    +'<button type="button" class="btn2" data-arch-act="import">Import events</button></div>'
+    +'<div aria-label="Live event timeline">'+(rows||'<p class="test-empty">No events yet.</p>')+'</div>'
+    +'</section>';}
+if(typeof monitorHTML==='function'){
+  var prevMonitorHTML=monitorHTML;
+  monitorHTML=function(){return prevMonitorHTML()+archMonitorHTML();};}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('[data-arch-act]');if(!b)return;
+  var act=b.dataset.archAct;
+  if(act==='pause'||act==='resume'||act==='cancel')intervene(act);
+  else if(act==='steer'){var text=window.prompt('Steer the running work:','');
+    if(text)intervene('steer',text);}
+  else if(act==='export'){
+    var blob=new Blob([JSON.stringify(exportEvents(0),null,1)],{type:'application/json'});
+    var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download='multi-agent-events.json';a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+    appendEvent('sync_export','user','exported '+archEvents.length+' events');}
+  else if(act==='import'){
+    var raw=window.prompt('Paste exported events JSON:','');
+    if(!raw)return;
+    try{var n=importEvents(JSON.parse(raw));
+      if(typeof toast==='function')toast('Imported '+n+' new events.');}
+    catch(err){if(typeof toast==='function')toast('Import failed: '+err.message);}}
+  rerender();});
+document.addEventListener('change',function(e){
+  var f=e.target.closest('[data-arch-filter]');
+  if(f){archState.filter[f.dataset.archFilter]=f.value;rerender();return;}
+  var q=e.target.closest('[data-arch-queue-priority]');
+  if(q){archState.queue.forEach(function(item){
+      if(item.id===q.dataset.archQueuePriority)item.priority=q.value;});
+    appendEvent('queue_priority','user','queued item priority '+q.value,q.dataset.archQueuePriority);
+    pumpQueue();rerender();return;}
+  var r=e.target.closest('[data-arch-run-priority]');
+  if(r){var run=archState.activeRuns[r.dataset.archRunPriority];
+    if(run)run.priority=r.value;
+    appendEvent('queue_priority','user','run priority '+r.value,r.dataset.archRunPriority);
+    rerender();}});
+window.addEventListener('online',function(){
+  appendEvent('sync_state','system','online');rerender();});
+window.addEventListener('offline',function(){
+  appendEvent('sync_state','system','offline');rerender();});
+/* run persistence: unfinished run on load = interrupted + visible notice,
+   never silent resume */
+(function checkUnfinished(){
+  var started={},finished={},loadInterrupted={};
+  archEvents.forEach(function(e){
+    if(e.type==='run_started'&&e.ref)started[e.ref]=e;
+    if(e.type==='run_finished'&&e.ref)finished[e.ref]=1;
+    if(e.type==='run_interrupted'&&/unfinished on load/i.test(e.detail||'')
+      &&Array.isArray(e.ref))e.ref.forEach(function(id){loadInterrupted[id]=1;});});
+  var open=Object.keys(started).filter(function(id){
+    return !finished[id]&&!loadInterrupted[id];});
+  if(open.length){
+    archState.notice='Interrupted run(s) found on load: '
+      +open.map(function(id){return started[id].detail;}).join('; ')
+      +'. They were not resumed automatically — ask the Leader to continue or fork.';
+    appendEvent('run_interrupted','system',
+      'unfinished on load: '+open.map(function(id){return started[id].detail;}).join('; '),open);
+    wakeup(archState.notice);
+    setTimeout(function(){if(typeof toast==='function')toast(archState.notice);rerender();},600);}
+})();
+/* globals for direct edits in earlier scripts + tests/console */
+window.appendEvent=appendEvent;
+window.archManifest=manifest;
+window.archStartRun=startRun;
+window.archFinishRun=finishRun;
+window.archGate=gate;
+window.archGuardMode=guardMode;
+window.archCheckerMode=checkerMode;
+window.archCapacityNow=capacityNow;
+window.archBackoffTry=backoffTry;
+window.exportEvents=exportEvents;
+window.importEvents=importEvents;
+window.__arch={appendEvent:appendEvent,events:function(){return archEvents.slice();},
+  manifest:manifest,exportEvents:exportEvents,importEvents:importEvents,
+  artifacts:function(){return archArtifacts.slice();},
+  blackboard:function(){return archBB;},queueInfo:queueInfo,
+  activeRuns:activeRunList,intervene:intervene,
+  config:function(){return Object.assign({},archCfg);}};
+})();
+</script>
 </body>
 </html>

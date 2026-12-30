@@ -26,7 +26,9 @@ data class AgentEntity(
     val lastPingError: String? = null,
     val lastActiveAt: Long? = null,
     val sortOrder: Int = 0,
-    val isDefault: Boolean = false
+    val isDefault: Boolean = false,
+    val configVersion: Int = 1,
+    val toolScope: String = ""
 ) {
     val isLeader: Boolean get() = role.equals("Leader", ignoreCase = true)
     val isConfigured: Boolean
@@ -174,7 +176,12 @@ data class ArtifactEntity(
     val provenance: String = "",
     val visibility: String = "internal", // internal | published
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val parentId: String = "",
+    val bundleId: String = "",
+    val author: String = "",
+    val runId: String = "",
+    val contentHash: String = ""
 )
 
 @Entity(tableName = "run_traces", indices = [Index("runId"), Index("threadId")])
@@ -188,5 +195,40 @@ data class RunTraceEntity(
     val status: String,
     val detail: String = "",
     val tokens: Int = 0,
+    val createdAt: Long
+)
+
+@Entity(tableName = "event_log", indices = [Index("runId"), Index("type"), Index("threadId")])
+data class EventLogEntity(
+    @PrimaryKey(autoGenerate = true) val seq: Long = 0,
+    val eventId: String,
+    val runId: String = "",
+    val threadId: String = "",
+    val type: String,
+    val actor: String = "",
+    val detail: String = "",
+    val refHash: String = "",
+    val createdAt: Long
+)
+
+@Entity(tableName = "blackboard_entries", indices = [Index("runId")])
+data class BlackboardEntryEntity(
+    @PrimaryKey val id: String,
+    val runId: String = "",
+    val author: String = "",
+    val title: String = "",
+    val content: String,
+    val version: Int = 1,
+    val createdAt: Long
+)
+
+@Entity(tableName = "peer_messages", indices = [Index("runId"), Index("toAgent")])
+data class PeerMessageEntity(
+    @PrimaryKey val id: String,
+    val runId: String = "",
+    val fromAgent: String = "",
+    val toAgent: String = "",
+    val content: String,
+    val delivered: Boolean = true,
     val createdAt: Long
 )

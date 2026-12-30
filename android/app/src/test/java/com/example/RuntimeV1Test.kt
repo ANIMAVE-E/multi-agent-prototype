@@ -19,13 +19,14 @@ class RuntimeV1Test {
         assertFalse(m.contains("Use when"))
         assertFalse(m.contains("Work information"))
         assertFalse(m.lowercase().contains("you must"))
-        assertTrue(m.contains("max_employees=20"))
+        assertTrue(m.contains("no token limit"))
+        assertTrue(m.contains("no fixed maximum agents"))
         assertTrue(m.contains("truncated, full via site_access"))
         val words = m.split(Regex("\\s+")).size
         assertTrue("leader manifest words=$words", words in 60..260)
         val e = AgentRuntime.employeeManifest(emp("helper"), "Main Agent")
         assertFalse(e.contains("app_action"))
-        assertTrue(e.contains("internal artifacts"))
+        assertTrue(e.contains("blackboard"))
     }
 
     @Test fun datasheetAndReasoningVisibility() {
@@ -35,14 +36,14 @@ class RuntimeV1Test {
         assertEquals("none", AgentRuntime.reasoningVisibility("Meta"))
     }
 
-    @Test fun consentAndLimits() {
-        assertTrue(AgentRuntime.consentRequired("delete_employee", false))
-        assertFalse(AgentRuntime.consentRequired("delete_employee", true))
-        assertFalse(AgentRuntime.consentRequired("open_section", false))
-        assertNotNull(AgentRuntime.limitError(20, 0, 0))
-        assertNotNull(AgentRuntime.limitError(0, 13, 0))
-        assertNotNull(AgentRuntime.limitError(0, 0, 200001))
-        assertNull(AgentRuntime.limitError(1, 1, 100))
+    @Test fun noLimitsGuardWarnDefault() {
+        // No token limit / max agents / consent gate; Guard warn-only default.
+        assertEquals("warn", AgentRuntime.guardMode)
+        assertEquals("advisory", AgentRuntime.checkerMode)
+        val m = AgentRuntime.leaderManifest(leader(), listOf(emp()), emptyList())
+        assertFalse(m.contains("max_employees="))
+        assertFalse(m.contains("run_token_budget"))
+        assertFalse(m.contains("consent"))
     }
 
     @Test fun traceAndArtifactPublish() {

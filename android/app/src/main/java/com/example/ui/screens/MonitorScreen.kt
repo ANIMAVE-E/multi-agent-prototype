@@ -49,6 +49,8 @@ import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ModelEntryEntity
 import com.example.data.local.PipelineRunEntity
 import com.example.data.local.TelemetryEventEntity
+import com.example.data.local.EventLogEntity
+import androidx.compose.foundation.clickable
 import com.example.data.pipeline.RebalancerEngine
 import com.example.ui.AppViewModel
 import com.example.ui.components.AgentGlyph
@@ -71,6 +73,8 @@ fun MonitorScreen(
     allMessages: List<ChatMessageEntity>,
     telemetry: List<TelemetryEventEntity>,
     pipelineRuns: List<PipelineRunEntity> = emptyList(),
+    eventLog: List<EventLogEntity> = emptyList(),
+    onIntervention: (String) -> Unit = {},
     onOpenDrawer: () -> Unit,
     onOpenCall: () -> Unit
 ) {
@@ -299,6 +303,36 @@ fun MonitorScreen(
                     delegatedDoneGlobal = delegatedDone,
                     maxTokensAcrossTeam = maxAgentTokens
                 )
+            }
+
+            // Live event timeline (append-only log, sequence IDs)
+            item(key = "event_timeline") {
+                DarkSurfaceCard(cornerRadius = 16.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.testTag("monitor_event_timeline")) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(text = "Live timeline", style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = semantic.textPrimary)
+                        Text(text = "seq ${eventLog.firstOrNull()?.seq ?: 0} · live-local", style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, fontSize = 10.5.sp), color = semantic.textSecondary)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(text = "Pause", color = semantic.amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { onIntervention("pause") }.testTag("monitor_pause"))
+                        Text(text = "Cancel run", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { onIntervention("cancel") }.testTag("monitor_cancel"))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (eventLog.isEmpty()) {
+                        Text(text = "No events yet. Every run, tool, MCP and intervention step will appear here live.",
+                            style = MaterialTheme.typography.bodySmall, color = semantic.textSecondary)
+                    } else {
+                        eventLog.take(30).forEach { ev ->
+                            Text(text = "#${ev.seq} ${ev.type} · ${ev.actor} ${ev.detail}".trim(),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily, fontSize = 10.5.sp),
+                                color = semantic.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(vertical = 2.dp))
+                        }
+                    }
+                }
             }
 
             item { Spacer(modifier = Modifier.height(18.dp)) }

@@ -9,9 +9,12 @@ import org.json.JSONObject
 
 /** Runtime physics + factual capability information. No directives. */
 object AgentRuntime {
-    const val MAX_EMPLOYEES = 20
-    const val MAX_STEPS = 12
-    const val RUN_TOKEN_BUDGET = 200_000
+    // No token limit, no fixed maximum agents, no step cap (user direction).
+    // Capacity is live information; work queues in waves when slots are full.
+    @Volatile var guardMode: String = "warn" // warn (default) | pause (explicit only)
+    @Volatile var checkerMode: String = "advisory" // advisory (default) | enforce
+    @Volatile var intervention: String = "" // "", pause, cancel, steer:<text>
+    @Volatile var runPriority: String = "normal"
     const val PERSONA_PREVIEW_CHARS = 60
 
     fun reasoningVisibility(provider: String): String = when (provider.lowercase()) {
@@ -33,29 +36,22 @@ object AgentRuntime {
         return "Identity: ${leader.name}, Leader, ${leader.provider}/${leader.selectedModel.ifBlank { "unset" }}, effort=${leader.thinkingEffort}, reasoning_visibility=${reasoningVisibility(leader.provider)}.\n" +
             "Capability & Access Manifest: authority=create/update/delete Employees, assign tasks, publish artifacts, app actions, MCP, output window. " +
             "Employees: $roster. MCP: $mcpText.\n" +
-            "Functions: create_employee(name,role,model,effort required choices), update_employee, delete_employee(confirm), give_task_to_agent(max_steps), " +
-            "inspect_run, continue_run, create_artifact, publish_artifact, show_output, draw_diagram, draw_chart, site_access, mcp_call, app_action, plan_pipeline, run_pipeline.\n" +
+            "Functions: create_employee, update_employee, delete_employee, give_task_to_agent, inspect_run, continue_run, run_fork, " +
+            "create_artifact, publish_artifact, artifact_list, artifact_get, artifact_fork, artifact_diff, blackboard_post, blackboard_read, peer_message, " +
+            "capacity_info, workspace_info, guard_set, tool_scope_set, show_output, draw_diagram, draw_chart, site_access, mcp_call, app_action, plan_pipeline, run_pipeline.\n" +
             "Output facts: show_output/draw_diagram/draw_chart render in-chat cards; html/react content renders a Preview/Code card; diagram content is node/edge lines; " +
             "text alone is text. Artifact visibility: internal is Leader-visible only, published is user-visible. Run trace records steps/tokens/status under run_id.\n" +
-            "Limits: max_employees=$MAX_EMPLOYEES, max_steps=$MAX_STEPS, run_token_budget=$RUN_TOKEN_BUDGET. Destructive actions carry confirm=true after user consent."
+            "Capacity: no token limit, no fixed maximum agents; slots=${ArchCore.capacitySlots(Runtime.getRuntime().availableProcessors(), 256)} parallel by device facts, extra work queues in waves. " +
+            "Guard mode=$guardMode (warn-only unless pause explicitly enabled), Checker=$checkerMode advisory unless enforce. Workspace: unavailable (AWS workspace is a later final phase). " +
+            "Event log: append-only with sequence IDs, visible in Monitor; interventions and config changes are logged."
     }
 
     fun employeeManifest(emp: AgentEntity, leaderName: String): String =
         "Identity: ${emp.name}, ${emp.role}, ${emp.provider}/${emp.selectedModel.ifBlank { "unset" }}, effort=${emp.thinkingEffort}, Leader=$leaderName.\n" +
         (if (emp.persona.isNotBlank()) "Persona: ${emp.persona.trim()}\n" else "") +
         (if (emp.customContext.isNotBlank()) "Context: ${emp.customContext.trim()}\n" else "") +
-        "Capability & Access Manifest: authority=output window, internal artifacts, MCP. Functions: create_artifact, show_output, draw_diagram, draw_chart, mcp_call. " +
-        "Output facts: html/react renders Preview/Code card, diagram content is node/edge lines, text alone is text. Limits: max_steps=$MAX_STEPS."
-
-    fun consentRequired(action: String, confirmed: Boolean): Boolean =
-        action in setOf("delete_employee", "delete_chat", "clear_chat") && !confirmed
-
-    fun limitError(employeeCount: Int, steps: Int, tokens: Int): String? = when {
-        employeeCount >= MAX_EMPLOYEES -> "max_employees limit reached ($MAX_EMPLOYEES)"
-        steps > MAX_STEPS -> "max_steps limit reached ($MAX_STEPS)"
-        tokens > RUN_TOKEN_BUDGET -> "run_token_budget limit reached ($RUN_TOKEN_BUDGET)"
-        else -> null
-    }
+        "Capability & Access Manifest: authority=output window, artifacts, MCP, blackboard, peer messaging. Functions: create_artifact, artifact_list, artifact_get, artifact_fork, artifact_diff, blackboard_post, blackboard_read, peer_message, capacity_info, workspace_info, show_output, draw_diagram, draw_chart, mcp_call. " +
+        "Output facts: html/react renders Preview/Code card, diagram content is node/edge lines, text alone is text. No token limit; capacity queues in waves."
 
     fun traceJson(runId: String, steps: List<RunTraceEntity>): String {
         val arr = JSONArray()
@@ -63,14 +59,13 @@ object AgentRuntime {
             arr.put(JSONObject().put("step", s.stepIndex).put("actor", s.actor).put("action", s.action)
                 .put("status", s.status).put("detail", s.detail).put("tokens", s.tokens).put("at", s.createdAt))
         }
-        return JSONObject().put("run_id", runId).put("steps", arr)
-            .put("max_steps", MAX_STEPS).put("token_budget", RUN_TOKEN_BUDGET).toString()
+        return JSONObject().put("run_id", runId).put("steps", arr).toString()
     }
 
     fun artifactJson(a: ArtifactEntity): String = JSONObject()
         .put("artifact_id", a.id).put("type", a.type).put("title", a.title)
         .put("visibility", a.visibility).put("version", a.version)
-        .put("provenance", a.provenance).put("path", a.path).toString()
+        .put("provenance", a.provenance).put("path", a.path).put("bundle_id", a.bundleId).put("parent_id", a.parentId).put("author", a.author).put("content_hash", a.contentHash).toString()
 
     fun publishedCardJson(a: ArtifactEntity): String = JSONObject()
         .put("kind", a.type).put("title", a.title).put("content", a.content)

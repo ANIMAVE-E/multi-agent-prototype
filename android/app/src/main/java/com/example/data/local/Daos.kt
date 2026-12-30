@@ -196,6 +196,36 @@ interface ArtifactDao {
     suspend fun getByThread(threadId: String): List<ArtifactEntity>
     @Query("DELETE FROM artifacts")
     suspend fun clearAll()
+    @Query("SELECT * FROM artifacts ORDER BY createdAt DESC LIMIT 100")
+    suspend fun getRecent(): List<ArtifactEntity>
+    @Query("SELECT * FROM artifacts WHERE bundleId = :bundleId ORDER BY version ASC")
+    suspend fun getBundle(bundleId: String): List<ArtifactEntity>
+}
+
+@Dao
+interface EventLogDao {
+    @Insert suspend fun insert(event: EventLogEntity): Long
+    @Query("SELECT * FROM event_log ORDER BY seq DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 200): Flow<List<EventLogEntity>>
+    @Query("SELECT * FROM event_log WHERE seq > :sinceSeq ORDER BY seq ASC LIMIT 1000")
+    suspend fun since(sinceSeq: Long): List<EventLogEntity>
+    @Query("SELECT MAX(seq) FROM event_log") suspend fun maxSeq(): Long?
+    @Query("SELECT * FROM event_log WHERE type = 'run_start' AND runId NOT IN (SELECT runId FROM event_log WHERE type IN ('run_finish','run_interrupted'))")
+    suspend fun unfinishedRuns(): List<EventLogEntity>
+}
+
+@Dao
+interface BlackboardDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(e: BlackboardEntryEntity)
+    @Query("SELECT * FROM blackboard_entries ORDER BY createdAt DESC LIMIT 100")
+    suspend fun recent(): List<BlackboardEntryEntity>
+}
+
+@Dao
+interface PeerMessageDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(m: PeerMessageEntity)
+    @Query("SELECT * FROM peer_messages ORDER BY createdAt DESC LIMIT 100")
+    suspend fun recent(): List<PeerMessageEntity>
 }
 
 @Dao
@@ -208,4 +238,6 @@ interface RunTraceDao {
     suspend fun latestForThread(threadId: String): RunTraceEntity?
     @Query("DELETE FROM run_traces")
     suspend fun clearAll()
+    @Query("UPDATE run_traces SET status = 'interrupted' WHERE status IN ('started','running')")
+    suspend fun markRunningInterrupted(): Int
 }

@@ -11,6 +11,9 @@ import com.example.data.local.ArtifactEntity
 import com.example.data.local.PipelineRunEntity
 import com.example.data.local.RunTraceEntity
 import com.example.data.local.TelemetryEventEntity
+import com.example.data.local.EventLogEntity
+import com.example.data.local.BlackboardEntryEntity
+import com.example.data.local.PeerMessageEntity
 import com.example.data.network.AgentToolDefinition
 import com.example.data.network.ChatCompletionResult
 import com.example.data.network.EndpointClient
@@ -52,6 +55,32 @@ class MultiAgentRepository(
     val telemetry: Flow<List<TelemetryEventEntity>> = db.telemetryDao().observeAll()
     val mcpServers: Flow<List<McpServerEntity>> = db.mcpDao().observeAll()
     val pipelineRuns: Flow<List<PipelineRunEntity>> = db.pipelineRunDao().observeAll()
+    val eventLog: Flow<List<EventLogEntity>> = db.eventLogDao().observeRecent(200)
+
+    suspend fun logEvent(type: String, actor: String = "", detail: String = "", runId: String = "", threadId: String = "") {
+        runCatching {
+            db.eventLogDao().insert(EventLogEntity(
+                eventId = UUID.randomUUID().toString(), runId = runId, threadId = threadId,
+                type = type, actor = actor, detail = detail.take(500),
+                refHash = if (detail.length > 500) ArchCore.sha256(detail) else "",
+                createdAt = System.currentTimeMillis()))
+        }
+    }
+
+    /** Crash recovery: unfinished runs become interrupted/unknown, never silently resumed. */
+    suspend fun recoverInterruptedRuns() {
+        runCatching {
+            val unfinished = db.eventLogDao().unfinishedRuns()
+            unfinished.forEach { ev ->
+                logEvent("run_interrupted", ev.actor, "interrupted/unknown after restart; Leader wakeup", ev.runId, ev.threadId)
+            }
+            if (unfinished.isNotEmpty()) db.runTraceDao().markRunningInterrupted()
+        }
+    }
+
+    fun setIntervention(value: String) { AgentRuntime.intervention = value }
+    fun setGuardMode(mode: String) { AgentRuntime.guardMode = if (mode.equals("pause", true)) "pause" else "warn" }
+    fun setRunPriority(priority: String) { AgentRuntime.runPriority = priority }
 
     val sharedContextCache = SharedContextCache(maxEntries = 64)
     val pendingAppAction = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
@@ -64,6 +93,7 @@ class MultiAgentRepository(
         db.modelEntryDao().observeByAgent(agentId)
 
     suspend fun ensureSeeded() {
+        recoverInterruptedRuns()
         if (db.agentDao().getAll().isEmpty()) {
             db.agentDao().upsertAll(AppDatabase.defaultAgentSeeds())
         }
@@ -343,12 +373,24 @@ class MultiAgentRepository(
         AgentToolDefinition("draw_diagram","Render a diagram card. Content format: one node/edge per line, e.g. A[Title|detail] -->|label| B{Decision?}. 'dia gram' is a diagram request spelling. Text diagrams are text; this function renders the card. Window is a viewpoint, pan/zoom 10-1000%.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
         AgentToolDefinition("draw_chart","Render a chart card. Content: label:value lines.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
         AgentToolDefinition("app_action","App actions: delete_chat/new_chat/clear_chat (confirm=true records user consent for delete/clear), clear_diagram/clear_chart/clear_output, open_section, open_settings, set_own_model, set_own_effort.", """{"type":"object","properties":{"action":{"type":"string","enum":["delete_chat","new_chat","clear_chat","clear_diagram","clear_chart","clear_output","open_section","open_settings","set_own_model","set_own_effort"]},"threadId":{"type":"string"},"section":{"type":"string"},"employee":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"confirm":{"type":"boolean"}},"required":["action"]}"""),
-        AgentToolDefinition("mcp_call","Call a tool on a connected MCP server.", """{"type":"object","properties":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object","properties":{}}},"required":["server","tool"]}""")
+        AgentToolDefinition("mcp_call","Call a tool on a connected MCP server.", """{"type":"object","properties":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object","properties":{}}},"required":["server","tool"]}"""),
+        AgentToolDefinition("blackboard_post","Post a versioned entry to the shared blackboard for all agents.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
+        AgentToolDefinition("blackboard_read","Read recent shared blackboard entries.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("peer_message","Send a logged direct message to another agent by name.", """{"type":"object","properties":{"to":{"type":"string"},"content":{"type":"string"}},"required":["to","content"]}"""),
+        AgentToolDefinition("artifact_list","List recent artifacts with id/version/bundle.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("artifact_get","Get an artifact by artifact_id with full content.", """{"type":"object","properties":{"artifact_id":{"type":"string"}},"required":["artifact_id"]}"""),
+        AgentToolDefinition("artifact_fork","Fork an artifact into a new version (optional new content).", """{"type":"object","properties":{"artifact_id":{"type":"string"},"content":{"type":"string"}},"required":["artifact_id"]}"""),
+        AgentToolDefinition("artifact_diff","Line diff between two artifacts by id.", """{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"}},"required":["a","b"]}"""),
+        AgentToolDefinition("capacity_info","Live capacity facts: slots, queue, priority, guard/checker mode. No fixed caps.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("workspace_info","Workspace contract state. AWS workspace is a later final phase; unavailable is honest.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("guard_set","Set Guard mode: warn (default) or pause (explicit only). Checker: advisory or enforce.", """{"type":"object","properties":{"mode":{"type":"string","enum":["warn","pause"]},"checker":{"type":"string","enum":["advisory","enforce"]}},"required":[]}"""),
+        AgentToolDefinition("tool_scope_set","Leader sets an Employee MCP tool scope (comma server or server/tool; empty = all).", """{"type":"object","properties":{"employee":{"type":"string"},"scope":{"type":"string"}},"required":["employee"]}"""),
+        AgentToolDefinition("run_fork","Fork current chat/run into a new thread sharing history by copy, logged with parent ref.", """{"type":"object","properties":{"title":{"type":"string"}},"required":[]}""")
     )
 
     /** Employees: output + internal artifacts + MCP. No app_action, no Leader tools. */
     internal fun employeeTools(): List<AgentToolDefinition> =
-        mainAgentTools().filter { it.name in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact") }
+        mainAgentTools().filter { it.name in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact", "blackboard_post", "blackboard_read", "peer_message", "artifact_list", "artifact_get", "artifact_fork", "artifact_diff", "capacity_info", "workspace_info") }
 
     internal fun buildTurnsForRequest(
         activeAgent: AgentEntity,
@@ -463,6 +505,7 @@ class MultiAgentRepository(
             runCatching { db.runTraceDao().insert(RunTraceEntity(runId = runId, threadId = thread.id,
                 stepIndex = traceStep, actor = actor, action = action, status = status,
                 detail = detail.take(300), tokens = tokens, createdAt = System.currentTimeMillis())) }
+            logEvent(action, actor, "$status $detail".trim(), runId, thread.id)
         }
         trace(activeAgent.name, "run_start", "started", safePrompt.take(120))
 
@@ -514,13 +557,29 @@ class MultiAgentRepository(
         run {
             var lastValidatedPlan: PlanValidationResult? = null
             var round = 0
-            while (round < AgentRuntime.MAX_STEPS) {
-                AgentRuntime.limitError(0, round + 1, totalPromptTok + totalCompletionTok)?.let { limitMsg ->
-                    trace(activeAgent.name, "limit", "stopped", limitMsg)
-                    finalContent = (finalContent.ifBlank { "Run paused." }) + "\n\n[$limitMsg · run_id=$runId · continue_run available]"
-                    round = AgentRuntime.MAX_STEPS
+            while (true) {
+                when {
+                    AgentRuntime.intervention == "cancel" -> {
+                        trace(activeAgent.name, "intervention", "cancelled", "user cancel")
+                        logEvent("intervention", activeAgent.name, "cancel", runId, thread.id)
+                        AgentRuntime.intervention = ""
+                        finalContent = (finalContent.ifBlank { "Run cancelled." }) + "\n\n[cancelled by user · run_id=$runId]"
+                        break
+                    }
+                    AgentRuntime.intervention == "pause" -> {
+                        trace(activeAgent.name, "intervention", "paused", "user pause")
+                        logEvent("intervention", activeAgent.name, "pause", runId, thread.id)
+                        AgentRuntime.intervention = ""
+                        finalContent = (finalContent.ifBlank { "Run paused." }) + "\n\n[paused by user · run_id=$runId · continue_run available]"
+                        break
+                    }
+                    AgentRuntime.intervention.startsWith("steer:") -> {
+                        val steer = AgentRuntime.intervention.removePrefix("steer:")
+                        AgentRuntime.intervention = ""
+                        logEvent("intervention", activeAgent.name, "steer: $steer", runId, thread.id)
+                        turns.add(SimpleChatTurn(role = "user", content = "User steering: $steer"))
+                    }
                 }
-                if (round >= AgentRuntime.MAX_STEPS) break
                 val nativeTools = currentRes.toolCalls
                 val textTool = if (nativeTools.isEmpty()) extractTextToolCall(currentRes.content) else null
                 val pendingTools = if (nativeTools.isNotEmpty()) nativeTools else listOfNotNull(textTool)
@@ -576,7 +635,7 @@ class MultiAgentRepository(
                 for (toolReq in pendingTools) {
                     trace(activeAgent.name, toolReq.name, "called")
                     val toolOutput: String = if (!activeAgent.isLeader &&
-                        toolReq.name.trim().lowercase() !in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact")
+                        toolReq.name.trim().lowercase() !in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact", "blackboard_post", "blackboard_read", "peer_message", "artifact_list", "artifact_get", "artifact_fork", "artifact_diff", "capacity_info", "workspace_info")
                     ) {
                         JSONObject().put("error", "Tool '${toolReq.name}' is not available to Employees").toString()
                     } else when (toolReq.name.trim().lowercase()) {
@@ -591,7 +650,7 @@ class MultiAgentRepository(
                                 .ifBlank { args.optString("prompt") }
                             val modelOverride = args.optString("modelOverride").trim().ifBlank { null }
                             val effortOverride = args.optString("effortOverride").trim().ifBlank { null }
-                            val maxSteps = args.optInt("max_steps", AgentRuntime.MAX_STEPS).coerceIn(1, AgentRuntime.MAX_STEPS)
+                            val maxSteps = args.optInt("max_steps", 0) // information only, no cap
                             val targetEmp = PipelinePlanner.resolveOwnerAgent(targetName, configuredEmployees)
 
                             if (targetEmp == null) {
@@ -687,10 +746,13 @@ class MultiAgentRepository(
                         "create_artifact" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val visibility = if (activeAgent.isLeader) a.optString("visibility", "internal") else "internal"
-                            val artifact = ArtifactEntity(id = "art-" + UUID.randomUUID().toString().take(8),
+                            val newId = "art-" + UUID.randomUUID().toString().take(8)
+                            val artifact = ArtifactEntity(id = newId,
                                 threadId = thread.id, type = a.optString("type", "text"), title = a.optString("title"),
                                 content = a.optString("content"), provenance = activeAgent.name,
-                                visibility = visibility, createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
+                                visibility = visibility, createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis(),
+                                bundleId = newId, author = activeAgent.name, runId = runId,
+                                contentHash = ArchCore.sha256(a.optString("content")))
                             db.artifactDao().upsert(artifact)
                             if (visibility == "published") diagramJson = AgentRuntime.publishedCardJson(artifact)
                             JSONObject(AgentRuntime.artifactJson(artifact)).put("success", true).toString()
@@ -755,8 +817,6 @@ class MultiAgentRepository(
                             val missing = listOf("name", "role", "model", "effort").filter { a.optString(it).isBlank() }
                             if (missing.isNotEmpty()) {
                                 JSONObject().put("success", false).put("error", "required choices missing: ${missing.joinToString(",")}").toString()
-                            } else if (AgentRuntime.limitError(allNow.count { !it.isLeader }, 0, 0) != null) {
-                                JSONObject().put("success", false).put("error", AgentRuntime.limitError(allNow.count { !it.isLeader }, 0, 0)).toString()
                             } else {
                             val empName = a.optString("name").trim()
                             val provider = a.optString("provider").trim().ifBlank { activeAgent.provider }
@@ -795,16 +855,16 @@ class MultiAgentRepository(
                                     thinkingEffort = a.optString("effort").trim().ifBlank { target.thinkingEffort },
                                     chatbotLink = if (a.has("chatbotLink")) a.optString("chatbotLink") else target.chatbotLink
                                 )
-                                db.agentDao().upsert(upd)
-                                JSONObject().put("success", true).put("updated", upd.name).toString()
+                                val versioned = upd.copy(configVersion = target.configVersion + 1)
+                                db.agentDao().upsert(versioned)
+                                logEvent("config_change", activeAgent.name, "${upd.name} config v${versioned.configVersion}", runId, thread.id)
+                                JSONObject().put("success", true).put("updated", upd.name).put("configVersion", versioned.configVersion).toString()
                             }
                         }
                         "delete_employee" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val target = PipelinePlanner.resolveOwnerAgent(a.optString("employee"), db.agentDao().getAll().filter { !it.isLeader })
-                            if (AgentRuntime.consentRequired("delete_employee", a.optBoolean("confirm", false)))
-                                JSONObject().put("success", false).put("error", "consent_required: user confirmation needed, then confirm=true").toString()
-                            else if (target == null) JSONObject().put("success", false).put("error", "Employee not found").toString()
+                            if (target == null) JSONObject().put("success", false).put("error", "Employee not found").toString()
                             else JSONObject().put("success", deleteAgent(target.id)).put("deleted", target.name).toString()
                         }
                         "site_access" -> {
@@ -813,7 +873,10 @@ class MultiAgentRepository(
                             agentsNow.forEach { ag -> arr.put(JSONObject().put("name", ag.name).put("role", ag.role).put("provider", ag.provider).put("model", ag.selectedModel).put("effort", ag.thinkingEffort).put("configured", ag.isConfigured).put("datasheet", AgentRuntime.modelDatasheet(ag)).put("persona", ag.persona).put("context", ag.customContext).put("apiKey", if (ag.apiKey.isBlank()) "not set" else "set (masked)")) }
                             val artifacts = org.json.JSONArray(db.artifactDao().getByThread(thread.id).map { JSONObject(AgentRuntime.artifactJson(it)) })
                             JSONObject().put("agents", arr).put("artifacts", artifacts).put("run_id", runId)
-                                .put("limits", JSONObject().put("max_employees", AgentRuntime.MAX_EMPLOYEES).put("max_steps", AgentRuntime.MAX_STEPS).put("run_token_budget", AgentRuntime.RUN_TOKEN_BUDGET))
+                                .put("capacity", JSONObject().put("slots", ArchCore.capacitySlots(Runtime.getRuntime().availableProcessors(), 256)).put("priority", AgentRuntime.runPriority).put("guardMode", AgentRuntime.guardMode).put("checkerMode", AgentRuntime.checkerMode).put("tokenLimit", "none").put("maxAgents", "none - capacity waves"))
+                                .put("workspace", JSONObject().put("available", false).put("state", "unavailable - AWS workspace separate final phase"))
+                                .put("eventSeq", db.eventLogDao().maxSeq() ?: 0)
+                                .put("sync", JSONObject().put("state", "live-local").put("resume", "export events since seq"))
                                 .put("mcpServers", org.json.JSONArray(enabledMcp.map { it.name })).put("threads", org.json.JSONArray(db.chatDao().observeThreadsSnapshot().map { JSONObject().put("id", it.id).put("title", it.title) })).put("currentThreadId", thread.id).put("tools", org.json.JSONArray(mainAgentTools().map { it.name })).toString()
                         }
                         "draw_diagram", "draw_chart" -> {
@@ -831,7 +894,20 @@ class MultiAgentRepository(
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val server = enabledMcp.firstOrNull { it.name.equals(a.optString("server"), true) } ?: enabledMcp.firstOrNull()
                             if (server == null) JSONObject().put("success", false).put("error", "No MCP server connected").toString()
-                            else client.callMcpTool(server, a.optString("tool"), a.optJSONObject("arguments") ?: JSONObject())
+                            else if (!ArchCore.scopeAllows(activeAgent.toolScope, server.name, a.optString("tool"))) {
+                                logEvent("mcp_scope_blocked", activeAgent.name, "${server.name}/${a.optString("tool")}", runId, thread.id)
+                                JSONObject().put("success", false).put("error", "Tool outside Leader-set scope for ${activeAgent.name}").toString()
+                            } else {
+                                val out = client.callMcpTool(server, a.optString("tool"), a.optJSONObject("arguments") ?: JSONObject())
+                                if (out.contains("failed", true) || out.contains("unreachable", true) || out.contains("error", true)) {
+                                    logEvent("mcp_disconnect", activeAgent.name, "${server.name}/${a.optString("tool")} interrupted/unknown - Leader wakeup, no silent retry", runId, thread.id)
+                                    runCatching { db.mcpDao().upsert(server.copy(connectionStatus = "FAILED", lastError = out.take(200), lastCheckedAt = System.currentTimeMillis())) }
+                                } else {
+                                    logEvent("mcp_call", activeAgent.name, "${server.name}/${a.optString("tool")}", runId, thread.id)
+                                    runCatching { db.mcpDao().upsert(server.copy(connectionStatus = "CONNECTED", lastError = null, lastCheckedAt = System.currentTimeMillis())) }
+                                }
+                                out
+                            }
                         }
                         "app_action" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
@@ -839,9 +915,6 @@ class MultiAgentRepository(
                             if (!activeAgent.isLeader) {
                                 JSONObject().put("success", false)
                                     .put("error", "app_action is Leader-only").toString()
-                            } else if (AgentRuntime.consentRequired(act, a.optBoolean("confirm", false))) {
-                                JSONObject().put("success", false)
-                                    .put("error", "consent_required: user confirmation needed, then confirm=true").toString()
                             } else when (act) {
                                 "clear_diagram", "clear_chart", "clear_output" -> {
                                     val tid = a.optString("threadId").trim().ifBlank { thread.id }
@@ -889,6 +962,98 @@ class MultiAgentRepository(
                                 }
                                 else -> JSONObject().put("success", false).put("error", "Unknown app_action").toString()
                             }
+                        }
+                        "blackboard_post" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val e = BlackboardEntryEntity(id = "bb-" + UUID.randomUUID().toString().take(8), runId = runId,
+                                author = activeAgent.name, title = a.optString("title"), content = a.optString("content"),
+                                createdAt = System.currentTimeMillis())
+                            db.blackboardDao().upsert(e)
+                            logEvent("blackboard_post", activeAgent.name, e.title.ifBlank { e.content.take(80) }, runId, thread.id)
+                            JSONObject().put("success", true).put("id", e.id).toString()
+                        }
+                        "blackboard_read" -> {
+                            val arr = org.json.JSONArray(db.blackboardDao().recent().map {
+                                JSONObject().put("id", it.id).put("author", it.author).put("title", it.title).put("content", it.content).put("version", it.version) })
+                            JSONObject().put("success", true).put("entries", arr).toString()
+                        }
+                        "peer_message" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val m = PeerMessageEntity(id = "pm-" + UUID.randomUUID().toString().take(8), runId = runId,
+                                fromAgent = activeAgent.name, toAgent = a.optString("to"), content = a.optString("content"),
+                                createdAt = System.currentTimeMillis())
+                            db.peerMessageDao().upsert(m)
+                            logEvent("peer_message", activeAgent.name, "to ${m.toAgent}: ${m.content.take(80)}", runId, thread.id)
+                            JSONObject().put("success", true).put("id", m.id).put("delivered", true).toString()
+                        }
+                        "artifact_list" -> {
+                            val arr = org.json.JSONArray(db.artifactDao().getRecent().map { JSONObject(AgentRuntime.artifactJson(it)) })
+                            JSONObject().put("success", true).put("artifacts", arr).toString()
+                        }
+                        "artifact_get" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val art = db.artifactDao().getById(a.optString("artifact_id").trim())
+                            if (art == null) JSONObject().put("success", false).put("error", "artifact not found").toString()
+                            else JSONObject(AgentRuntime.artifactJson(art)).put("success", true).put("content", art.content).toString()
+                        }
+                        "artifact_fork" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val src = db.artifactDao().getById(a.optString("artifact_id").trim())
+                            if (src == null) JSONObject().put("success", false).put("error", "artifact not found").toString()
+                            else {
+                                val content = if (a.has("content")) a.optString("content") else src.content
+                                val fork = src.copy(id = "art-" + UUID.randomUUID().toString().take(8),
+                                    version = src.version + 1, parentId = src.id,
+                                    bundleId = src.bundleId.ifBlank { src.id }, author = activeAgent.name,
+                                    runId = runId, content = content, contentHash = ArchCore.sha256(content),
+                                    createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
+                                db.artifactDao().upsert(fork)
+                                logEvent("artifact_fork", activeAgent.name, "${src.id} -> ${fork.id} v${fork.version}", runId, thread.id)
+                                JSONObject(AgentRuntime.artifactJson(fork)).put("success", true).toString()
+                            }
+                        }
+                        "artifact_diff" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val x = db.artifactDao().getById(a.optString("a").trim())
+                            val y = db.artifactDao().getById(a.optString("b").trim())
+                            if (x == null || y == null) JSONObject().put("success", false).put("error", "artifact not found").toString()
+                            else JSONObject().put("success", true).put("diff", ArchCore.lineDiff(x.content, y.content)).toString()
+                        }
+                        "capacity_info" -> JSONObject().put("success", true)
+                            .put("slots", ArchCore.capacitySlots(Runtime.getRuntime().availableProcessors(), 256))
+                            .put("cores", Runtime.getRuntime().availableProcessors())
+                            .put("priority", AgentRuntime.runPriority).put("guardMode", AgentRuntime.guardMode)
+                            .put("checkerMode", AgentRuntime.checkerMode)
+                            .put("tokenLimit", "none").put("maxAgents", "none - capacity waves")
+                            .put("eventSeq", db.eventLogDao().maxSeq() ?: 0).toString()
+                        "workspace_info" -> JSONObject().put("success", true).put("available", false)
+                            .put("state", "unavailable").put("phase", "AWS workspace separate final phase")
+                            .put("contract", "stable ids, relative paths, location-agnostic router/event log/artifacts").toString()
+                        "guard_set" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            if (a.has("mode")) AgentRuntime.guardMode = if (a.optString("mode").equals("pause", true)) "pause" else "warn"
+                            if (a.has("checker")) AgentRuntime.checkerMode = if (a.optString("checker").equals("enforce", true)) "enforce" else "advisory"
+                            logEvent("guard_set", activeAgent.name, "guard=${AgentRuntime.guardMode} checker=${AgentRuntime.checkerMode}", runId, thread.id)
+                            JSONObject().put("success", true).put("guardMode", AgentRuntime.guardMode).put("checkerMode", AgentRuntime.checkerMode).toString()
+                        }
+                        "tool_scope_set" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val target = PipelinePlanner.resolveOwnerAgent(a.optString("employee"), db.agentDao().getAll().filter { !it.isLeader })
+                            if (target == null) JSONObject().put("success", false).put("error", "Employee not found").toString()
+                            else {
+                                db.agentDao().upsert(target.copy(toolScope = a.optString("scope"), configVersion = target.configVersion + 1))
+                                logEvent("tool_scope_set", activeAgent.name, "${target.name}: ${a.optString("scope")}", runId, thread.id)
+                                JSONObject().put("success", true).put("employee", target.name).put("scope", a.optString("scope")).toString()
+                            }
+                        }
+                        "run_fork" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val forkThread = createNewThread(activeAgent.id, a.optString("title").ifBlank { thread.title + " (fork)" })
+                            db.chatDao().getMessages(thread.id).forEach { m ->
+                                db.chatDao().insertMessage(m.copy(id = UUID.randomUUID().toString(), threadId = forkThread.id))
+                            }
+                            logEvent("run_fork", activeAgent.name, "${thread.id} -> ${forkThread.id}", runId, thread.id)
+                            JSONObject().put("success", true).put("forkThreadId", forkThread.id).put("parentThreadId", thread.id).toString()
                         }
                         else -> JSONObject().put("error", "Unknown tool '${toolReq.name}'").toString()
                     }

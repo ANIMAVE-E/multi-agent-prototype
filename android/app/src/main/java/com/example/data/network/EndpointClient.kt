@@ -346,13 +346,21 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
         maxTokens: Int = 0,
         tools: List<AgentToolDefinition> = emptyList()
     ): ChatCompletionResult = withContext(Dispatchers.IO) {
-        executeCompletion(
-            agent = agent,
-            turns = turns,
-            maxTokens = maxTokens,
-            httpClient = client,
-            tools = tools
-        )
+        // Transparent bounded backoff: only 429/503/network pre-response,
+        // max 2 retries, never switches model/provider, error stays clear.
+        var attempt = 0
+        var result = executeCompletion(agent, turns, maxTokens, client, tools)
+        while (!result.success && com.example.data.repository.ArchCore.shouldBackoff(
+                result.statusCode, result.statusCode == null && (result.error?.contains("timed out", true) == true ||
+                    result.error?.contains("network", true) == true), attempt)) {
+            val waitMs = com.example.data.repository.ArchCore.backoffMs(attempt, null)
+            Thread.sleep(waitMs)
+            attempt++
+            result = executeCompletion(agent, turns, maxTokens, client, tools)
+        }
+        if (attempt > 0 && !result.success) {
+            result.copy(error = (result.error ?: "Provider error") + " (after $attempt visible backoff retries)")
+        } else result
     }
 
     internal fun sanitizeTurns(turns: List<SimpleChatTurn>): List<SimpleChatTurn> {

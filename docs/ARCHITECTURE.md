@@ -55,3 +55,18 @@ keeping data.
 - Agents have no coding workspace/files/terminal yet.
 - Voice reply TTS starts after the full model reply (no streaming yet);
   main lag is model thinking time.
+
+## Final architecture (2026-12-30, v1.8.0 web + APK)
+Append-only event log with sequence IDs (web localStorage, APK Room WAL DB v5)
++ live Monitor timeline; dynamic manifest (real models/tools/MCP health/
+capacity, function/access info only); no token limit, no fixed maximum
+agents, capacity-based waves and priority queue; pause/cancel/steer
+intervention logged with Leader wakeups; normalized effort, free persona,
+versioned config changes; Dealer/Checker advisory, Guard warn-only by
+default (pause only explicit); universal MCP router with Leader tool
+scoping and disconnect = interrupted/unknown, no silent retry; versioned
+artifact bundles with fork/diff; shared blackboard + peer messaging;
+provider backoff only for 429/503/network, secrets masked/never logged;
+forkable runs, explicit archive, no auto-prune; sync by sequence-ID
+export/import with live/stale state. AWS workspace is a separate final
+phase: thin contract/seams ready, workspace honestly unavailable until then.

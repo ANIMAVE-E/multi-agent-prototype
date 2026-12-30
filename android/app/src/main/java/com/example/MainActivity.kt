@@ -83,6 +83,7 @@ private fun MultiAgentRootApp(
     val telemetry by vm.telemetry.collectAsStateWithLifecycle()
     val mcpServers by vm.mcpServers.collectAsStateWithLifecycle()
     val pipelineRuns by vm.pipelineRuns.collectAsStateWithLifecycle()
+    val eventLog by vm.eventLog.collectAsStateWithLifecycle()
     val activeThreadId by vm.activeThreadId.collectAsStateWithLifecycle()
     val activeAgentId by vm.activeAgentId.collectAsStateWithLifecycle()
     val currentMessages by vm.currentMessages.collectAsStateWithLifecycle()
@@ -242,6 +243,8 @@ private fun MultiAgentRootApp(
                             allMessages = allMessages,
                             telemetry = telemetry,
                             pipelineRuns = pipelineRuns,
+                            eventLog = eventLog,
+                            onIntervention = { vm.setIntervention(it) },
                             onOpenDrawer = openDrawer,
                             onOpenCall = { showVoiceSheet = true }
                         )
