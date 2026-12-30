@@ -8980,12 +8980,20 @@ if(typeof mainSystemPrompt==='function'){var _pm2=mainSystemPrompt;mainSystemPro
 if(typeof agentSystemPrompt==='function'){var _pa2=agentSystemPrompt;agentSystemPrompt=function(a){return _pa2(a)+'\n'+ACCESS_INFO2;};}
 })();
 </script>
-<style>/* DESKTOP_OPTIMIZE: laptop/desktop only, mobile+composer design untouched */
+<style>/* DESKTOP_OPTIMIZE: laptop/desktop only, mobile untouched.
+   Desktop composer bigger: width fits content column (never overlaps
+   300px sidebar), taller card, same design/seam/shelf. */
 @media(min-width:1024px){
  .app-shell{grid-template-columns:300px minmax(0,1fr)}
  html[data-design="1"] main{width:min(1180px,100%);padding:24px 32px 32px}
  html[data-design="1"] .topbar{padding:14px 24px}
- html[data-design="1"] .composer-wrap{width:min(880px,calc(100% - 48px))}
+ html[data-design="1"] .composer-wrap{left:calc(50% + 150px);width:min(1080px,calc(100vw - 300px - 64px))}
+ html[data-design="1"] .as-ask{padding:14px 16px;border-radius:20px}
+ html[data-design="1"] .as-ask textarea{height:56px;min-height:56px;font-size:15.5px;line-height:24px;padding:16px 8px}
+ html[data-design="1"] .as-ask .as-tool,html[data-design="1"] .as-ask [data-act="mic"]{width:40px;min-width:40px;height:40px;min-height:40px}
+ html[data-design="1"] .as-ask .as-send{width:42px;min-width:42px;height:42px;min-height:42px}
+ html[data-design="1"] .as-ask .kiro-composer-icon{width:19px;height:19px}
+ html[data-design="1"] .as-shelf{font-size:12.5px;padding:24px 10px 7px}
  html[data-design="1"] .msg .body{max-width:80%}
  html[data-design="1"] .msg-user .bubble{max-width:68%}
  html[data-design="1"] .grid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
@@ -8996,7 +9004,7 @@ if(typeof agentSystemPrompt==='function'){var _pa2=agentSystemPrompt;agentSystem
 }
 @media(min-width:1440px){
  html[data-design="1"] main{width:min(1280px,100%)}
- html[data-design="1"] .composer-wrap{width:min(920px,calc(100% - 64px))}
+ html[data-design="1"] .composer-wrap{width:min(1080px,calc(100vw - 300px - 80px))}
 }
 </style>
 </body>
