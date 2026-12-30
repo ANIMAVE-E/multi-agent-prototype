@@ -23,6 +23,7 @@ import com.example.data.network.ParsedMcpImportResult
 import com.example.data.network.PingResult
 import com.example.data.network.SimpleChatTurn
 import com.example.data.network.ToolCallRequest
+import com.example.data.network.WorkspaceClient
 import com.example.data.pipeline.ModelTier
 import com.example.data.pipeline.PipelinePlanner
 import com.example.data.pipeline.PipelineRunOutcome
@@ -44,6 +45,9 @@ class MultiAgentRepository(
     private val prefs: AppPreferences,
     val client: EndpointClient = EndpointClient()
 ) {
+    val workspaceClient = WorkspaceClient()
+    val workspaceUrl: Flow<String> = prefs.workspaceUrl
+    val workspaceToken: Flow<String> = prefs.workspaceToken
     val isDarkTheme: Flow<Boolean> = prefs.isDarkTheme
     val activeThreadId: Flow<String?> = prefs.activeThreadId
     val activeAgentId: Flow<String> = prefs.activeAgentId
@@ -104,6 +108,140 @@ class MultiAgentRepository(
     suspend fun setActiveAgentId(id: String) = prefs.setActiveAgentId(id)
 
     suspend fun saveAgent(agent: AgentEntity) = db.agentDao().upsert(agent)
+
+    suspend fun saveWorkspaceConfig(url: String, token: String) =
+        prefs.setWorkspaceConfig(WorkspaceClient.normalizeBaseUrl(url), token)
+
+    /** Real GET /info with the given (unsaved or saved) values. Honest result text. */
+    suspend fun testWorkspaceConnection(url: String, token: String): String {
+        val cleanUrl = WorkspaceClient.normalizeBaseUrl(url)
+        if (cleanUrl.isBlank() || token.isBlank())
+            return "Not configured: enter both the workspace URL and token."
+        if (!WorkspaceClient.isValidHttpUrl(cleanUrl))
+            return "Workspace URL is not a valid http(s) URL."
+        val res = workspaceClient.info(cleanUrl, token.trim())
+        return if (res.optBoolean("success")) {
+            val detail = res.optJSONObject("info")?.toString() ?: res.toString()
+            "Connected to ${WorkspaceClient.hostOf(cleanUrl)} — " + detail.take(300)
+        } else {
+            res.optString("error").ifBlank { "Workspace connection failed." }
+        }
+    }
+
+    private suspend fun workspaceState(): String {
+        val (url, token) = prefs.workspaceConfig()
+        val configured = url.isNotBlank() && token.isNotBlank()
+        return AgentRuntime.workspaceStateText(configured, WorkspaceClient.hostOf(url))
+    }
+
+    private fun workspaceNotConfigured(): String = JSONObject()
+        .put("success", false).put("available", false).put("configured", false)
+        .put("error", "Workspace not configured. The user adds the workspace URL and token in Agent Settings → Workspace.")
+        .toString()
+
+    /**
+     * workspace_* tools (Leader + Employees). Project-based: exec/files/git
+     * are scoped by projectId; optional employeeId is a sub-directory inside
+     * the project. Token never appears in output.
+     */
+    internal suspend fun handleWorkspaceTool(toolName: String, args: JSONObject): String {
+        val (url, token) = prefs.workspaceConfig()
+        if (url.isBlank() || token.isBlank()) return workspaceNotConfigured()
+        if (!WorkspaceClient.isValidHttpUrl(url)) return JSONObject().put("success", false)
+            .put("error", "Workspace URL is not a valid http(s) URL. Check Agent Settings → Workspace.").toString()
+        val host = WorkspaceClient.hostOf(url)
+        fun err(msg: String) = JSONObject().put("success", false).put("error", msg).toString()
+        fun projectId(): String = args.optString("projectId").trim()
+            .ifBlank { args.optString("project").trim() }
+        fun employeeId(): String = WorkspaceClient.sanitizeSubdir(
+            args.optString("employeeId").ifBlank { args.optString("employee") })
+        fun requireProject(): String? {
+            val pid = projectId()
+            if (pid.isBlank()) return err("projectId is required: create or open a project first with workspace_project.")
+            if (pid.contains("/") || pid.contains("..")) return err("projectId must be a project id, not a path.")
+            return null
+        }
+        return when (toolName) {
+            "workspace_info" -> {
+                val res = workspaceClient.info(url, token)
+                if (res.optBoolean("success")) JSONObject().put("success", true)
+                    .put("available", true).put("configured", true).put("host", host)
+                    .put("info", res).toString()
+                else res.put("available", false).put("configured", true).put("host", host).toString()
+            }
+            "workspace_project" -> when (args.optString("action").trim().lowercase()) {
+                "create" -> {
+                    val pid = projectId(); val name = args.optString("name").trim()
+                    if (pid.isBlank() && name.isBlank()) err("workspace_project create needs a name and/or projectId.")
+                    else workspaceClient.createProject(url, token, pid, name).toString()
+                }
+                "list" -> workspaceClient.listProjects(url, token).toString()
+                "open" -> {
+                    val pid = projectId()
+                    if (pid.isBlank()) err("workspace_project open needs projectId (or list/create first).")
+                    else {
+                        val listed = workspaceClient.listProjects(url, token)
+                        if (!listed.optBoolean("success")) listed.toString()
+                        else {
+                            val projects = listed.optJSONArray("projects")
+                                ?: listed.optJSONArray("result")
+                                ?: listed.optJSONArray("items")
+                            var found: JSONObject? = null
+                            if (projects != null) for (i in 0 until projects.length()) {
+                                val pr = projects.optJSONObject(i) ?: continue
+                                val id = pr.optString("projectId").ifBlank { pr.optString("id") }
+                                if (id.equals(pid, true) || pr.optString("name").equals(pid, true)) { found = pr; break }
+                            }
+                            if (found != null) JSONObject().put("success", true)
+                                .put("opened", pid).put("project", found).toString()
+                            else err("Project '$pid' not found on the workspace server. Create it with workspace_project action=create, or list projects.")
+                        }
+                    }
+                }
+                else -> err("workspace_project action must be create, list or open.")
+            }
+            "workspace_exec" -> {
+                requireProject()?.let { return it }
+                val command = args.optString("command")
+                if (command.isBlank()) err("workspace_exec needs a command.")
+                else {
+                    val timeoutMs = args.optLong("timeoutMs", 0L)
+                        .let { if (it <= 0L) 120_000L else it }
+                    workspaceClient.exec(url, token, projectId(), employeeId(), command, timeoutMs)
+                        .put("projectId", projectId()).toString()
+                }
+            }
+            "workspace_files" -> {
+                requireProject()?.let { return it }
+                val path = args.optString("path").trim()
+                when (args.optString("action").trim().lowercase()) {
+                    "list" -> workspaceClient.listFiles(url, token, projectId(), employeeId(), path).toString()
+                    "read" -> if (path.isBlank()) err("workspace_files read needs a path.")
+                        else workspaceClient.readFile(url, token, projectId(), employeeId(), path).toString()
+                    "write" -> when {
+                        path.isBlank() -> err("workspace_files write needs a path.")
+                        !args.has("content") -> err("workspace_files write needs content.")
+                        else -> workspaceClient.writeFile(url, token, projectId(), employeeId(), path, args.optString("content")).toString()
+                    }
+                    else -> err("workspace_files action must be list, read or write.")
+                }
+            }
+            "workspace_git" -> {
+                requireProject()?.let { return it }
+                val action = args.optString("action").trim().lowercase()
+                val gitUrl = args.optString("url").trim()
+                val message = args.optString("message").trim()
+                when {
+                    action !in setOf("clone", "status", "diff", "commit") ->
+                        err("workspace_git action must be clone, status, diff or commit.")
+                    action == "clone" && gitUrl.isBlank() -> err("workspace_git clone needs a url.")
+                    action == "commit" && message.isBlank() -> err("workspace_git commit needs a message.")
+                    else -> workspaceClient.git(url, token, projectId(), employeeId(), action, gitUrl, message).toString()
+                }
+            }
+            else -> err("Unknown workspace tool '$toolName'")
+        }
+    }
 
     suspend fun addEmployee(name: String, role: String = "Employee"): AgentEntity {
         val current = db.agentDao().getAll()
@@ -357,6 +495,8 @@ class MultiAgentRepository(
         return outcome
     }
 
+    private val EMPLOYEE_TOOL_NAMES = setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact", "blackboard_post", "blackboard_read", "peer_message", "artifact_list", "artifact_get", "artifact_fork", "artifact_diff", "capacity_info", "workspace_info", "workspace_project", "workspace_exec", "workspace_files", "workspace_git")
+
     internal fun mainAgentTools(): List<AgentToolDefinition> = listOf(
         AgentToolDefinition("create_employee","Create a new Employee agent. name, role, model and effort are required choices; provider/baseUrl/persona/context/chatbotLink are optional data. Same-provider key inheritance is a runtime fact.", """{"type":"object","properties":{"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["name","role","model","effort"]}"""),
         AgentToolDefinition("update_employee","Update an existing Employee (name/role/persona/context/provider/model/effort/chatbotLink).", """{"type":"object","properties":{"employee":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["employee"]}"""),
@@ -382,15 +522,22 @@ class MultiAgentRepository(
         AgentToolDefinition("artifact_fork","Fork an artifact into a new version (optional new content).", """{"type":"object","properties":{"artifact_id":{"type":"string"},"content":{"type":"string"}},"required":["artifact_id"]}"""),
         AgentToolDefinition("artifact_diff","Line diff between two artifacts by id.", """{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"}},"required":["a","b"]}"""),
         AgentToolDefinition("capacity_info","Live capacity facts: slots, queue, priority, guard/checker mode. No fixed caps.", """{"type":"object","properties":{},"required":[]}"""),
-        AgentToolDefinition("workspace_info","Workspace contract state. AWS workspace is a later final phase; unavailable is honest.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("workspace_info","Live state of the user's workspace server (project folders on their VM), or a clear not-configured/unreachable error.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("workspace_project","Projects on the workspace server: action=create (name and/or projectId) makes a project folder, list shows projects, open (projectId) opens an existing project.", """{"type":"object","properties":{"action":{"type":"string","enum":["create","list","open"]},"projectId":{"type":"string"},"name":{"type":"string"}},"required":["action"]}"""),
+        AgentToolDefinition("workspace_exec","Run a shell command inside a workspace project. projectId scopes it; optional employeeId is a sub-directory inside the project. Returns real stdout/stderr/exit from the server.", """{"type":"object","properties":{"projectId":{"type":"string"},"employeeId":{"type":"string"},"command":{"type":"string"},"timeoutMs":{"type":"integer"}},"required":["projectId","command"]}"""),
+        AgentToolDefinition("workspace_files","Files inside a workspace project: action=list|read|write with a path relative to the project (or to the optional employeeId sub-directory); write takes content.", """{"type":"object","properties":{"projectId":{"type":"string"},"employeeId":{"type":"string"},"action":{"type":"string","enum":["list","read","write"]},"path":{"type":"string"},"content":{"type":"string"}},"required":["projectId","action"]}"""),
+        AgentToolDefinition("workspace_git","Git inside a workspace project: action=clone (url), status, diff, commit (message). Optional employeeId sub-directory.", """{"type":"object","properties":{"projectId":{"type":"string"},"employeeId":{"type":"string"},"action":{"type":"string","enum":["clone","status","diff","commit"]},"url":{"type":"string"},"message":{"type":"string"}},"required":["projectId","action"]}"""),
         AgentToolDefinition("guard_set","Set Guard mode: warn (default) or pause (explicit only). Checker: advisory or enforce.", """{"type":"object","properties":{"mode":{"type":"string","enum":["warn","pause"]},"checker":{"type":"string","enum":["advisory","enforce"]}},"required":[]}"""),
         AgentToolDefinition("tool_scope_set","Leader sets an Employee MCP tool scope (comma server or server/tool; empty = all).", """{"type":"object","properties":{"employee":{"type":"string"},"scope":{"type":"string"}},"required":["employee"]}"""),
         AgentToolDefinition("run_fork","Fork current chat/run into a new thread sharing history by copy, logged with parent ref.", """{"type":"object","properties":{"title":{"type":"string"}},"required":[]}""")
     )
 
-    /** Employees: output + internal artifacts + MCP. No app_action, no Leader tools. */
+    /** Employees: output + internal artifacts + MCP + workspace. No app_action, no Leader tools. */
     internal fun employeeTools(): List<AgentToolDefinition> =
-        mainAgentTools().filter { it.name in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact", "blackboard_post", "blackboard_read", "peer_message", "artifact_list", "artifact_get", "artifact_fork", "artifact_diff", "capacity_info", "workspace_info") }
+        mainAgentTools().filter { it.name in EMPLOYEE_TOOL_NAMES }
+
+    internal fun workspaceTools(): List<AgentToolDefinition> =
+        mainAgentTools().filter { it.name.startsWith("workspace_") }
 
     internal fun buildTurnsForRequest(
         activeAgent: AgentEntity,
@@ -398,14 +545,15 @@ class MultiAgentRepository(
         priorHistory: List<ChatMessageEntity>,
         currentUserMessage: ChatMessageEntity,
         enabledMcpServers: List<McpServerEntity> = emptyList(),
-        leaderName: String = "Main Agent"
+        leaderName: String = "Main Agent",
+        workspaceState: String = AgentRuntime.workspaceStateText(false, "")
     ): List<SimpleChatTurn> {
         val turns = mutableListOf<SimpleChatTurn>()
 
         val systemContent = if (activeAgent.isLeader) {
-            AgentRuntime.leaderManifest(activeAgent, configuredEmployees, enabledMcpServers)
+            AgentRuntime.leaderManifest(activeAgent, configuredEmployees, enabledMcpServers, workspaceState)
         } else {
-            AgentRuntime.employeeManifest(activeAgent, leaderName)
+            AgentRuntime.employeeManifest(activeAgent, leaderName, workspaceState)
         }
 
         if (systemContent.isNotBlank()) {
@@ -494,7 +642,8 @@ class MultiAgentRepository(
             priorHistory = priorMessages,
             currentUserMessage = userMsg,
             enabledMcpServers = enabledMcp,
-            leaderName = leaderName
+            leaderName = leaderName,
+            workspaceState = workspaceState()
         ).toMutableList()
 
         val toolsToOffer = if (activeAgent.isLeader) mainAgentTools() else employeeTools()
@@ -635,7 +784,7 @@ class MultiAgentRepository(
                 for (toolReq in pendingTools) {
                     trace(activeAgent.name, toolReq.name, "called")
                     val toolOutput: String = if (!activeAgent.isLeader &&
-                        toolReq.name.trim().lowercase() !in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact", "blackboard_post", "blackboard_read", "peer_message", "artifact_list", "artifact_get", "artifact_fork", "artifact_diff", "capacity_info", "workspace_info")
+                        toolReq.name.trim().lowercase() !in EMPLOYEE_TOOL_NAMES
                     ) {
                         JSONObject().put("error", "Tool '${toolReq.name}' is not available to Employees").toString()
                     } else when (toolReq.name.trim().lowercase()) {
@@ -874,7 +1023,14 @@ class MultiAgentRepository(
                             val artifacts = org.json.JSONArray(db.artifactDao().getByThread(thread.id).map { JSONObject(AgentRuntime.artifactJson(it)) })
                             JSONObject().put("agents", arr).put("artifacts", artifacts).put("run_id", runId)
                                 .put("capacity", JSONObject().put("slots", ArchCore.capacitySlots(Runtime.getRuntime().availableProcessors(), 256)).put("priority", AgentRuntime.runPriority).put("guardMode", AgentRuntime.guardMode).put("checkerMode", AgentRuntime.checkerMode).put("tokenLimit", "none").put("maxAgents", "none - capacity waves"))
-                                .put("workspace", JSONObject().put("available", false).put("state", "unavailable - AWS workspace separate final phase"))
+                                .put("workspace", run {
+                                    val (wsUrl, wsToken) = prefs.workspaceConfig()
+                                    val configured = wsUrl.isNotBlank() && wsToken.isNotBlank()
+                                    JSONObject().put("configured", configured).put("available", configured)
+                                        .put("host", WorkspaceClient.hostOf(wsUrl))
+                                        .put("token", if (wsToken.isBlank()) "not set" else "set (masked)")
+                                        .put("state", if (configured) "configured - workspace_info checks the live server; project-based folders via workspace_project/workspace_exec/workspace_files/workspace_git" else "not configured - user adds workspace URL and token in Agent Settings")
+                                })
                                 .put("eventSeq", db.eventLogDao().maxSeq() ?: 0)
                                 .put("sync", JSONObject().put("state", "live-local").put("resume", "export events since seq"))
                                 .put("mcpServers", org.json.JSONArray(enabledMcp.map { it.name })).put("threads", org.json.JSONArray(db.chatDao().observeThreadsSnapshot().map { JSONObject().put("id", it.id).put("title", it.title) })).put("currentThreadId", thread.id).put("tools", org.json.JSONArray(mainAgentTools().map { it.name })).toString()
@@ -1026,9 +1182,14 @@ class MultiAgentRepository(
                             .put("checkerMode", AgentRuntime.checkerMode)
                             .put("tokenLimit", "none").put("maxAgents", "none - capacity waves")
                             .put("eventSeq", db.eventLogDao().maxSeq() ?: 0).toString()
-                        "workspace_info" -> JSONObject().put("success", true).put("available", false)
-                            .put("state", "unavailable").put("phase", "AWS workspace separate final phase")
-                            .put("contract", "stable ids, relative paths, location-agnostic router/event log/artifacts").toString()
+                        "workspace_info", "workspace_project", "workspace_exec", "workspace_files", "workspace_git" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val out = handleWorkspaceTool(toolReq.name.trim().lowercase(), a)
+                            logEvent(toolReq.name.trim().lowercase(), activeAgent.name,
+                                if (out.contains("\"success\":true") || out.contains("\"success\": true")) "ok" else "error",
+                                runId, thread.id)
+                            out
+                        }
                         "guard_set" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             if (a.has("mode")) AgentRuntime.guardMode = if (a.optString("mode").equals("pause", true)) "pause" else "warn"
@@ -1212,12 +1373,12 @@ class MultiAgentRepository(
             (chatbotAttemptsCounter.getAndIncrement() % 10 != 9)
 
         val sysPrompt = buildString {
-            append(AgentRuntime.employeeManifest(resolved, leaderName))
+            append(AgentRuntime.employeeManifest(resolved, leaderName, workspaceState()))
             append("\nTask assignment: Leader $leaderName. Result returns as an internal artifact.")
             append("\nOutput facts: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - draw_diagram with node/edge content renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWeb page function: when the user asks to create/make/build a web page, website, landing page, React page or UI page, show_output with kind=html and content as one complete self-contained HTML file (inline CSS and JS), or kind=react with the full component, renders the real page in a preview card with Preview/Code icon toggle. Code text in chat alone renders as a code card. Page design is independent of this app: its colours, layout and style belong to the page topic, separate from the app interface.")
         }
 
-        suspend fun invoke(turns: List<SimpleChatTurn>): ChatCompletionResult {
+        suspend fun invoke(turns: List<SimpleChatTurn>, withTools: Boolean = true): ChatCompletionResult {
             return if (useChatbot) {
                 client.callChatbotBridge(
                     chatbotUrl = resolved.chatbotLink,
@@ -1232,20 +1393,42 @@ class MultiAgentRepository(
                         .put("task", turns.lastOrNull { it.role == "user" }?.content.orEmpty())
                 )
             } else {
-                client.sendChatCompletion(resolved, turns)
+                client.sendChatCompletion(resolved, turns, tools = if (withTools) workspaceTools() else emptyList())
             }
         }
 
-        val initialRes = invoke(
-            listOf(
-                SimpleChatTurn("system", sysPrompt),
-                SimpleChatTurn("user", taskText)
-            )
+        val empTurns = mutableListOf(
+            SimpleChatTurn("system", sysPrompt),
+            SimpleChatTurn("user", taskText)
         )
-
+        var initialRes = invoke(empTurns)
         var totalPrompt = initialRes.promptTokens
         var totalCompletion = initialRes.completionTokens
         var totalLatency = initialRes.latencyMs
+        // Workspace tool loop (direct API path; chatbot bridge has no tools).
+        while (!useChatbot && initialRes.success) {
+            val native = initialRes.toolCalls.filter { it.name.trim().lowercase().startsWith("workspace_") }
+            val textTool = if (native.isEmpty())
+                extractTextToolCall(initialRes.content)?.takeIf { it.name.trim().lowercase().startsWith("workspace_") }
+            else null
+            val pending = if (native.isNotEmpty()) native else listOfNotNull(textTool)
+            if (pending.isEmpty()) break
+            if (native.isNotEmpty()) empTurns.add(SimpleChatTurn("assistant", initialRes.content, toolCalls = native))
+            else empTurns.add(SimpleChatTurn("assistant", initialRes.content))
+            for (toolReq in pending) {
+                val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                val out = handleWorkspaceTool(toolReq.name.trim().lowercase(), a)
+                logEvent(toolReq.name.trim().lowercase(), resolved.name,
+                    if (out.contains("\"success\":true")) "ok" else "error")
+                if (native.isNotEmpty()) empTurns.add(SimpleChatTurn("tool", out, toolCallId = toolReq.id, toolName = toolReq.name))
+                else empTurns.add(SimpleChatTurn("user", "Tool '${toolReq.name}' output:\n$out"))
+            }
+            val next = invoke(empTurns)
+            totalPrompt += next.promptTokens
+            totalCompletion += next.completionTokens
+            totalLatency += next.latencyMs
+            initialRes = next
+        }
         var selfRetryCount = 0
         var finalRes = initialRes
 
@@ -1253,7 +1436,8 @@ class MultiAgentRepository(
         if (initialRes.success && (initialRes.content.isBlank() || Regex("\\b(TODO|TBD|PLACEHOLDER)\\b", RegexOption.IGNORE_CASE).containsMatchIn(initialRes.content))) {
             selfRetryCount = 1
             val fixRes = invoke(
-                listOf(
+                withTools = false,
+                turns = listOf(
                     SimpleChatTurn("system", sysPrompt),
                     SimpleChatTurn("user", "$taskText\n\nSelf-check found blank/TODO content in draft:\n${initialRes.content}\n\nFix and finalize the response for $leaderName.")
                 )
@@ -1381,5 +1565,6 @@ class MultiAgentRepository(
         db.agentDao().clearAll()
         db.agentDao().upsertAll(AppDatabase.defaultAgentSeeds())
         prefs.clearSelections()
+        prefs.setWorkspaceConfig("", "")
     }
 }

@@ -87,6 +87,10 @@ private fun MultiAgentRootApp(
     val activeThreadId by vm.activeThreadId.collectAsStateWithLifecycle()
     val activeAgentId by vm.activeAgentId.collectAsStateWithLifecycle()
     val currentMessages by vm.currentMessages.collectAsStateWithLifecycle()
+    val workspaceUrl by vm.workspaceUrl.collectAsStateWithLifecycle()
+    val workspaceToken by vm.workspaceToken.collectAsStateWithLifecycle()
+    val isTestingWorkspace by vm.isTestingWorkspace.collectAsStateWithLifecycle()
+    val workspaceTestResult by vm.workspaceTestResult.collectAsStateWithLifecycle()
 
     val isSending by vm.isSendingMessage.collectAsStateWithLifecycle()
     val testingAgentIds by vm.testingAgentIds.collectAsStateWithLifecycle()
@@ -300,6 +304,12 @@ private fun MultiAgentRootApp(
                                 onStartOrStopBatchTest = { draft, models ->
                                     vm.startOrStopBatchModelTest(draft, models)
                                 },
+                                savedWorkspaceUrl = workspaceUrl,
+                                savedWorkspaceToken = workspaceToken,
+                                isTestingWorkspace = isTestingWorkspace,
+                                workspaceTestResult = workspaceTestResult,
+                                onSaveWorkspace = { url, token -> vm.saveWorkspaceConfig(url, token) },
+                                onTestWorkspace = { url, token -> vm.testWorkspaceConnection(url, token) },
                                 onSave = { updated ->
                                     vm.saveAgentConfig(updated)
                                     navController.popBackStack()

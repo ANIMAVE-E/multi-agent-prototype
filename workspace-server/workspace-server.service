@@ -1,0 +1,23 @@
+[Unit]
+Description=Multi Agent Prototype workspace server (project folders/containers for agents)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=agents
+Group=agents
+SupplementaryGroups=docker
+WorkingDirectory=/opt/agents/workspace-server
+Environment=HOME=/opt/agents
+EnvironmentFile=/etc/multi-agent-workspace.env
+ExecStart=/usr/bin/node /opt/agents/workspace-server/server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/agents
+
+[Install]
+WantedBy=multi-user.target

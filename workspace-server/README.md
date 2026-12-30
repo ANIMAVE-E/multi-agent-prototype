@@ -1,0 +1,199 @@
+# Workspace Server — project workspaces for the agents on one AWS VM
+
+Zero-dependency Node service (only `http`/`fs`/`child_process`/`os`) that
+gives the Multi Agent Leader/Employees a real place to work: files, shell,
+git, and one port per **project**.
+
+**Project-based, not Employee-based.** Nothing is pre-created per Employee.
+When work is given, the Leader creates/opens a **project**; that creates the
+project folder and, if Docker is available, one container for the project.
+An Employee working inside a project can be scoped to
+`employees/<employeeId>/` inside the project folder — that sub-directory is
+created **on demand** by the first scoped request, so Employees only get
+separate folders when the Leader wants collision isolation; otherwise they
+share the project root. The Leader decides, per task.
+
+## Exact VM steps (Ubuntu EC2)
+
+1. Launch an Ubuntu 22.04/24.04 EC2 instance (2 vCPU / 4 GB is a sane start;
+   size it to how many projects run at once). Note its public IP/DNS.
+2. Security group inbound rules:
+   - `22` (SSH) — **your IP only** (`<your-ip>/32`).
+   - `8792` (workspace server) — **your IP only** if you call it from your
+     phone/laptop browser directly. Never `0.0.0.0/0`: this API can run
+     shell commands, the token is the only lock. If you put the HTTPS
+     reverse proxy below in front, open `443` instead and keep `8792`
+     closed to the internet (proxy talks to it on localhost).
+   - Project ports (`18100` upwards) are bound to `127.0.0.1` on the VM by
+     default, so they need no security-group rule. Only open that range if
+     you deliberately set `WORKSPACE_PORT_BIND=0.0.0.0` to preview a
+     project's app directly — again, your IP only.
+3. SSH in and install:
+
+   ```bash
+   ssh -i your-key.pem ubuntu@<vm-public-ip>
+   git clone https://github.com/ANIMAVE-E/multi-agent-prototype.git
+   cd multi-agent-prototype/workspace-server
+   sudo bash install.sh
+   ```
+
+   `install.sh` installs Node 22 (NodeSource), Docker and git, creates the
+   `agents` user, creates `/opt/agents/workspaces`, generates a random
+   token into `/etc/multi-agent-workspace.env` (chmod 600) **printing it
+   once**, copies `server.js` to `/opt/agents/workspace-server/`, and
+   enables the `workspace-server` systemd service. Save the printed token;
+   it is what you paste into the app/website workspace settings. Re-running
+   the installer never overwrites an existing token.
+4. Verify on the VM:
+
+   ```bash
+   curl http://127.0.0.1:8792/health          # {"ok":true}
+   systemctl status workspace-server
+   journalctl -u workspace-server -f          # logs
+   ```
+
+## HTTPS (required for the website)
+
+The website is served over `https://`, and browsers block an https page
+calling a plain `http://` VM (mixed content). Put a reverse proxy with a
+real certificate in front, pointing at `127.0.0.1:8792`. You need a domain
+name pointing at the VM (an A record), then either:
+
+**Caddy (simplest, automatic certificates)** — `/etc/caddy/Caddyfile`:
+
+```
+workspace.your-domain.example {
+    reverse_proxy 127.0.0.1:8792
+}
+```
+
+**nginx + certbot**:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name workspace.your-domain.example;
+    # ssl_certificate / ssl_certificate_key filled in by certbot
+    location / {
+        proxy_pass http://127.0.0.1:8792;
+        proxy_set_header Authorization $http_authorization;
+    }
+}
+```
+
+```bash
+sudo apt-get install -y nginx certbot python3-certbot-nginx
+sudo certbot --nginx -d workspace.your-domain.example
+```
+
+Then use `https://workspace.your-domain.example` as the workspace URL in
+the app/website. With the proxy in place, close `8792` in the security
+group; only `443` (and `22`, your IP) stay open.
+
+## Environment variables
+
+Set in `/etc/multi-agent-workspace.env` (see `install.sh`), then
+`sudo systemctl restart workspace-server`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WORKSPACE_TOKEN` | — (required) | Bearer token for every route except `GET /health`. Server refuses to start without it. |
+| `WORKSPACE_ALLOW_NO_TOKEN` | unset | `1` = start with no auth. **Local testing only, never on the VM.** |
+| `WORKSPACE_PORT` | `8792` | API listen port. |
+| `WORKSPACE_HOST` | `0.0.0.0` | API listen address (set `127.0.0.1` when only the reverse proxy should reach it). |
+| `WORKSPACE_ROOT` | `/opt/agents/workspaces` | Project folders live here. Falls back to `./workspaces` if not writable. |
+| `WORKSPACE_PORT_BASE` | `18100` | First per-project port; each project gets the next free one, persisted in `registry.json`. |
+| `WORKSPACE_DOCKER` | `auto` | `off` forces folder-only mode (no containers, no isolation). |
+| `WORKSPACE_DOCKER_IMAGE` | `node:22-bookworm` | Per-project container image (`sleep infinity`, project folder mounted at `/workspace`). |
+| `WORKSPACE_CONTAINER_CPUS` | `1` | `--cpus` limit per project container. |
+| `WORKSPACE_CONTAINER_MEMORY` | `512m` | `--memory` limit per project container. |
+| `WORKSPACE_PORT_BIND` | `127.0.0.1` | Host interface project ports bind to. |
+
+## API
+
+All routes except `GET /health` need `Authorization: Bearer <token>`.
+CORS is `*` with the `Authorization` header allowed, so the web app can
+call it cross-origin. Bodies are JSON; request body cap 2 MB, file read
+cap 1 MB, exec/git output cap 200 KB (`truncated: true` when hit), exec
+timeout default 30 s, cap 120 s.
+
+Scoping: `exec`/`files`/`file`/`git` take `projectId` and an optional
+`employeeId`. Without `employeeId` they work in the project root; with it
+they work in `employees/<employeeId>/` inside the project (created on
+demand, and paths cannot escape that sub-directory).
+
+| Route | Body / query | Returns |
+|---|---|---|
+| `GET /health` | — (public) | `{ok:true}` only |
+| `GET /info` | — | CPU cores/model/load, memory, disk (total/free), `dockerAvailable`, `projectCount`, uptime |
+| `POST /projects` | `{id?, name}` | Create or open a project: folder + container `ma-<id>` if Docker works, else honest `mode:"folder"` (with `dockerError` when Docker failed). Allocates the project port. `201` created / `200` already existed. |
+| `GET /projects` | — | All projects (id, name, port, mode, container, createdAt) |
+| `DELETE /projects/:id` | — | Removes the container, **archives** the folder to `_archive/<id>-<timestamp>` (nothing is deleted), frees the registry entry |
+| `POST /exec` | `{projectId, employeeId?, command, timeoutMs?}` | Runs `sh -lc` in the project (via `docker exec` when the project has a container). `{exitCode, stdout, stderr, truncated, timedOut, durationMs, mode}`. Env inside: `PORT` = project port, `PROJECT_ID`. |
+| `GET /files` | `?projectId=&employeeId=&path=.` | Directory listing `{entries:[{name,type,size,modifiedAt}]}` |
+| `GET /file` | `?projectId=&employeeId=&path=` | `{content, size}` (413 over 1 MB) |
+| `PUT /file` | `{projectId, employeeId?, path, content}` | Writes file, creating parent folders |
+| `POST /git` | `{projectId, employeeId?, action, url?, message?}` | `action`: `clone` (https/ssh/git@ URL, into the empty scoped dir), `status`, `diff`, `commit` (add -A + commit). Run via `execFile`, no shell. |
+| `GET /events` | `?limit=100` | Recent event log (also appended to `events.log` in the root) |
+
+Project/Employee ids: `^[a-zA-Z0-9_-]{1,64}$`. Paths that escape the
+scoped directory (including through symlinks) are rejected with 403.
+
+### curl examples
+
+```bash
+TOKEN=<token printed by install.sh>
+BASE=https://workspace.your-domain.example   # or http://<vm-ip>:8792
+
+curl $BASE/health
+curl -H "Authorization: Bearer $TOKEN" $BASE/info
+
+# Create/open a project when work is given
+curl -X POST $BASE/projects -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"id":"shop-site","name":"Shop site"}'
+
+# Employee One works in its own subdir inside the project (created now, on demand)
+curl -X PUT $BASE/file -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"projectId":"shop-site","employeeId":"employee-one","path":"index.html","content":"<h1>hi</h1>"}'
+
+curl -X POST $BASE/exec -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"projectId":"shop-site","employeeId":"employee-one","command":"ls -la && echo port=$PORT"}'
+
+curl "$BASE/files?projectId=shop-site&employeeId=employee-one" \
+  -H "Authorization: Bearer $TOKEN"
+
+curl -X POST $BASE/git -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"projectId":"shop-site","action":"status"}'
+
+curl -X DELETE $BASE/projects/shop-site -H "Authorization: Bearer $TOKEN"
+```
+
+## Security notes (read once)
+
+- **This API is remote code execution by design** — that is its job (agents
+  run commands). The Bearer token is the only credential: keep it secret,
+  rotate it by editing `/etc/multi-agent-workspace.env` and restarting the
+  service, and keep the security group locked to your IP / the HTTPS proxy.
+- **Docker mode** isolates each project in its own container (CPU/memory
+  limits, only its folder mounted). **Folder mode has no isolation** —
+  commands run as the `agents` user on the VM and can read other projects.
+  `/info` and each project's `mode` tell you honestly which one you have.
+- The `agents` user is in the `docker` group, which is effectively root on
+  the VM. That is required to create project containers; it is one more
+  reason the token and the security group matter.
+- Employee sub-directories prevent *accidental* collisions and path escapes
+  through the file API; they are not a security boundary against a shell
+  command running in the same project container.
+- State on disk: project folders, `registry.json` (projects + next port),
+  `events.log`, and `_archive/` for deleted projects — all under
+  `WORKSPACE_ROOT`. Back up that directory to keep the work.
+
+## Local test
+
+```bash
+node tests/workspace-server.test.mjs   # from the repo root
+```

@@ -101,6 +101,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setIntervention(value: String) = repo.setIntervention(value)
 
+    val workspaceUrl: StateFlow<String> = repo.workspaceUrl
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    val workspaceToken: StateFlow<String> = repo.workspaceToken
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    private val _isTestingWorkspace = MutableStateFlow(false)
+    val isTestingWorkspace: StateFlow<Boolean> = _isTestingWorkspace.asStateFlow()
+
+    private val _workspaceTestResult = MutableStateFlow<String?>(null)
+    val workspaceTestResult: StateFlow<String?> = _workspaceTestResult.asStateFlow()
+
+    fun saveWorkspaceConfig(url: String, token: String) {
+        viewModelScope.launch {
+            repo.saveWorkspaceConfig(url, token)
+            _snackbarMessage.value = "Workspace settings saved on this device."
+        }
+    }
+
+    fun testWorkspaceConnection(url: String, token: String) {
+        if (_isTestingWorkspace.value) return
+        _isTestingWorkspace.value = true
+        _workspaceTestResult.value = null
+        viewModelScope.launch {
+            _workspaceTestResult.value = repo.testWorkspaceConnection(url, token)
+            _isTestingWorkspace.value = false
+        }
+    }
+
     val activeThreadId: StateFlow<String?> = repo.activeThreadId
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 

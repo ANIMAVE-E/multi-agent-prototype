@@ -116,7 +116,13 @@ fun AgentSettingsScreen(
     onStartOrStopBatchTest: (AgentEntity, List<ModelEntryEntity>) -> Unit,
     onSave: (AgentEntity) -> Unit,
     onAddManualModel: (agentId: String, modelId: String) -> Unit = { _, _ -> },
-    onToggleModelPinned: (agentId: String, modelId: String, pinned: Boolean) -> Unit = { _, _, _ -> }
+    onToggleModelPinned: (agentId: String, modelId: String, pinned: Boolean) -> Unit = { _, _, _ -> },
+    savedWorkspaceUrl: String = "",
+    savedWorkspaceToken: String = "",
+    isTestingWorkspace: Boolean = false,
+    workspaceTestResult: String? = null,
+    onSaveWorkspace: (url: String, token: String) -> Unit = { _, _ -> },
+    onTestWorkspace: (url: String, token: String) -> Unit = { _, _ -> }
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val listState = rememberLazyListState()
@@ -132,6 +138,8 @@ fun AgentSettingsScreen(
     var selectedModel by remember(agent.id) { mutableStateOf(agent.selectedModel) }
     var baseUrl by remember(agent.id) { mutableStateOf(agent.baseUrl) }
     var thinkingEffort by remember(agent.id) { mutableStateOf(agent.thinkingEffort) }
+    var workspaceUrl by remember(savedWorkspaceUrl) { mutableStateOf(savedWorkspaceUrl) }
+    var workspaceToken by remember(savedWorkspaceToken) { mutableStateOf(savedWorkspaceToken) }
     var persona by remember(agent.id) { mutableStateOf(agent.persona) }
     var customContext by remember(agent.id) { mutableStateOf(agent.customContext) }
 
@@ -862,6 +870,96 @@ fun AgentSettingsScreen(
                     options = listOf("Low", "Medium", "High", "Max"),
                     onSelect = { thinkingEffort = it }
                 )
+            }
+
+            // Workspace server (shared by Leader + Employees, on-device only)
+            item(key = "workspace_section") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Workspace",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = semantic.textPrimary
+                        )
+                        Text(
+                            text = if (savedWorkspaceUrl.isNotBlank() && savedWorkspaceToken.isNotBlank())
+                                "configured" else "not configured",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = semantic.textSecondary
+                        )
+                    }
+                    Text(
+                        text = "Project folders on your own server where the Leader and Employees work. Shared for all agents; URL and token stay on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantic.textSecondary
+                    )
+                    DarkTextField(
+                        value = workspaceUrl,
+                        onValueChange = { workspaceUrl = it },
+                        label = "Workspace URL",
+                        placeholder = "https://your-server.example.com",
+                        monospace = true,
+                        testTag = "settings_workspace_url_input"
+                    )
+                    if (workspaceUrl.isNotBlank() && isInsecureUrl(workspaceUrl)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.WarningAmber,
+                                contentDescription = null,
+                                tint = semantic.amber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Warning: plain HTTP sends the workspace token unencrypted. Prefer HTTPS.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.amber
+                            )
+                        }
+                    }
+                    DarkTextField(
+                        value = workspaceToken,
+                        onValueChange = { workspaceToken = it },
+                        label = "Workspace token",
+                        placeholder = "Bearer token",
+                        isSecret = true,
+                        monospace = true,
+                        testTag = "settings_workspace_token_input"
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedPillButton(
+                            text = if (isTestingWorkspace) "Testing…" else "Test connection",
+                            onClick = { onTestWorkspace(workspaceUrl, workspaceToken) },
+                            enabled = !isTestingWorkspace,
+                            modifier = Modifier.weight(1f),
+                            testTag = "settings_workspace_test_button"
+                        )
+                        PrimaryPillButton(
+                            text = "Save workspace",
+                            leadingIcon = Icons.Rounded.Check,
+                            onClick = { onSaveWorkspace(workspaceUrl, workspaceToken) },
+                            modifier = Modifier.weight(1f),
+                            testTag = "settings_workspace_save_button"
+                        )
+                    }
+                    if (!workspaceTestResult.isNullOrBlank()) {
+                        Text(
+                            text = workspaceTestResult,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (workspaceTestResult.startsWith("Connected")) semantic.green else semantic.red,
+                            modifier = Modifier.testTag("settings_workspace_test_result")
+                        )
+                    }
+                }
             }
 
             if (!role.equals("Leader", ignoreCase = true)) {
