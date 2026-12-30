@@ -20,6 +20,8 @@ ok('checker checklist pass',d2CheckOutput(cards[0],'has sources here').ok);
 ok('checker schema fail',!d2CheckOutput(cards[2],'plain').ok);
 ok('checker schema pass',d2CheckOutput(cards[2],'{"title":"t"}').ok);
 ok('checker schema in prose',d2CheckOutput(cards[2],'Here: {"title":"t"} done').ok);
+ok('string depends_on/checklist guarded',(()=>{const c=d2NormCards([{id:'a',task:'t',depends_on:'b',checklist:'must x'}])[0];
+  return c.depends_on.join()==='b'&&c.checklist.join()==='must x';})());
 ok('hash stable',d2Hash('abc')===d2Hash('abc')&&d2Hash('abc')!==d2Hash('abd'));
 // wiring in shipped page
 for(const s of ['plan_pipeline','run_pipeline','rebalance_suggest','MAIN_TOOLS.push(PLAN_PIPELINE',

@@ -11,5 +11,12 @@ for(const s of [
  'draw_diagram','draw_chart','hydrateDiagrams','parseMermaid',
  'DIAGRAM_THEME_SHARP','prefers-color-scheme:light','EMPLOYEE_DIAGRAM_ACCESS','show_output','EMPLOYEE_TOOLS.push(SHOW_OUTPUT)','MAIN_TOOLS.push(SHOW_OUTPUT)','arrowChainSpec','dia gram','Employees have work-related access','DIAGRAM_TIGHT_FIT'])
   ok('wired: '+s,html.includes(s));
+// every inline script must parse (a block once landed inside a JS string,
+// killing rich cards/draw_chart/employee diagram while string checks passed)
+let si=0;for(const m of html.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g)){
+  si++;try{new Function(m[1]);}catch(e){ok('inline script '+si+' parses: '+e.message,false);}}
+ok('inline scripts all parse ('+si+')',si>=10);
+ok('employee block is real script, not preview string',
+  html.indexOf('EMPLOYEE_DIAGRAM_ACCESS')>html.indexOf('function drawChartTool'));
 ok('no CSS scale zoom on pan',!/\.board-pan\{[^}]*scale\(/.test(html));
 console.log(fails?fails+' FAIL':'ALL PASS');process.exit(fails?1:0);
