@@ -2990,16 +2990,22 @@ function monitorHTML(){
       +'</div></article>';
   }).join('');
   var lastReset=null;try{lastReset=localStorage.getItem('multi-agent-stats-reset-at');}catch(e){}
-  return '<section class="panel" id="monitor"><div class="eyebrow">Live overview</div>'
+  return '<section class="panel" id="monitor" data-mon-tab="overview"><div class="eyebrow">Live overview</div>'
     +'<div class="panel-h"><h2>Monitor</h2><span class="sub">Real tracked data — nothing faked'
     +(lastReset?' · stats reset '+esc(new Date(Number(lastReset)).toLocaleString()):'')
     +'</span><span class="sp"></span>'
     +'<button type="button" class="btn2" data-act="reset-stats">Reset stats</button></div>'
+    +(lastReset?'<p class="mon-note" id="statsResetNote">Stats last reset '
+      +esc(new Date(Number(lastReset)).toLocaleString())
+      +' — counters below count from then.</p>':'')
     +'<div class="delegation-strip"><span>Delegation Status</span><span class="delegation-val" id="delegationVal">Leader coordinating '+(agents.length-1)+' employee'+(agents.length===2?'':'s')+'</span></div>'
     +'<div class="mon-tiles">'+tiles.map(function(t){
       return '<div class="mon-tile"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>';}).join('')+'</div>'
     +flow
     +(tot.calls||tot.tasks?'':'<p class="test-empty">No work tracked yet. Chat with the Main Agent or run Test in Employees — calls, tokens, tasks and efficiency will appear here from real use.</p>')
+    +'</section>'
+    +'<section class="panel" id="monitorAgents" data-mon-tab="agents">'
+    +'<div class="panel-h"><h2>Agents</h2><span class="sub">Who is doing what, per agent</span></div>'
     +'<div class="mon-grid">'+cards+'</div></section>';
 }
 function bottomHTML(){
@@ -3202,7 +3208,10 @@ document.addEventListener('click',function(e){
   }
   var sm=e.target.closest('[data-act="select-model"]');
   if(sm){handleAction('select-model',Number(sm.dataset.id)||0,sm.dataset.model);return;}
-  if(window.React&&window.ReactDOM)return; /* React onClick owns it */
+  /* React-owned buttons use onClick and carry NO data-act; data-act buttons
+     come from innerHTML panels (Monitor Reset stats, Test row, cards) and
+     have no React handler, so this delegated handler must run for them
+     even when React is loaded (previously Reset stats tap did nothing). */
   if(e.target.closest('#reactTop,#reactBottom'))onShellClick(e);
 });
 
@@ -3655,9 +3664,27 @@ function callModel(agent,system,messages,withTool,opts){
   return (typeof archBackoffTry==='function'?archBackoffTry(tryOnce,agent,opts,0):tryOnce()).then(function(out){
     var st=statsOf(agent);st.calls++;st.ok++;st.ms+=Date.now()-callStarted;st.lastAt=Date.now();
     if(out.usage){st.tokIn+=out.usage.tokIn;st.tokOut+=out.usage.tokOut;}
+    if(typeof appendEvent==='function'){
+      var chosen=(out.toolCalls||[]).map(function(t){return t.name;});
+      appendEvent('model_call',agent.name,
+        chosen.length?'decided to call '+chosen.join(', ')
+          :'replied directly ('+String(out.text||'').length+' chars)',
+        null,{model:agent.model||'',provider:agent.provider||'',
+          effort:agent.effort||'Low',durationMs:Date.now()-callStarted,
+          tokIn:out.usage?out.usage.tokIn:0,tokOut:out.usage?out.usage.tokOut:0,
+          status:'ok',test:!!(opts&&opts.maxTokens),
+          reason:chosen.length?'model chose tool(s): '+chosen.join(', ')
+            :'model answered without tools'});}
     saveState();return out;
   },function(err){
     var st=statsOf(agent);st.calls++;st.fail++;st.ms+=Date.now()-callStarted;st.lastAt=Date.now();
+    if(typeof appendEvent==='function')
+      appendEvent('model_call',agent.name,
+        'model call failed: '+(err&&err.message?err.message:'error'),null,
+        {model:agent.model||'',provider:agent.provider||'',
+         effort:agent.effort||'Low',durationMs:Date.now()-callStarted,
+         status:'failed',test:!!(opts&&opts.maxTokens),
+         reason:'provider/network error surfaced as-is (no fallback)'});
     saveState();throw err;
   });
 }
@@ -3748,9 +3775,29 @@ function callWithTools(agent,system,messages,tools,handler,maxRounds){
       if(Array.isArray(out.assistant))out.assistant.forEach(function(it){messages.push(it);});
       else messages.push(out.assistant);
       return Promise.all(out.toolCalls.map(function(t){
-        return Promise.resolve().then(function(){if(typeof appendEvent==='function')appendEvent('tool_call',agent.name,t.name,t.args);return handler(t);})
-          .then(function(content){return {id:t.id,content:String(content==null?'':content)};},
-                function(err){return {id:t.id,content:'Tool '+t.name+' failed: '
+        var toolStarted=Date.now();
+        var wlMeta=(typeof wlFilesFromArgs==='function')?{tool:t.name,
+          action:(t.args&&t.args.action)||'',
+          files:wlFilesFromArgs(t.name,t.args),
+          argsSummary:wlArgsSummary(t.name,t.args)}:{tool:t.name};
+        return Promise.resolve().then(function(){
+            if(typeof appendEvent==='function')
+              appendEvent('tool_call',agent.name,t.name,t.args,wlMeta);
+            return handler(t);})
+          .then(function(content){
+              if(typeof appendEvent==='function')
+                appendEvent('tool_done',agent.name,
+                  t.name+' finished',null,Object.assign({},wlMeta,
+                  {durationMs:Date.now()-toolStarted,status:'ok',
+                   resultChars:String(content==null?'':content).length}));
+              return {id:t.id,content:String(content==null?'':content)};},
+                function(err){
+                  if(typeof appendEvent==='function')
+                    appendEvent('tool_done',agent.name,
+                      t.name+' failed: '+(err&&err.message?err.message:'error'),
+                      null,Object.assign({},wlMeta,
+                      {durationMs:Date.now()-toolStarted,status:'failed'}));
+                  return {id:t.id,content:'Tool '+t.name+' failed: '
                   +(err&&err.message?err.message:'error')};});
       })).then(function(results){
         if(kind==='anthropic')messages.push({role:'user',content:results.map(function(r){
@@ -3847,7 +3894,7 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
   if(!worker)return Promise.resolve('There is no agent named "'+name+'".');
   if(!isConnected(worker))return Promise.resolve(worker.name+' is not connected — no API set up for it yet.');
   var taskStarted=Date.now();statsOf(agents[0]).assigned++;statsOf(worker).tasks++;
-  if(typeof appendEvent==='function')appendEvent('delegation',agents[0].name,'to '+worker.name+': '+String(task||''),task);
+  if(typeof appendEvent==='function')appendEvent('delegation',agents[0].name,'to '+worker.name+': '+String(task||''),task,{reason:'Leader delegated this task to '+worker.name});
   var archRunId=(typeof archStartRun==='function')?archStartRun('delegate to '+worker.name,worker.name):null;
   var line=silent?null:addActivity(worker.name,String(task||''),thinkingEl);
   return callWithTools(worker,agentSystemPrompt(worker),
@@ -3863,12 +3910,19 @@ function giveTaskToAgent(name,task,thinkingEl,silent){
       },10)
     .then(function(text){
       if(archRunId&&typeof archFinishRun==='function')archFinishRun(archRunId,'ok');
+      if(typeof appendEvent==='function')appendEvent('delegation_done',worker.name,
+        'task finished ('+String(text||'').length+' chars)',null,
+        {durationMs:Date.now()-taskStarted,status:'ok',
+         resultChars:String(text||'').length});
       var wst=statsOf(worker);wst.tasksOk++;wst.taskMs+=Date.now()-taskStarted;saveState();
       if(line){line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
       return text||worker.name+' returned an empty result.';
     })
     .catch(function(err){
       if(archRunId&&typeof archFinishRun==='function')archFinishRun(archRunId,'failed',err&&err.message);
+      if(typeof appendEvent==='function')appendEvent('delegation_failed',worker.name,
+        String(err&&err.message?err.message:'network error'),null,
+        {durationMs:Date.now()-taskStarted,status:'failed'});
       var wst=statsOf(worker);wst.tasksFail++;wst.taskMs+=Date.now()-taskStarted;saveState();
       if(line)line.querySelector('.arr').textContent='✕';
       return worker.name+' could not do it: '+(err&&err.message?err.message:'network error');
@@ -8859,7 +8913,7 @@ if(typeof monitorHTML==='function'){
   var _prevMonitor=monitorHTML;
   monitorHTML=function(){
     var s=d2State.stats;
-    var strip='<section class="panel" id="d2Pipeline"><div class="eyebrow">Design 2 pipeline</div>'
+    var strip='<section class="panel" id="d2Pipeline" data-mon-tab="overview"><div class="eyebrow">Design 2 pipeline</div>'
       +'<div class="mon-tiles">'
       +'<div class="mon-tile"><small>Plans / runs</small><b>'+s.plans+' / '+s.runs+'</b></div>'
       +'<div class="mon-tile"><small>Cards ok / fail</small><b>'+s.cardsOk+' / '+s.cardsFail+'</b></div>'
@@ -9317,7 +9371,10 @@ function workspaceTool(agent,name,args){
   if(typeof appendEvent==='function')
     appendEvent('workspace',agent?agent.name:'agent',
       name+(args.action?' '+args.action:'')
-      +(args.projectId?' project '+workspaceSlug(args.projectId,false):''));
+      +(args.projectId?' project '+workspaceSlug(args.projectId,false):''),
+      null,{tool:name,action:args.action||'',
+        files:(typeof wlFilesFromArgs==='function')?wlFilesFromArgs(name,args):[],
+        argsSummary:(typeof wlArgsSummary==='function')?wlArgsSummary(name,args):''});
   if(name==='workspace_info'){
     if(!cfg)return Promise.resolve(workspaceError(name,workspaceNotConfigured(),
       {configured:false,state:'unavailable',workspace:workspaceManifestInfo(),
@@ -9939,6 +9996,213 @@ function archMergeEvents(existing,incoming){var seen={},out=[],added=0;
   out.sort(function(a,b){return a.seq-b.seq;});
   return {events:out,added:added};}
 /*ARCH_PURE_END*/
+/*WORKLOG_PURE_START*/
+/* Detailed agent work log: pure helpers (also unit-tested). Keys/tokens
+   are scrubbed here before anything is stored or downloaded. */
+function wlScrubText(v){
+  return String(v==null?'':v)
+    .replace(/\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{12,})\b/g,'***')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/-]{8,}/g,'$1 ***')
+    .replace(/((?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|authorization|credential)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi,'$1***');
+}
+function wlScrubDeep(v,depth){
+  depth=depth||0;
+  if(v==null||typeof v==='number'||typeof v==='boolean')return v;
+  if(typeof v==='string'){
+    var t=wlScrubText(v);
+    return t.length>400?t.slice(0,400)+'… ('+t.length+' chars)':t;}
+  if(depth>4)return '[…]';
+  if(Array.isArray(v))return v.slice(0,30).map(function(x){return wlScrubDeep(x,depth+1);});
+  if(typeof v==='object'){var out={};
+    Object.keys(v).slice(0,40).forEach(function(k){
+      out[k]=/api.?key|token|secret|password|authorization|credential/i.test(k)
+        ?'***':wlScrubDeep(v[k],depth+1);});
+    return out;}
+  return String(v);
+}
+function wlFilesFromArgs(tool,args){
+  args=(args&&typeof args==='object')?args:{};
+  var files=[];
+  function add(f){f=String(f||'').trim();
+    if(f&&files.indexOf(f)<0)files.push(f.slice(0,300));}
+  if(args.path)add(args.repo?args.repo+'/'+String(args.path).replace(/^\//,''):args.path);
+  ['paths','files'].forEach(function(k){
+    if(Array.isArray(args[k]))args[k].forEach(add);});
+  if(args.file)add(args.file);
+  if(args.command){
+    var m=String(args.command).match(/[\w@./-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|html|css|json|md|sh|ya?ml|toml|txt|kt|java|go|rs|c|cpp|h|sql|env)\b/g);
+    (m||[]).forEach(add);}
+  return files;
+}
+function wlArgsSummary(tool,args){
+  args=(args&&typeof args==='object')?args:{};
+  var bits=[];
+  ['action','agent','projectId','employeeId','repo','path','query','topic','server','title','name','url'].forEach(function(k){
+    if(args[k]!=null&&String(args[k])!=='')
+      bits.push(k+'='+wlScrubText(String(args[k])).slice(0,120));});
+  if(args.command)bits.push('command='+wlScrubText(String(args.command)).slice(0,200));
+  if(args.task)bits.push('task='+wlScrubText(String(args.task)).slice(0,200));
+  if(args.message)bits.push('message='+wlScrubText(String(args.message)).slice(0,120));
+  if(args.content!=null)bits.push('content='+String(args.content).length+' chars');
+  if(args.prompt!=null)bits.push('prompt='+String(args.prompt).length+' chars');
+  return bits.join(' · ');
+}
+function wlBaseType(type){return String(type||'event').replace(/^backend_/,'');}
+function wlIsStep(e){
+  return ['tool_done','run_started','run_finished','run_resumed','queue_waiting',
+    'queue_started','queue_finished','sync_export','sync_import','sync_state',
+    'wakeup','workspace','backend_run_started'].indexOf(e.type)<0
+    &&!/^backend_(tool_done|run_)/.test(e.type);
+}
+function wlIsReadStep(e){
+  var a=String(e.action||'').toLowerCase();
+  if(['read','read_file','list','list_tree','search_code','get','state','manifest'].indexOf(a)>=0)return true;
+  return /blackboard_read|artifact_(get|list)|workspace_info|capacity_info/.test(e.tool||e.type||'');
+}
+function wlNormalize(events){
+  var runLabels={},currentRun=null,out=[];
+  (events||[]).forEach(function(ev){
+    if(!ev)return;
+    var meta=(ev.meta&&typeof ev.meta==='object')?ev.meta:{};
+    var type=String(ev.type||'event'),base=wlBaseType(type);
+    var ref=(ev.ref&&typeof ev.ref==='object'&&!Array.isArray(ev.ref))?ev.ref:null;
+    var tool=meta.tool||(base==='tool_call'?String(ev.detail||'').split(' ')[0]:'');
+    var args=ref;
+    var files=Array.isArray(meta.files)?meta.files.slice()
+      :wlFilesFromArgs(tool,args);
+    var runId=meta.runId||null;
+    if(base==='run_started'&&typeof ev.ref==='string'){runId=ev.ref;currentRun=ev.ref;
+      runLabels[runId]=String(ev.detail||runId);}
+    if(type==='backend_run_started'){
+      var mm=/run\s+(\S+)\s+executing/.exec(String(ev.detail||''));
+      if(mm){runId='backend:'+mm[1];runLabels[runId]='VM backend run '+mm[1];}}
+    if(!runId&&currentRun)runId=currentRun;
+    if(base==='run_finished'&&typeof ev.ref==='string'){
+      runId=ev.ref;if(currentRun===ev.ref)currentRun=null;}
+    if(runId&&!runLabels[runId])
+      runLabels[runId]=String(runId).indexOf('backend:')===0
+        ?'VM backend run '+String(runId).slice(8):String(runId);
+    out.push({seq:ev.seq,id:ev.id,ts:Number(ev.ts)||0,type:type,baseType:base,
+      actor:String(ev.actor||'system'),
+      detail:wlScrubText(String(ev.detail||'')),
+      reason:wlScrubText(String(meta.reason||'')),
+      tool:tool,action:meta.action||(args&&args.action)||'',
+      argsSummary:meta.argsSummary||wlArgsSummary(tool,args),
+      files:files,runId:runId||'',runLabel:runId?runLabels[runId]:'Earlier / no run recorded',
+      durationMs:Number(meta.durationMs)||0,
+      tokIn:Number(meta.tokIn)||0,tokOut:Number(meta.tokOut)||0,
+      model:meta.model||'',provider:meta.provider||'',effort:meta.effort||'',
+      status:meta.status||'',test:!!meta.test,
+      source:/^backend_/.test(type)||String(runId||'').indexOf('backend:')===0?'VM backend':'browser',
+      resultChars:Number(meta.resultChars)||0});
+  });
+  /* second pass: run labels learned later apply to earlier rows */
+  out.forEach(function(e){if(e.runId&&runLabels[e.runId])e.runLabel=runLabels[e.runId];});
+  return wlAnnotateRepeats(out);
+}
+function wlAnnotateRepeats(entries){
+  var seen={},groups={};
+  entries.forEach(function(e){
+    e.repeat=false;e.repeatCount=1;e.repeatKey='';
+    if(!wlIsStep(e)||e.test)return;
+    var keys=[];
+    if(wlIsReadStep(e))e.files.forEach(function(f){
+      keys.push('file|'+e.actor+'|'+f);});
+    if(e.baseType==='tool_call'&&e.argsSummary&&!e.files.length)
+      keys.push('call|'+e.actor+'|'+e.tool+'|'+e.argsSummary);
+    keys.forEach(function(k){
+      seen[k]=(seen[k]||0)+1;
+      if(!groups[k])groups[k]={key:k,actor:e.actor,tool:e.tool,
+        file:k.indexOf('file|')===0?k.split('|').slice(2).join('|'):'',
+        label:k.indexOf('file|')===0?k.split('|').slice(2).join('|')
+          :(e.tool+' '+e.argsSummary),
+        count:0,times:[]};
+      groups[k].count=seen[k];groups[k].times.push(e.ts);
+      if(seen[k]>1){e.repeat=true;e.repeatCount=seen[k];e.repeatKey=k;}
+    });
+  });
+  entries.repeatGroups=Object.keys(groups).map(function(k){return groups[k];})
+    .filter(function(g){return g.count>1;})
+    .sort(function(a,b){return b.count-a.count;});
+  return entries;
+}
+function wlWhoDidWhat(entries){
+  var by={},tot={steps:0,tokens:0,ms:0};
+  entries.forEach(function(e){
+    if(e.test)return;
+    var a=by[e.actor]||(by[e.actor]={actor:e.actor,steps:0,tokens:0,ms:0,
+      files:{},repeats:0,tools:{}});
+    if(wlIsStep(e)){a.steps++;tot.steps++;}
+    if(e.baseType==='model_call'){a.tokens+=e.tokIn+e.tokOut;tot.tokens+=e.tokIn+e.tokOut;}
+    if(e.baseType==='model_call'||e.baseType==='tool_done'){a.ms+=e.durationMs;tot.ms+=e.durationMs;}
+    e.files.forEach(function(f){a.files[f]=1;});
+    if(e.repeat)a.repeats++;
+    if(e.tool)a.tools[e.tool]=(a.tools[e.tool]||0)+1;
+  });
+  return Object.keys(by).map(function(k){var a=by[k];
+    return {actor:a.actor,steps:a.steps,
+      stepsPct:tot.steps?Math.round(a.steps/tot.steps*100):0,
+      tokens:a.tokens,tokensPct:tot.tokens?Math.round(a.tokens/tot.tokens*100):0,
+      ms:a.ms,msPct:tot.ms?Math.round(a.ms/tot.ms*100):0,
+      files:Object.keys(a.files),repeats:a.repeats,tools:a.tools};})
+    .sort(function(x,y){return y.steps-x.steps||y.tokens-x.tokens;});
+}
+function wlFilter(entries,f){
+  f=f||{};var q=String(f.q||'').toLowerCase();
+  return entries.filter(function(e){
+    if(f.actor&&e.actor!==f.actor)return false;
+    if(f.run&&e.runId!==f.run)return false;
+    if(f.type&&e.baseType!==f.type&&e.type!==f.type)return false;
+    if(f.onlyRepeats&&!e.repeat)return false;
+    if(q&&JSON.stringify(e).toLowerCase().indexOf(q)<0)return false;
+    return true;});
+}
+function wlWhen(ts){
+  if(!ts)return '—';
+  try{return new Date(ts).toISOString().replace('T',' ').slice(0,19);}catch(e){return String(ts);}
+}
+function wlMarkdown(entries,note){
+  var who=wlWhoDidWhat(entries);
+  var reps=entries.repeatGroups||wlAnnotateRepeats(entries.slice()).repeatGroups||[];
+  var lines=['# Agent work log','',
+    'Generated: '+new Date().toISOString()+' · steps shown: '+entries.length
+    +(note?' · '+note:'')+' · API keys/tokens are never included.','',
+    '## Who did what','',
+    '| Agent | Steps | Step % | Tokens | Token % | Active time | Time % | Files touched | Repeated checks |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|'];
+  who.forEach(function(a){lines.push('| '+a.actor+' | '+a.steps+' | '+a.stepsPct+'% | '
+    +a.tokens+' | '+a.tokensPct+'% | '+(a.ms/1000).toFixed(1)+' s | '+a.msPct+'% | '
+    +a.files.length+' | '+a.repeats+' |');});
+  lines.push('','## Repeated checks (same file read again / same call repeated)','');
+  if(!reps.length)lines.push('None detected.');
+  reps.forEach(function(g){lines.push('- **×'+g.count+'** '+g.actor+' — `'+g.label+'`'
+    +' ('+g.times.map(wlWhen).join(', ')+')');});
+  lines.push('','## Every step (oldest first)','');
+  var lastRun=null;
+  entries.forEach(function(e){
+    if(e.runId!==lastRun){lastRun=e.runId;
+      lines.push('### Run: '+e.runLabel+(e.runId?' (`'+e.runId+'`)':'') ,'');}
+    lines.push('- **#'+e.seq+' · '+wlWhen(e.ts)+' · '+e.actor+' · '+e.type+'**'
+      +(e.tool?' · tool `'+e.tool+'`':'')
+      +(e.repeat?' · ⚠ REPEATED CHECK ×'+e.repeatCount:''));
+    if(e.detail)lines.push('  - What: '+e.detail);
+    if(e.reason&&e.reason!==e.detail)lines.push('  - Decision/reason: '+e.reason);
+    if(e.argsSummary)lines.push('  - Args: '+e.argsSummary);
+    if(e.files.length)lines.push('  - Files: '+e.files.map(function(f){return '`'+f+'`';}).join(', '));
+    var meta=[];
+    if(e.durationMs)meta.push('duration '+(e.durationMs/1000).toFixed(2)+' s');
+    if(e.tokIn||e.tokOut)meta.push('tokens '+e.tokIn+' in / '+e.tokOut+' out');
+    if(e.model)meta.push('model '+e.model);
+    if(e.effort)meta.push('effort '+e.effort);
+    if(e.status)meta.push('status '+e.status);
+    if(e.resultChars)meta.push('result '+e.resultChars+' chars');
+    meta.push('source '+e.source);
+    lines.push('  - '+meta.join(' · '));
+  });
+  return wlScrubText(lines.join('\n'))+'\n';
+}
+/*WORKLOG_PURE_END*/
+
 (function(){
 var EV_KEY='multi-agent-events-v1',PAY_KEY='multi-agent-event-payloads-v1',
  ART_KEY='multi-agent-artifacts-v1',BB_KEY='multi-agent-blackboard-v1',
@@ -9947,6 +10211,8 @@ function load(k,d){try{var v=JSON.parse(localStorage.getItem(k)||'null');return 
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}
   catch(e){archState.storageError=String(e&&e.message||e);return false;}}
 var archState={storageError:'',notice:'',lastBridgeError:'',filter:{type:'',actor:''},
+ monTab:(function(){try{return localStorage.getItem('multi-agent-monitor-tab')||'overview';}catch(e){return 'overview';}})(),
+ wlFilter:{actor:'',run:'',type:'',q:'',onlyRepeats:false},wlLimit:120,
  paused:false,cancelled:false,steers:[],activeRuns:{},queue:[],queueActive:0,queueSeq:0};
 var archEvents=load(EV_KEY,[]);if(!Array.isArray(archEvents))archEvents=[];
 var archSeq=archEvents.reduce(function(m,e){return Math.max(m,Number(e&&e.seq)||0);},0);
@@ -9957,7 +10223,15 @@ if(!archBB.posts)archBB.posts=[];if(!archBB.peer)archBB.peer=[];
 var archCfg=Object.assign({guardMode:'warn',checkerMode:'advisory',capacity:null},load(CFG_KEY,{}));
 var archWakeups=load(WAKE_KEY,[]);if(!Array.isArray(archWakeups))archWakeups=[];
 function uid(p){return p+'-'+Date.now().toString(36)+'-'+Math.random().toString(16).slice(2,9);}
-function appendEvent(type,actor,detail,ref){
+function appendEvent(type,actor,detail,ref,meta){
+  detail=typeof detail==='string'?wlScrubText(detail):detail;
+  ref=ref==null?null:wlScrubDeep(ref);
+  meta=(meta&&typeof meta==='object')?wlScrubDeep(meta):null;
+  if(!meta||!meta.runId){
+    var runs=activeRunList();
+    var mine=runs.filter(function(r){return r.actor===String(actor||'');})[0]
+      ||runs[runs.length-1];
+    if(mine){meta=meta||{};meta.runId=mine.id;}}
   var t=archTruncateDetail(detail==null?'':detail,500);
   var refOut=ref==null?null:ref;
   var refStr=typeof refOut==='string'?refOut:JSON.stringify(refOut||'');
@@ -9969,8 +10243,11 @@ function appendEvent(type,actor,detail,ref){
     refOut=Object.assign({},(refOut&&typeof refOut==='object')?refOut:{ref:refOut},
       {detailHash:t.hash,detailLen:t.len});}
   archSeq=archNextSeq(archEvents,archSeq)-1+1;
-  var ev={id:uid('ev'),seq:archSeq,ts:Date.now(),type:String(type||'event'),
+  var ev={id:uid('ev'),seq:archSeq,
+    ts:(meta&&Number(meta.ts))?Number(meta.ts):Date.now(),
+    type:String(type||'event'),
     actor:String(actor||'system'),detail:t.detail,ref:refOut};
+  if(meta){delete meta.ts;ev.meta=meta;}
   /* bound log storage so it can never starve chat persistence of quota:
      payloads capped ~300KB total (oldest dropped), events last 3000 */
   var payKeys=Object.keys(archPayloads),paySize=0;
@@ -9999,12 +10276,13 @@ function startRun(label,actor,priority){
   var run={id:uid('run'),label:String(label||'run'),actor:String(actor||'Leader'),
     startedAt:Date.now(),priority:priority||'normal',interrupted:false};
   archState.activeRuns[run.id]=run;
-  appendEvent('run_started',run.actor,run.label,run.id);rerender();
+  appendEvent('run_started',run.actor,run.label,run.id,{runId:run.id});rerender();
   return run.id;}
 function finishRun(id,status,detail){
   var run=archState.activeRuns[id];if(!run)return;
   delete archState.activeRuns[id];
-  appendEvent('run_finished',run.actor,(status||'ok')+': '+run.label+(detail?' — '+detail:''),id);
+  appendEvent('run_finished',run.actor,(status||'ok')+': '+run.label+(detail?' — '+detail:''),id,
+    {runId:id,durationMs:Date.now()-run.startedAt,status:status||'ok'});
   rerender();}
 function markInterrupted(reason,actor){
   var runs=activeRunList();
@@ -10414,6 +10692,119 @@ if(typeof mainSystemPrompt==='function'){
 if(typeof agentSystemPrompt==='function'){
   var prevAgentPrompt=agentSystemPrompt;
   agentSystemPrompt=function(a){return prevAgentPrompt(a)+'\n'+ARCH_INFO;};}
+
+/* ---- Detailed agent work log (Monitor > Detailed Log tab) ---- */
+function wlEntries(){return wlNormalize(archEvents);}
+function wlDownload(name,text,type){
+  var blob=new Blob([text],{type:type});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download=name;a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},2000);}
+function worklogHTML(){
+  var all=wlEntries();
+  var f=archState.wlFilter;
+  var shown=wlFilter(all,f);
+  var who=wlWhoDidWhat(shown);
+  var reps=(wlAnnotateRepeats(shown.slice()).repeatGroups)||[];
+  var actors={},types={},runs={};
+  all.forEach(function(e){actors[e.actor]=1;types[e.baseType]=1;
+    if(e.runId)runs[e.runId]=e.runLabel;});
+  function opts(map,sel,allLabel){return '<option value="">'+allLabel+'</option>'
+    +Object.keys(map).sort().map(function(k){
+      return '<option value="'+esc(k)+'"'+(k===sel?' selected':'')+'>'
+        +esc(String(map[k]).slice(0,70))+'</option>';}).join('');}
+  var actorOpts='<option value="">All agents</option>'+Object.keys(actors).sort()
+    .map(function(k){return '<option value="'+esc(k)+'"'+(k===f.actor?' selected':'')
+      +'>'+esc(k)+'</option>';}).join('');
+  var typeOpts='<option value="">All step types</option>'+Object.keys(types).sort()
+    .map(function(k){return '<option value="'+esc(k)+'"'+(k===f.type?' selected':'')
+      +'>'+esc(k)+'</option>';}).join('');
+  var totalTok=who.reduce(function(n,a){return n+a.tokens;},0);
+  var totalSteps=who.reduce(function(n,a){return n+a.steps;},0);
+  var whoHTML=who.length?'<div class="wl-who">'+who.map(function(a){
+      return '<div class="wl-who-card"><div class="wl-who-head"><b>'+esc(a.actor)+'</b>'
+        +'<span class="wl-pct">'+a.stepsPct+'%</span></div>'
+        +'<div class="mon-bar"><i style="width:'+a.stepsPct+'%"></i></div>'
+        +'<div class="wl-who-nums"><span><b>'+a.steps+'</b> steps</span>'
+        +'<span><b>'+fmtNum(a.tokens)+'</b> tokens ('+a.tokensPct+'%)</span>'
+        +'<span><b>'+fmtMs(a.ms)+'</b> active ('+a.msPct+'%)</span>'
+        +'<span><b>'+a.files.length+'</b> files</span>'
+        +(a.repeats?'<span class="wl-repeat-txt"><b>'+a.repeats+'</b> repeated checks</span>':'')
+        +'</div>'
+        +(a.files.length?'<div class="wl-files">'+a.files.slice(0,8).map(function(x){
+            return '<code>'+esc(x)+'</code>';}).join(' ')
+          +(a.files.length>8?' <span class="mon-note">+'+(a.files.length-8)+' more</span>':'')
+          +'</div>':'')
+        +'</div>';}).join('')+'</div>'
+    :'<p class="test-empty">No agent work logged yet. Chat with the Main Agent — every model call, tool, delegation and file touched will be recorded here step by step.</p>';
+  var repHTML=reps.length?'<div class="wl-repeats"><h3>⚠ Repeated checks</h3>'
+      +'<p class="mon-note">Same file read again, or the exact same call repeated — worth checking before trusting the run.</p>'
+      +reps.slice(0,20).map(function(g){
+        return '<div class="wl-rep-row"><span class="wl-rep-badge">×'+g.count+'</span>'
+          +'<b>'+esc(g.actor)+'</b><code>'+esc(g.label)+'</code>'
+          +'<span class="mon-note">'+g.times.map(function(t){return esc(fmtTime(t));}).join(' · ')
+          +'</span></div>';}).join('')+'</div>':'';
+  var rows=shown.slice(-archState.wlLimit).reverse().map(function(e){
+    var meta=[];
+    if(e.durationMs)meta.push(fmtMs(e.durationMs));
+    if(e.tokIn||e.tokOut)meta.push(fmtNum(e.tokIn)+' in / '+fmtNum(e.tokOut)+' out tok');
+    if(e.model)meta.push(esc(e.model)+(e.effort?' · '+esc(e.effort):''));
+    if(e.status)meta.push(esc(e.status));
+    if(e.resultChars)meta.push(fmtNum(e.resultChars)+' chars result');
+    meta.push(e.source);
+    return '<article class="wl-row'+(e.repeat?' is-repeat':'')+'">'
+      +'<div class="wl-row-top"><span class="wl-seq">#'+e.seq+'</span>'
+      +'<span class="wl-actor">'+esc(e.actor)+'</span>'
+      +'<span class="wl-type">'+esc(e.type)+'</span>'
+      +(e.tool&&e.tool!==e.detail?'<code class="wl-tool">'+esc(e.tool)+'</code>':'')
+      +(e.test?'<span class="wl-chip">test</span>':'')
+      +(e.repeat?'<span class="wl-rep-badge">⚠ repeated check ×'+e.repeatCount+'</span>':'')
+      +'<span class="wl-time">'+esc(new Date(e.ts).toLocaleString([],{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'}))+'</span></div>'
+      +(e.detail?'<div class="wl-detail">'+esc(e.detail)+'</div>':'')
+      +(e.reason&&e.reason!==e.detail?'<div class="wl-reason">Decision: '+esc(e.reason)+'</div>':'')
+      +(e.argsSummary?'<div class="wl-args">'+esc(e.argsSummary)+'</div>':'')
+      +(e.files.length?'<div class="wl-files">'+e.files.map(function(x){
+          return '<code>'+esc(x)+'</code>';}).join(' ')+'</div>':'')
+      +'<div class="wl-meta">'+meta.join(' · ')
+      +(e.runLabel?' · run: '+esc(String(e.runLabel).slice(0,60)):'')+'</div></article>';
+  }).join('');
+  return '<div class="wl-head"><div><h3>Detailed agent work log</h3>'
+    +'<p class="mon-note">Every step each agent takes — time, duration, tokens, tool, '
+    +'decision/reason and files touched. '+shown.length+' of '+all.length+' steps shown · '
+    +totalSteps+' work steps · '+fmtNum(totalTok)+' tokens. API keys/tokens are never logged.</p></div>'
+    +'<div class="wl-dl"><button type="button" class="btn2 primary" data-wl-act="md">Download log (.md)</button>'
+    +'<button type="button" class="btn2" data-wl-act="json">Download log (.json)</button></div></div>'
+    +'<h3 class="wl-h">Who did what</h3>'+whoHTML+repHTML
+    +'<div class="wl-filters">'
+    +'<label>Agent <select data-wl-filter="actor">'+actorOpts+'</select></label>'
+    +'<label>Run <select data-wl-filter="run">'+opts(runs,f.run,'All runs')+'</select></label>'
+    +'<label>Type <select data-wl-filter="type">'+typeOpts+'</select></label>'
+    +'<label class="wl-search">Search <input type="search" data-wl-search placeholder="file, tool, word…" value="'+esc(f.q)+'"></label>'
+    +'<button type="button" class="btn2'+(f.onlyRepeats?' primary':'')+'" data-wl-act="repeats" aria-pressed="'+(!!f.onlyRepeats)+'">⚠ Repeated only</button>'
+    +'</div>'
+    +'<div class="wl-rows" aria-label="Detailed agent work log">'
+    +(rows||'<p class="test-empty">No steps match this filter.</p>')+'</div>'
+    +(shown.length>archState.wlLimit
+      ?'<button type="button" class="btn2 wl-more" data-wl-act="more">Show older steps ('+(shown.length-archState.wlLimit)+' more)</button>':'');
+}
+function monitorTabsHTML(){
+  var tab=['overview','agents','log'].indexOf(archState.monTab)>=0?archState.monTab:'overview';
+  try{document.body.dataset.monTab=tab;}catch(e){}
+  var entries=wlEntries();
+  var repCount=entries.filter(function(e){return e.repeat;}).length;
+  function btn(id,label,extra){
+    return '<button type="button" role="tab" aria-selected="'+(tab===id)+'" '
+      +'class="mon-tab'+(tab===id?' is-on':'')+'" data-mon-tab-btn="'+id+'">'
+      +label+(extra?' <span class="mon-tab-badge">'+extra+'</span>':'')+'</button>';}
+  return '<nav class="panel mon-tabs" id="monTabs" aria-label="Monitor sections">'
+    +'<div class="mon-tabs-head"><h2>Monitor</h2>'
+    +'<span class="sub">Real tracked data — nothing faked</span></div>'
+    +'<div class="mon-tab-row" role="tablist">'
+    +btn('overview','Overview')
+    +btn('agents','Agents')
+    +btn('log','Detailed Log',repCount?'⚠ '+repCount:entries.length)
+    +'</div></nav>';
+}
 /* Monitor: live timeline, intervention, queue, sync state */
 function archMonitorHTML(){
   var last=archEvents[archEvents.length-1];
@@ -10457,8 +10848,8 @@ function archMonitorHTML(){
       +['background','normal','high'].map(function(p){
         return '<option value="'+p+'"'+(p===r.priority?' selected':'')+'>'+p+'</option>';}).join('')
       +'</select></div>';}).join('');
-  return '<section class="panel" id="archMonitor"><div class="eyebrow">Architecture</div>'
-    +'<div class="panel-h"><h2>Event log &amp; runs</h2><span class="sub">sync: '+sync
+  return '<section class="panel" id="archMonitor" data-mon-tab="overview"><div class="eyebrow">Runs &amp; system</div>'
+    +'<div class="panel-h"><h2>Runs &amp; queue</h2><span class="sub">sync: '+sync
     +' · last seq '+archSeq+'</span></div>'
     +(archState.notice?'<p class="test-empty">'+esc(archState.notice)+'</p>':'')
     +(archState.storageError?'<p class="test-empty">Event storage warning: '
@@ -10473,18 +10864,41 @@ function archMonitorHTML(){
     +'<div class="mon-note">Guard mode '+archCfg.guardMode+' (warn-only unless Leader sets pause) · checker '
     +archCfg.checkerMode+' · '+(typeof workspaceStatusLine==='function'?workspaceStatusLine():'workspace unavailable')+' · bridge '
     +(bridgeConfig()?'configured':'not set')+'</div>'
-    +controls+runRows+queue
+    +controls+runRows+queue+'</section>'
+    +'<section class="panel" id="workLog" data-mon-tab="log">'
+    +worklogHTML()
+    +'<details class="wl-legacy"><summary>Raw event timeline &amp; sync (export / import)</summary>'
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">'
     +'<label style="font-size:12px">Type <select data-arch-filter="type">'+opts(types,f.type)+'</select></label>'
     +'<label style="font-size:12px">Actor <select data-arch-filter="actor">'+opts(actors,f.actor)+'</select></label>'
     +'<button type="button" class="btn2" data-arch-act="export">Export events</button>'
     +'<button type="button" class="btn2" data-arch-act="import">Import events</button></div>'
     +'<div aria-label="Live event timeline">'+(rows||'<p class="test-empty">No events yet.</p>')+'</div>'
-    +'</section>';}
+    +'</details></section>';}
 if(typeof monitorHTML==='function'){
   var prevMonitorHTML=monitorHTML;
-  monitorHTML=function(){return prevMonitorHTML()+archMonitorHTML();};}
+  monitorHTML=function(){return monitorTabsHTML()+prevMonitorHTML()+archMonitorHTML();};}
 document.addEventListener('click',function(e){
+  var tb=e.target.closest&&e.target.closest('[data-mon-tab-btn]');
+  if(tb){archState.monTab=tb.dataset.monTabBtn;
+    try{localStorage.setItem('multi-agent-monitor-tab',archState.monTab);}catch(err){}
+    rerender();return;}
+  var wb=e.target.closest&&e.target.closest('[data-wl-act]');
+  if(wb){
+    var act2=wb.dataset.wlAct,shown=wlFilter(wlEntries(),archState.wlFilter);
+    var stamp=new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+    if(act2==='md')wlDownload('agent-work-log-'+stamp+'.md',
+      wlMarkdown(shown,'current filter; clear filters for the full log'),
+      'text/markdown');
+    else if(act2==='json')wlDownload('agent-work-log-'+stamp+'.json',
+      JSON.stringify(wlScrubDeep({generatedAt:new Date().toISOString(),
+        note:'Detailed agent work log (current filter). Keys/tokens never included.',
+        whoDidWhat:wlWhoDidWhat(shown),
+        repeatedChecks:wlAnnotateRepeats(shown.slice()).repeatGroups,
+        steps:shown}),null,1),'application/json');
+    else if(act2==='repeats'){archState.wlFilter.onlyRepeats=!archState.wlFilter.onlyRepeats;rerender();}
+    else if(act2==='more'){archState.wlLimit+=200;rerender();}
+    return;}
   var b=e.target.closest('[data-arch-act]');if(!b)return;
   var act=b.dataset.archAct;
   if(act==='pause'||act==='resume'||act==='cancel')intervene(act);
@@ -10504,6 +10918,10 @@ document.addEventListener('click',function(e){
     catch(err){if(typeof toast==='function')toast('Import failed: '+err.message);}}
   rerender();});
 document.addEventListener('change',function(e){
+  var wf=e.target.closest&&e.target.closest('[data-wl-filter]');
+  if(wf){archState.wlFilter[wf.dataset.wlFilter]=wf.value;archState.wlLimit=120;rerender();return;}
+  var ws=e.target.closest&&e.target.closest('[data-wl-search]');
+  if(ws){archState.wlFilter.q=ws.value;archState.wlLimit=120;rerender();return;}
   var f=e.target.closest('[data-arch-filter]');
   if(f){archState.filter[f.dataset.archFilter]=f.value;rerender();return;}
   var q=e.target.closest('[data-arch-queue-priority]');
@@ -10554,6 +10972,9 @@ window.archCapacityNow=capacityNow;
 window.archBackoffTry=backoffTry;
 window.exportEvents=exportEvents;
 window.importEvents=importEvents;
+window.__worklog={entries:wlEntries,markdown:function(){
+    return wlMarkdown(wlFilter(wlEntries(),archState.wlFilter));},
+  whoDidWhat:function(){return wlWhoDidWhat(wlEntries());}};
 window.__arch={appendEvent:appendEvent,events:function(){return archEvents.slice();},
   manifest:manifest,exportEvents:exportEvents,importEvents:importEvents,
   artifacts:function(){return archArtifacts.slice();},
@@ -10561,7 +10982,57 @@ window.__arch={appendEvent:appendEvent,events:function(){return archEvents.slice
   activeRuns:activeRunList,intervene:intervene,
   config:function(){return Object.assign({},archCfg);}};
 rerender(); /* arch panel must show on fresh Monitor open, not only after a run */
-var _archCss=document.createElement('style');_archCss.textContent='body:not([data-view="monitor"]) #archMonitor,body:not([data-view="monitor"]) #d2Pipeline{display:none}';document.head.appendChild(_archCss);
+var _archCss=document.createElement('style');_archCss.textContent=[
+'body:not([data-view="monitor"]) #archMonitor,body:not([data-view="monitor"]) #d2Pipeline,body:not([data-view="monitor"]) #workLog,body:not([data-view="monitor"]) #monitorAgents,body:not([data-view="monitor"]) #monTabs{display:none}',
+/* Monitor tabs: one clear section at a time (Overview/Agents/Detailed Log) */
+'#monTabs{order:3;padding-bottom:12px}#monitor{order:4}#monitorAgents{order:4}#workLog{order:4}#archMonitor{order:5}#d2Pipeline{order:6}',
+'#monitor .panel-h h2,#monitor .panel-h .sub{display:none}#monitor .panel-h{justify-content:flex-end}',
+'#statsResetNote{margin:2px 0 8px}',
+'.mon-tabs-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}',
+'.mon-tabs-head h2{margin:0}.mon-tabs-head .sub{color:#71717A;font-size:12px}',
+'.mon-tab-row{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:6px;margin-top:12px;background:#111116;border:1px solid #27272A;border-radius:14px;padding:5px}',
+'.mon-tab{min-height:46px;border:0;border-radius:10px;background:transparent;color:#A1A1AA;font:600 13.5px Inter,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 4px}',
+'.mon-tab.is-on{background:#27272A;color:#fff}',
+'.mon-tab-badge{font:600 10.5px "JetBrains Mono",monospace;background:#3F3F46;color:#E4E4E7;border-radius:999px;padding:2px 7px;white-space:nowrap}',
+'body[data-view="monitor"][data-mon-tab="overview"] [data-mon-tab]:not([data-mon-tab="overview"]),body[data-view="monitor"][data-mon-tab="agents"] [data-mon-tab]:not([data-mon-tab="agents"]),body[data-view="monitor"][data-mon-tab="log"] [data-mon-tab]:not([data-mon-tab="log"]){display:none}',
+/* Detailed work log */
+'.wl-head{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;justify-content:space-between}',
+'.wl-head h3,.wl-h{margin:0 0 4px;font-size:16px;color:#fff}.wl-h{margin-top:16px}',
+'.wl-dl{display:flex;gap:8px;flex-wrap:wrap}.wl-dl .btn2{min-height:44px}',
+'.wl-who{display:grid;gap:8px;margin-top:8px}@media(min-width:760px){.wl-who{grid-template-columns:1fr 1fr}}',
+'.wl-who-card{background:#111116;border:1px solid #27272A;border-radius:14px;padding:11px 13px}',
+'.wl-who-head{display:flex;justify-content:space-between;align-items:baseline;color:#fff;font-size:14px}',
+'.wl-pct{font:700 18px "JetBrains Mono",monospace}',
+'.wl-who-nums{display:flex;gap:12px;flex-wrap:wrap;margin-top:7px;font-size:11.5px;color:#A1A1AA}',
+'.wl-who-nums b{color:#fff}.wl-repeat-txt{color:#FBBF24}.wl-repeat-txt b{color:#FBBF24}',
+'.wl-files{margin-top:7px;display:flex;gap:5px;flex-wrap:wrap}',
+'.wl-files code,.wl-tool,.wl-rep-row code{font:500 11px "JetBrains Mono",monospace;background:#18181F;border:1px solid #27272A;border-radius:7px;padding:2px 7px;color:#D4D4D8;overflow-wrap:anywhere}',
+'.wl-repeats{margin-top:14px;border:1px solid rgba(251,191,36,.45);background:rgba(251,191,36,.07);border-radius:14px;padding:11px 13px}',
+'.wl-repeats h3{margin:0;color:#FBBF24;font-size:14.5px}',
+'.wl-rep-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid rgba(251,191,36,.18);font-size:12.5px;color:#E4E4E7}',
+'.wl-rep-badge{background:#FBBF24;color:#181207;font:700 11px Inter,sans-serif;border-radius:999px;padding:2px 9px;white-space:nowrap}',
+'.wl-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:16px 0 10px}',
+'.wl-filters label{font-size:11.5px;color:#A1A1AA;display:grid;gap:4px}',
+'.wl-filters select,.wl-filters input{min-height:44px;background:#111116;color:#E4E4E7;border:1px solid #27272A;border-radius:10px;padding:6px 10px;font-size:13px;max-width:100%}',
+'.wl-filters .btn2{min-height:44px}.wl-search{flex:1;min-width:150px}',
+'.wl-rows{display:grid;gap:8px}',
+'.wl-row{background:#111116;border:1px solid #27272A;border-radius:14px;padding:10px 13px;min-width:0}',
+'.wl-row.is-repeat{border-color:rgba(251,191,36,.6)}',
+'.wl-row-top{display:flex;gap:7px;align-items:center;flex-wrap:wrap}',
+'.wl-seq{color:#71717A;font:600 11px "JetBrains Mono",monospace}',
+'.wl-actor{font:700 13px Inter,sans-serif;color:#fff}',
+'.wl-type{font:600 11px "JetBrains Mono",monospace;color:#A58AEB}',
+'.wl-chip{font:600 10.5px Inter,sans-serif;color:#A1A1AA;border:1px solid #27272A;border-radius:999px;padding:2px 8px}',
+'.wl-time{margin-left:auto;color:#71717A;font-size:11.5px;white-space:nowrap}',
+'.wl-detail{margin-top:6px;font-size:13px;line-height:18px;color:#E4E4E7;overflow-wrap:anywhere;white-space:pre-wrap}',
+'.wl-reason{margin-top:4px;font-size:12.5px;color:#A5B4FC;overflow-wrap:anywhere}',
+'.wl-args{margin-top:4px;font:500 11.5px "JetBrains Mono",monospace;color:#A1A1AA;overflow-wrap:anywhere}',
+'.wl-meta{margin-top:7px;font-size:11.5px;color:#71717A;overflow-wrap:anywhere}',
+'.wl-more{margin-top:10px;min-height:44px;width:100%}',
+'.wl-legacy{margin-top:16px;border-top:1px solid #27272A;padding-top:10px}',
+'.wl-legacy summary{cursor:pointer;color:#A1A1AA;font-size:13px;min-height:36px}',
+'@media(max-width:480px){.wl-dl{width:100%}.wl-dl .btn2{flex:1}.wl-time{margin-left:0;width:100%}.mon-tab{font-size:12.5px}}'
+].join('');document.head.appendChild(_archCss);
 })();
 </script>
 
@@ -11102,10 +11573,23 @@ function backendEventLine(ev,thinking,state){
   if(ev.type==='employee_created'||ev.type==='employee_updated'
     ||ev.type==='employee_deleted')syncEmployeeFromBackend(ev);
   if(typeof appendEvent==='function'
-    &&['tool_call','delegation','delegation_done','delegation_failed',
-       'employee_created','blackboard','show_output','run_started',
-       'run_resumed','run_finished','run_failed'].indexOf(ev.type)>=0)
-    appendEvent('backend_'+ev.type,ev.actor,ev.detail);
+    &&['tool_call','tool_done','model_call','delegation','delegation_done',
+       'delegation_failed','employee_created','employee_updated',
+       'employee_deleted','blackboard','peer_message','show_output',
+       'pipeline_planned','pipeline_card','run_started','run_resumed',
+       'run_finished','run_failed','run_cancelled','intervention']
+       .indexOf(ev.type)>=0){
+    var dup=false;
+    try{dup=(window.__arch?window.__arch.events():[]).some(function(e){
+      return e.meta&&e.meta.backendRun===(state&&state.id)
+        &&e.meta.backendSeq===ev.seq;});}catch(e){}
+    if(!dup){
+      var d=(ev.data&&typeof ev.data==='object')?ev.data:{};
+      appendEvent('backend_'+ev.type,ev.actor,ev.detail,null,
+        Object.assign({},d,{runId:'backend:'+(state?state.id:''),
+          backendRun:state?state.id:'',backendSeq:ev.seq,
+          ts:ev.ts?Date.parse(ev.ts):undefined,
+          employee:undefined}));}}
   if(!thinking)return;
   if(state&&state.thread&&currentThreadFor(state.agent)!==state.thread)return;
   if(ev.type==='delegation'||ev.type==='employee_created'

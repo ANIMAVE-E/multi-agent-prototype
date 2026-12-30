@@ -751,9 +751,43 @@ function persistRun(run) {
     fs.renameSync(tmp, runPath(run.id));
   } catch (_) {}
 }
+/* Detailed work log helpers: files/args for Monitor, secrets scrubbed. */
+function wlScrubText(v) {
+  return String(v == null ? '' : v)
+    .replace(/\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{12,})\b/g, '***')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/-]{8,}/g, '$1 ***')
+    .replace(/((?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|authorization|credential)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1***');
+}
+function wlFilesFromArgs(tool, args) {
+  args = (args && typeof args === 'object') ? args : {};
+  const files = [];
+  const add = (f) => { f = String(f || '').trim();
+    if (f && !files.includes(f)) files.push(f.slice(0, 300)); };
+  if (args.path) add(args.repo ? args.repo + '/' + String(args.path).replace(/^\//, '') : args.path);
+  ['paths', 'files'].forEach((k) => { if (Array.isArray(args[k])) args[k].forEach(add); });
+  if (args.file) add(args.file);
+  if (args.command) (String(args.command)
+    .match(/[\w@./-]+\.(?:js|mjs|cjs|ts|tsx|jsx|py|html|css|json|md|sh|ya?ml|toml|txt|kt|java|go|rs|c|cpp|h|sql|env)\b/g) || [])
+    .forEach(add);
+  return files;
+}
+function wlArgsSummary(tool, args) {
+  args = (args && typeof args === 'object') ? args : {};
+  const bits = [];
+  ['action', 'agent', 'projectId', 'employeeId', 'repo', 'path', 'query', 'topic', 'server', 'title', 'name', 'url']
+    .forEach((k) => { if (args[k] != null && String(args[k]) !== '')
+      bits.push(k + '=' + wlScrubText(String(args[k])).slice(0, 120)); });
+  if (args.command) bits.push('command=' + wlScrubText(String(args.command)).slice(0, 200));
+  if (args.task) bits.push('task=' + wlScrubText(String(args.task)).slice(0, 200));
+  if (args.message) bits.push('message=' + wlScrubText(String(args.message)).slice(0, 120));
+  if (args.content != null) bits.push('content=' + String(args.content).length + ' chars');
+  if (args.prompt != null) bits.push('prompt=' + String(args.prompt).length + ' chars');
+  return bits.join(' · ');
+}
 function runEvent(run, type, actor, detail, data) {
   const ev = { seq: ++run.seq, ts: new Date().toISOString(), type,
-    actor: actor || 'system', detail: String(detail || '').slice(0, 2000) };
+    actor: actor || 'system',
+    detail: wlScrubText(String(detail || '')).slice(0, 2000) };
   if (data !== undefined) ev.data = data;
   run.events.push(ev);
   if (run.events.length > 2000) run.events.splice(0, run.events.length - 2000);
@@ -1173,7 +1207,10 @@ async function runTool(run, agent, t) {
   const args = t.args || {};
   runEvent(run, 'tool_call', agent.name, t.name +
     (args.projectId ? ' project ' + args.projectId : '') +
-    (args.agent ? ' -> ' + args.agent : ''));
+    (args.agent ? ' -> ' + args.agent : ''),
+    { tool: t.name, action: args.action || '',
+      files: wlFilesFromArgs(t.name, args),
+      argsSummary: wlArgsSummary(t.name, args) });
   if (t.name === 'github') return githubToolServer(run, args);
   if (t.name.indexOf('workspace_') === 0) return workspaceToolServer(run, agent, t.name, args);
   if (t.name === 'blackboard_post') {
@@ -1280,14 +1317,18 @@ async function runTool(run, agent, t) {
     runEvent(run, 'delegation', agent.name,
       'to ' + worker.name + ': ' + String(args.task || '').slice(0, 500));
     const release = await delegSlot(args.priority);
+    const delegStarted = Date.now();
     try {
       const text = await agentLoop(run, worker, employeeSystem(run, worker),
         [{ role: 'user', content: String(args.task || '') }], EMP_RUN_TOOLS, 25);
       runEvent(run, 'delegation_done', worker.name,
-        String(text || '').slice(0, 500));
+        String(text || '').slice(0, 500),
+        { durationMs: Date.now() - delegStarted, status: 'ok',
+          resultChars: String(text || '').length });
       return text || worker.name + ' returned an empty result.';
     } catch (e) {
-      runEvent(run, 'delegation_failed', worker.name, String(e.message || e).slice(0, 500));
+      runEvent(run, 'delegation_failed', worker.name, String(e.message || e).slice(0, 500),
+        { durationMs: Date.now() - delegStarted, status: 'failed' });
       return worker.name + ' could not do it: ' + (e.message || 'error');
     } finally { release(); }
   }
@@ -1346,7 +1387,29 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
     if (steers) steers.forEach((s) =>
       messages.push({ role: 'user', content: '[User steer during run] ' + s }));
     const withTools = round < maxRounds;
-    const out = await callProvider(agent, system, messages, withTools ? tools : [], run.id);
+    const callStarted = Date.now();
+    let out;
+    try {
+      out = await callProvider(agent, system, messages, withTools ? tools : [], run.id);
+    } catch (e) {
+      runEvent(run, 'model_call', agent.name,
+        'model call failed: ' + String(e.message || e).slice(0, 400),
+        { model: agent.model || '', provider: agent.provider || '',
+          effort: agent.effort || 'Low', durationMs: Date.now() - callStarted,
+          status: 'failed',
+          reason: 'provider/network error surfaced as-is (no fallback)' });
+      throw e;
+    }
+    const chosen = (out.toolCalls || []).map((t) => t.name);
+    runEvent(run, 'model_call', agent.name,
+      chosen.length ? 'decided to call ' + chosen.join(', ')
+        : 'replied directly (' + String(out.text || '').length + ' chars)',
+      { model: agent.model || '', provider: agent.provider || '',
+        effort: agent.effort || 'Low', durationMs: Date.now() - callStarted,
+        tokIn: (out.usage && out.usage.tokIn) || 0,
+        tokOut: (out.usage && out.usage.tokOut) || 0, status: 'ok',
+        reason: chosen.length ? 'model chose tool(s): ' + chosen.join(', ')
+          : 'model answered without tools' });
     run.usage[agent.name] = run.usage[agent.name] || { calls: 0, tokIn: 0, tokOut: 0 };
     run.usage[agent.name].calls++;
     run.usage[agent.name].tokIn += out.usage.tokIn || 0;
@@ -1360,10 +1423,22 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
     if (agent.leader) { run.messages = messages; persistRun(run); }
     const results = await Promise.all(out.toolCalls.map(async (t) => {
       if (agent.leader) { run.inFlight = { id: t.id, name: t.name }; persistRun(run); }
+      const toolStarted = Date.now();
+      const toolMeta = { tool: t.name, action: (t.args && t.args.action) || '',
+        files: wlFilesFromArgs(t.name, t.args),
+        argsSummary: wlArgsSummary(t.name, t.args) };
       try {
         const content = await runTool(run, agent, t);
+        runEvent(run, 'tool_done', agent.name, t.name + ' finished',
+          Object.assign({}, toolMeta, { durationMs: Date.now() - toolStarted,
+            status: 'ok',
+            resultChars: String(content == null ? '' : content).length }));
         return { id: t.id, content: String(content == null ? '' : content) };
       } catch (e) {
+        runEvent(run, 'tool_done', agent.name,
+          t.name + ' failed: ' + String(e.message || 'error').slice(0, 400),
+          Object.assign({}, toolMeta, { durationMs: Date.now() - toolStarted,
+            status: 'failed' }));
         return { id: t.id, content: 'Tool ' + t.name + ' failed: ' + (e.message || 'error') };
       } finally {
         if (agent.leader) { run.inFlight = null; persistRun(run); }
