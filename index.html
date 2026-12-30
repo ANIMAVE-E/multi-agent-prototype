@@ -3588,7 +3588,8 @@ function callWithTools(agent,system,messages,tools,handler,maxRounds){
         return round(n+1,n+1<maxRounds);
       });
     }).catch(function(err){
-      if(withTools&&n===0&&err&&(err.status===400||err.status===404||err.status===422))
+      if(withTools&&n===0&&err&&(err.status===400||err.status===422)
+        &&/tool|function/i.test(String(err.message||'')))
         return round(0,false);
       throw err;
     });
@@ -3639,6 +3640,7 @@ function updateEmployee(args){
     var src=sourceAgentFor(args.source_agent);
     if(!src)return Promise.resolve('There is no agent named "'+args.source_agent+'". Nothing was changed.');
     if(!isConnected(src))return Promise.resolve(src.name+' has no API set up, so there is no configured key to switch to. Nothing was changed.');
+    if(src.provider!==a.provider)a.pickerModels=[];
     a.provider=src.provider;a.baseUrl=src.baseUrl;a.apiKey=src.apiKey;
     a.modelTests=src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null;
     a.lastTest=null;
@@ -5821,7 +5823,9 @@ function openSheet(a,focus,isNew){
     showDropdown(preset.models,'Tap the Load icon to refresh the live list from '+esc(preset.name)+'.');
   $('sheetSave').onclick=function(){
     a.name=$('fName').value.trim()||a.name;a.role=$('fRole').value.trim();a.persona=a.leader?'':$('fPersona').value;if(a.leader)a.context='';
-    a.provider=preset?preset.name:$('fProvider').value.trim();
+    var _newProv=preset?preset.name:$('fProvider').value.trim();
+    if(_newProv!==a.provider)a.pickerModels=[]; /* picker picks belong to old provider */
+    a.provider=_newProv;
     a.model=$('fModel').value.trim();a.apiKey=cleanKey($('fKey').value);
     a.baseUrl=$('fBase').value.trim();a.effort=$('fEffort').value;
     var newLink=a.leader?'':normalizeChatLink($('fChat').value);
@@ -8342,7 +8346,9 @@ function d2CheckOutput(card,text){
     if(key.length>2&&String(text).toLowerCase().indexOf(key)<0)fails.push('checklist missing: '+item);});
   if(card.output_schema&&typeof card.output_schema==='object'){
     var keys=Array.isArray(card.output_schema)?card.output_schema:Object.keys(card.output_schema);
-    var parsed=null;try{parsed=JSON.parse(String(text).replace(/^```json|```$/gm,''));}catch(e){}
+    var parsed=null;var raw=String(text).replace(/^```(?:json)?|```$/gm,'');
+    try{parsed=JSON.parse(raw);}catch(e){
+      var jm=raw.match(/\{[\s\S]*\}/);if(jm){try{parsed=JSON.parse(jm[0]);}catch(e2){}}}
     if(keys.length&&!parsed)fails.push('output is not JSON for schema keys '+keys.join(','));
     else keys.forEach(function(k){if(parsed&&!(k in parsed))fails.push('schema key missing: '+k);});}
   return {ok:!fails.length,fails:fails};
@@ -8353,11 +8359,12 @@ var D2_KEY='multi-agent-design2';
 function d2Load(){try{return JSON.parse(localStorage.getItem(D2_KEY)||'{}');}catch(e){return{};}}
 function d2Save(s){try{localStorage.setItem(D2_KEY,JSON.stringify(s));}catch(e){}}
 var d2State=d2Load();
-d2State.stats=d2State.stats||{plans:0,runs:0,cards:0,cardsOk:0,cardsFail:0,retries:0,escalations:0,cacheHits:0,cacheMisses:0,tokensApprox:0,ms:0};
+d2State.stats=Object.assign({plans:0,runs:0,cards:0,cardsOk:0,cardsFail:0,retries:0,escalations:0,cacheHits:0,cacheMisses:0,tokensApprox:0,ms:0},d2State.stats||{});
+Object.keys(d2State.stats).forEach(function(k){d2State.stats[k]=Math.max(0,Number(d2State.stats[k])||0);});
 d2State.cache=d2State.cache||{};
 var d2LastPlan=null;
-function d2CacheGet(k){var v=d2State.cache[k];if(v){d2State.stats.cacheHits++;}else d2State.stats.cacheMisses++;return v||null;}
-function d2CacheSet(k,v){d2State.cache[k]=v;var keys=Object.keys(d2State.cache);
+function d2CacheGet(k){var v=d2State.cache[k];if(v){d2State.stats.cacheHits++;delete d2State.cache[k];d2State.cache[k]=v;}else d2State.stats.cacheMisses++;return v||null;}
+function d2CacheSet(k,v){if(String(v).length>20000)return; /* quota guard: huge outputs not cached */ d2State.cache[k]=v;var keys=Object.keys(d2State.cache);
   while(keys.length>64){delete d2State.cache[keys.shift()];}d2Save(d2State);}
 var CARD_SCHEMA={type:'object',properties:{
   id:{type:'string'},title:{type:'string'},task:{type:'string'},
@@ -8409,16 +8416,21 @@ function tierClone(worker,card,args,escalate){
   return clone;
 }
 function runCard(card,args,depResults,thinkingEl){
-  var worker=findEmployee(card.owner)||agents.filter(function(a){return !a.leader&&isConnected(a);})[0];
+  var worker=card.owner?findEmployee(card.owner)
+    :agents.filter(function(a){return !a.leader&&isConnected(a);})[0];
   if(!worker)return Promise.resolve({id:card.id,ok:false,providerError:false,
     text:'No connected employee for owner "'+card.owner+'".'});
   var depText=card.depends_on.map(function(d){return '--- '+d+' ---\n'+(depResults[d]||'');}).join('\n');
   var prompt=card.task+(card.example?'\nExample of good output:\n'+card.example:'')
     +(card.checklist.length?'\nChecklist:\n- '+card.checklist.join('\n- '):'')
     +(depText?'\nDependency results:\n'+depText:'');
-  var cacheKey=d2Hash(worker.name+'|'+prompt);
+  var clone0=tierClone(worker,card,args,false);
+  var cacheKey=d2Hash(worker.name+'|'+clone0.provider+'|'+clone0.model+'|'+clone0.effort
+    +'|'+JSON.stringify(card.tools||[])+'|'+JSON.stringify(card.output_schema||null)+'|'+prompt)
+    +'-'+d2Hash(prompt+'#'+worker.name);
   var cached=d2CacheGet(cacheKey);
-  if(cached)return Promise.resolve({id:card.id,ok:true,cached:true,text:cached});
+  if(cached&&d2CheckOutput(card,cached).ok)
+    return Promise.resolve({id:card.id,ok:true,cached:true,text:cached});
   var tools=EMPLOYEE_TOOLS;
   if(card.tools)tools=EMPLOYEE_TOOLS.filter(function(t){return card.tools.indexOf(t.name)>=0;});
   var line=thinkingEl?addActivity(worker.name,card.title,thinkingEl):null;
@@ -8465,10 +8477,16 @@ function runPipeline(args,thinkingEl){
   if(!v.ok)return Promise.resolve('Invalid DAG, nothing run: '+v.errors.join('; '));
   var cap=Math.max(1,Math.min(8,Number(args.parallel)||6));
   var budget=Number(args.budget_tokens)||0,started=Date.now();
-  var done={},results={},providerFails=0,queue=cards.slice();
+  var done={},failed={},results={},providerFails=0,queue=cards.slice(),runTokens=0;
   d2State.stats.runs++;d2Save(d2State);
   function wave(){
     if(providerFails>=3)return Promise.resolve('circuit-breaker');
+    /* dependents of a failed card are skipped, never run on error text */
+    var skipped=queue.filter(function(c){return !done[c.id]
+      &&c.depends_on.some(function(d){return failed[d];});});
+    if(skipped.length){skipped.forEach(function(c){done[c.id]=1;failed[c.id]=1;
+      results[c.id]='Skipped: a dependency failed.';d2State.stats.cards++;
+      d2State.stats.cardsFail++;});d2Save(d2State);return wave();}
     var ready=d2ReadyCards(queue.filter(function(c){return !done[c.id];}),done);
     if(!ready.length)return Promise.resolve(
       queue.every(function(c){return done[c.id];})?'done':'blocked');
@@ -8478,12 +8496,14 @@ function runPipeline(args,thinkingEl){
       if(batch.length>=cap)return;
       if(c.area&&areas[c.area])return;
       if(c.area)areas[c.area]=1;batch.push(c);});
-    if(budget&&d2State.stats.tokensApprox>budget)
+    if(budget&&runTokens>budget) /* per-run budget, not lifetime total */
       return Promise.resolve('budget');
     return Promise.all(batch.map(function(c){
+      var cardStarted=Date.now();
       return runCard(c,args,results,thinkingEl).then(function(r){
-        done[c.id]=1;results[c.id]=r.text;
-        d2State.stats.cards++;d2State.stats.ms+=Date.now()-started;
+        done[c.id]=1;if(!r.ok)failed[c.id]=1;results[c.id]=r.text;
+        d2State.stats.cards++;d2State.stats.ms+=Date.now()-cardStarted;
+        runTokens+=Math.ceil(String(r.text).length/4);
         d2State.stats.tokensApprox+=Math.ceil(String(r.text).length/4);
         if(r.ok)d2State.stats.cardsOk++;else d2State.stats.cardsFail++;
         if(r.providerError)providerFails++;
@@ -8575,9 +8595,17 @@ if(typeof mountConnectedCard==='function'){
       if(b.dataset.d2==='font'){card.classList.toggle('d2-hand');b.classList.toggle('on');}
       if(b.dataset.d2==='labels'){card.classList.toggle('d2-nolabels');b.classList.toggle('on');}
       if(b.dataset.d2==='ret'&&view){view.scrollLeft=0;view.scrollTop=0;
-        delete view.dataset.userMoved;delete view.dataset.fitSig;delete view.dataset.fitDone;}
+        delete view.dataset.userMoved;delete view.dataset.fitSig;delete view.dataset.fitDone;
+        if(view._pan&&pan){view._pan.scale=1;view._pan.tx=0;view._pan.ty=0;
+          var rbw=+(pan.dataset.baseW||pan.offsetWidth),rbh=+(pan.dataset.baseH||pan.offsetHeight),rsvg=pan.querySelector('svg');
+          pan.style.width=rbw+'px';pan.style.height=rbh+'px';
+          if(rsvg){rsvg.style.width=rbw+'px';rsvg.style.height=rbh+'px';}
+          pan.style.transform='translate(0px,0px)';
+          var lb=bar.querySelector('[data-d2="lens"]');if(lb)lb.classList.remove('on');}}
       if(b.dataset.d2==='lens'&&pan&&view){var on=b.classList.toggle('on');
-        if(view._pan){view._pan.scale=on?1.6:1;view._pan.tx=0;view._pan.ty=0;
+        if(view._pan){if(on)view._preLens=view._pan.scale;
+          view._pan.scale=on?Math.min(10,(view._preLens||1)*1.6):(view._preLens||1);
+          view._pan.tx=0;view._pan.ty=0;
           var bw=+(pan.dataset.baseW||pan.offsetWidth),bh=+(pan.dataset.baseH||pan.offsetHeight),k=view._pan.scale,svg=pan.querySelector('svg');
           pan.dataset.baseW=bw;pan.dataset.baseH=bh;
           pan.style.width=(bw*k)+'px';pan.style.height=(bh*k)+'px';
