@@ -9,7 +9,7 @@ for(const s of [
  'window is only a viewpoint','Same diagram in plain text',
  'rich-table','chart-card','data-rich="copy"','data-rich="dl"','data-rich="preview"',
  'draw_diagram','draw_chart','hydrateDiagrams','parseMermaid',
- 'DIAGRAM_THEME_SHARP','prefers-color-scheme:light','EMPLOYEE_DIAGRAM_ACCESS','show_output','EMPLOYEE_TOOLS.push(SHOW_OUTPUT)','MAIN_TOOLS.push(SHOW_OUTPUT)','arrowChainSpec','dia gram','Employees have work-related access','DIAGRAM_TIGHT_FIT','APP_ACTION_ACCESS','app_action','clear_chart','clear_diagram','clear_output','clear_history','MAIN_TOOLS.push(APP_ACTION)','EMPLOYEE_TOOLS.push(APP_ACTION)','does not remain for reference','full access to this website/app equal to the user'])
+ 'DIAGRAM_THEME_SHARP','prefers-color-scheme:light','EMPLOYEE_DIAGRAM_ACCESS','show_output','EMPLOYEE_TOOLS.push(SHOW_OUTPUT)','MAIN_TOOLS.push(SHOW_OUTPUT)','arrowChainSpec','dia gram','Employees have work-related access','DIAGRAM_TIGHT_FIT','APP_ACTION_ACCESS','app_action','clear_chart','clear_diagram','clear_output','clear_history','MAIN_TOOLS.push(APP_ACTION)','EMPLOYEE_TOOLS.push(APP_ACTION)','does not remain for reference','full access to this website/app equal to the user','CHATS_ORGANIZED','data-history-chat','data-delete-chat','current chat','newThreadFor','switchThread','deleteThread','chatThreads','currentChatByAgent','read another chat','New chat never erases'])
   ok('wired: '+s,html.includes(s));
 // every inline script must parse (a block once landed inside a JS string,
 // killing rich cards/draw_chart/employee diagram while string checks passed)

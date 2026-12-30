@@ -808,6 +808,11 @@ body{display:block;min-height:100dvh}
 .history-item b{font-size:13.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .history-item span{font-size:12px;color:var(--ink-3);max-width:100%;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
+.history-row{display:flex;align-items:stretch;gap:2px}.history-row .history-item{flex:1;min-width:0}
+.history-del{flex:none;width:38px;border:0;border-radius:var(--radius-btn);background:none;color:var(--ink-3);font-size:16px}
+.history-del:hover{background:var(--hover);color:var(--ink)}
+.history-current{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-text)}
+/* CHATS_ORGANIZED */
 .history-empty{color:var(--ink-3);font-size:12.5px;padding:4px 12px 2px;line-height:1.5}
 .drawer .spacer{flex:1;min-height:12px}
 .drawer-settings{border-top:1px solid var(--border-soft);padding-top:6px}
@@ -1977,7 +1982,7 @@ html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
     <span class="tab-thumb" id="tabThumb" aria-hidden="true"></span>
     <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="agentsBadge" hidden>0</span></a><a href="#monitor" data-view="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>Monitor</a><a href="#mcp" data-view="mcp"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v5"/></svg>MCP</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
   </nav>
-  <details class="chats-group">
+  <details class="chats-group" open>
     <summary class="drawer-label">Chats</summary>
     <div class="history-list" id="historyList"></div>
   </details>
@@ -2098,6 +2103,7 @@ var agents=[defaultAgent()];
 var nextId=2, effort='Low', chatHistory=[], chatBusy=false;
 var pendingAttachments=[], currentAttachments=[];
 var targetId=1, histories={1:chatHistory}, loadedDraft='';
+var chatThreads=[],currentChatByAgent={},nextChatId=1; /* CHATS_ORGANIZED: separate chats per agent */
 /* Persistence: everything (agents, API keys, models, roles, chatbot links,
    chat, draft) is saved in THIS browser only, so a refresh keeps it all.
    Keys are never logged and only ever shown masked in the settings sheet. */
@@ -2161,7 +2167,26 @@ function loadState(){
     });
   }
   if(!histories[agents[0].id])histories[agents[0].id]=[];
-  chatHistory=histories[agents[0].id];
+  chatThreads=[];currentChatByAgent={};nextChatId=1;
+  if(Array.isArray(data.chatThreads)){
+    data.chatThreads.forEach(function(t){
+      if(!t||!agents.some(function(a){return a.id===Number(t.agentId);}))return;
+      var msgs=Array.isArray(t.messages)?t.messages.filter(function(m){return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';}).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};}).slice(-100):[];
+      chatThreads.push({id:Number(t.id)||nextChatId,agentId:Number(t.agentId),title:typeof t.title==='string'?t.title:'',created:Number(t.created)||0,updated:Number(t.updated)||0,messages:msgs});
+      nextChatId=Math.max(nextChatId,(Number(t.id)||0)+1);
+    });
+    if(data.currentChatByAgent&&typeof data.currentChatByAgent==='object')currentChatByAgent=data.currentChatByAgent;
+    if(Number(data.nextChatId)>nextChatId)nextChatId=Number(data.nextChatId);
+  }
+  if(!chatThreads.length){
+    Object.keys(histories).forEach(function(k){
+      if(!agents.some(function(a){return String(a.id)===String(k);}))return;
+      var t={id:nextChatId++,agentId:Number(k),title:'',created:Date.now(),updated:Date.now(),messages:histories[k]};
+      chatThreads.push(t);currentChatByAgent[k]=t.id;
+    });
+  }
+  agents.forEach(function(a){currentThreadFor(a);});
+  chatHistory=histFor(agents[0]);
   targetId=agents.some(function(a){return a.id===Number(data.targetId);})
     ?Number(data.targetId):agents[0].id;
   loadedDraft=typeof data.draft==='string'?data.draft.slice(0,4000):'';
@@ -2173,13 +2198,11 @@ function saveState(){
 function flushState(){
   clearTimeout(saveTimer);saveTimer=null;
   var savedHistories={};
-  Object.keys(histories).forEach(function(k){
-    savedHistories[k]=histories[k].slice(-100);
-  });
+  agents.forEach(function(a){savedHistories[a.id]=histFor(a).slice(-100);});
   try{
     localStorage.setItem(STORE_KEY,JSON.stringify({
       agents:agents,nextId:nextId,targetId:targetId,
-      histories:savedHistories,
+      histories:savedHistories,chatThreads:chatThreads.map(function(t){return {id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,updated:t.updated,messages:t.messages.slice(-100)};}),currentChatByAgent:currentChatByAgent,nextChatId:nextChatId,
       draft:(typeof ask!=='undefined'&&ask)?ask.value:''
     }));
   }catch(e){
@@ -2193,7 +2216,46 @@ document.addEventListener('visibilitychange',function(){
 window.addEventListener('pagehide',function(){if(saveTimer)flushState();});
 var mainEl=$('main'),chatBoxEl=$('chatBox');
 function targetAgent(){return agents.filter(function(a){return a.id===targetId;})[0]||agents[0];}
-function histFor(a){if(!histories[a.id])histories[a.id]=[];return histories[a.id];}
+function threadTitle(t){
+  if(t.title)return t.title;
+  var u=(t.messages||[]).filter(function(m){return m.role==='user';})[0];
+  return u?String(u.content).replace(/\s+/g,' ').slice(0,48):'New chat';
+}
+function currentThreadFor(a){
+  var id=Number(currentChatByAgent[a.id]);
+  var t=chatThreads.filter(function(x){return x.id===id&&x.agentId===a.id;})[0];
+  if(!t)t=chatThreads.filter(function(x){return x.agentId===a.id;}).sort(function(x,y){return (y.updated||0)-(x.updated||0);})[0];
+  if(!t){t={id:nextChatId++,agentId:a.id,title:'',created:Date.now(),updated:Date.now(),messages:histories[a.id]||[]};chatThreads.push(t);}
+  currentChatByAgent[a.id]=t.id;histories[a.id]=t.messages;
+  if(a.leader)chatHistory=t.messages;
+  return t;
+}
+function newThreadFor(a){
+  var t={id:nextChatId++,agentId:a.id,title:'',created:Date.now(),updated:Date.now(),messages:[]};
+  chatThreads.push(t);currentChatByAgent[a.id]=t.id;histories[a.id]=t.messages;
+  if(a.leader)chatHistory=t.messages;
+  return t;
+}
+function switchThread(t){
+  var a=agents.filter(function(x){return x.id===t.agentId;})[0];if(!a)return;
+  targetId=a.id;currentChatByAgent[a.id]=t.id;histories[a.id]=t.messages;
+  if(a.leader)chatHistory=t.messages;
+  controlsSig='';controlsTargetShown=0;renderControls();renderChatForTarget();renderDrawer();saveState();
+  setView('chat',true);closeDrawer();
+}
+function deleteThread(t){
+  var a=agents.filter(function(x){return x.id===t.agentId;})[0];
+  chatThreads=chatThreads.filter(function(x){return x!==t;});
+  if(a&&Number(currentChatByAgent[a.id])===t.id){
+    delete currentChatByAgent[a.id];
+    var next=chatThreads.filter(function(x){return x.agentId===a.id;}).sort(function(x,y){return (y.updated||0)-(x.updated||0);})[0];
+    if(next){currentChatByAgent[a.id]=next.id;histories[a.id]=next.messages;if(a.leader)chatHistory=next.messages;}
+    else newThreadFor(a);
+    if(targetId===a.id){controlsTargetShown=0;renderChatForTarget();}
+  }
+  renderDrawer();saveState();
+}
+function histFor(a){return currentThreadFor(a).messages;}
 var EFFORTS=['Low','Medium','High','Max'];
 loadState();
 
@@ -2216,18 +2278,28 @@ $('drawerScrim').onclick=closeDrawer;
 /* Chat history in the left pane: one row per agent that has messages. */
 function renderDrawer(){
   var list=$('historyList');if(!list)return;
-  var rows=agents.filter(function(a){return histFor(a).length;});
-  list.innerHTML=rows.length?rows.map(function(a){
-    var hist=histFor(a),last=hist[hist.length-1];
-    return '<button type="button" class="history-item'+(a.id===targetId?' is-on':'')
-      +'" data-history-agent="'+a.id+'"><b>'+esc(a.name)+'</b><span>'
-      +esc(String(last.content||'').slice(0,60))+'</span></button>';
+  agents.forEach(function(a){currentThreadFor(a);});
+  var rows=chatThreads.filter(function(t){return t.messages.length||(t.agentId===targetId&&Number(currentChatByAgent[t.agentId])===t.id);}).sort(function(x,y){return ((y.updated||0)-(x.updated||0))||(y.id-x.id);});
+  list.innerHTML=rows.length?rows.map(function(t){
+    var a=agents.filter(function(x){return x.id===t.agentId;})[0]||agents[0];
+    var cur=a.id===targetId&&Number(currentChatByAgent[a.id])===t.id;
+    var last=t.messages[t.messages.length-1];
+    return '<div class="history-row"><button type="button" class="history-item'+(cur?' is-on':'')
+      +'" data-history-chat="'+t.id+'" aria-current="'+(cur?'true':'false')+'"><b>'+esc(threadTitle(t))+'</b><span>'
+      +esc(a.name)+(cur?' · current chat':'')+(last?' · '+esc(String(last.content||'').replace(/\s+/g,' ').slice(0,42)):' · empty')
+      +'</span></button><button type="button" class="history-del" data-delete-chat="'+t.id+'" title="Delete this chat" aria-label="Delete chat '+esc(threadTitle(t))+'">×</button></div>';
   }).join(''):'<p class="history-empty">No chats yet — say hi in Chat and it will appear here.</p>';
-  Array.prototype.forEach.call(list.querySelectorAll('[data-history-agent]'),function(b){
+  Array.prototype.forEach.call(list.querySelectorAll('[data-history-chat]'),function(b){
     b.onclick=function(){
-      targetId=Number(b.dataset.historyAgent);
-      controlsSig='';renderControls();saveState();
-      setView('chat',true);closeDrawer();
+      var t=chatThreads.filter(function(x){return x.id===Number(b.dataset.historyChat);})[0];
+      if(t)switchThread(t);
+    };
+  });
+  Array.prototype.forEach.call(list.querySelectorAll('[data-delete-chat]'),function(b){
+    b.onclick=function(e){
+      e.stopPropagation();
+      var t=chatThreads.filter(function(x){return x.id===Number(b.dataset.deleteChat);})[0];
+      if(t){deleteThread(t);toast('Chat deleted.');}
     };
   });
   var pill=$('mainStatusPill'),leader=agents[0];var dv=$('delegationVal');if(dv)dv.textContent='Leader coordinating '+(agents.length-1)+' employee'+(agents.length===2?'':'s');
@@ -3083,7 +3155,7 @@ function initChat(agent){
 }
 function renderChatForTarget(){
   var a=targetAgent(),hist=histFor(a);
-  $('chatSub').textContent='Talk to '+a.name;
+  $('chatSub').textContent='Talk to '+a.name+' · '+threadTitle(currentThreadFor(a));
   if(!hist.length){initChat(a);return;}
   chatBoxEl.innerHTML='';
   hist.forEach(function(m){
@@ -3250,7 +3322,7 @@ var SITE_ACCESS={name:'site_access',
     model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
     source_agent:{type:'string',description:'Agent whose configured API key/provider to reuse'},
     models:{type:'array',items:{type:'string'},description:'Model ids for test_models'},
-    limit:{type:'number',description:'Messages to return for read_chat'}},
+    limit:{type:'number',description:'Messages to return for read_chat'},chat_id:{type:'number',description:'Chat id from state.chats to read another separate chat'}},
     required:['action']}};
 var MAIN_TOOLS=[GIVE_TASK,CREATE_EMPLOYEE,UPDATE_EMPLOYEE,SITE_ACCESS];
 var EMPLOYEE_TOOLS=[USE_CHATBOT];
@@ -3717,10 +3789,13 @@ function siteState(){
     composerDraft:(typeof ask!=='undefined'&&ask)?ask.value:'',
     drawerOpen:document.body.classList.contains('drawer-open'),
     agents:agents.map(maskedAgent),
-    chats:Object.keys(histories).map(function(k){
-      var a=agents.filter(function(x){return String(x.id)===String(k);})[0];
-      return {agent:a?a.name:k,messages:histories[k].length,
-        last:histories[k].length?String(histories[k][histories[k].length-1].content).slice(0,200):''};}),
+    chats:chatThreads.map(function(t){
+      var a=agents.filter(function(x){return x.id===t.agentId;})[0];
+      return {chat_id:t.id,agent:a?a.name:t.agentId,title:threadTitle(t),
+        current:!!a&&a.id===targetId&&Number(currentChatByAgent[a.id])===t.id,
+        messages:t.messages.length,
+        last:t.messages.length?String(t.messages[t.messages.length-1].content).slice(0,200):''};}),
+    currentChat:{chat_id:currentThreadFor(sel).id,title:threadTitle(currentThreadFor(sel)),agent:sel.name},
     monitor:{note:'Per-agent stats are in agents[].stats (calls, ok, fail, ms, tokIn, tokOut, tasks, tasksOk, tasksFail, taskMs, assigned, botChecks, botOk, botTries, botWork, lastAt). botWork counts only real bridge replies.'},
     testState:testState,
     providers:(typeof PROVIDERS!=='undefined'?PROVIDERS:[]).map(function(p){
@@ -3747,8 +3822,12 @@ function siteAccess(args){
       'test_agent','verify_chatbot','open_chatbot','load_models','test_models'].indexOf(act)>=0)
     return Promise.resolve('There is no agent named "'+args.agent+'". Nothing was done.');
   if(act==='read_chat'){
-    var h=histFor(a),lim=Math.max(1,Math.min(100,Number(args.limit)||20));
-    return Promise.resolve(a.name+' chat ('+h.length+' messages, last '+Math.min(lim,h.length)+'):\n'
+    var lim=Math.max(1,Math.min(100,Number(args.limit)||20));
+    var t=args.chat_id?chatThreads.filter(function(x){return x.id===Number(args.chat_id);})[0]:currentThreadFor(a);
+    if(!t)return Promise.resolve('No chat with chat_id '+args.chat_id+'. Use state to list chats.');
+    var owner=agents.filter(function(x){return x.id===t.agentId;})[0];
+    var h=t.messages;
+    return Promise.resolve((owner?owner.name:a.name)+' chat "'+threadTitle(t)+'" (chat_id '+t.id+', '+h.length+' messages, last '+Math.min(lim,h.length)+'):\n'
       +h.slice(-lim).map(function(m){return m.role+': '+m.content;}).join('\n'));
   }
   if(act==='clear_chat'){histFor(a).length=0;if(targetAgent()===a)initChat(a);
@@ -3853,7 +3932,7 @@ function siteAccess(args){
   if(act==='clear_saved_data'){
     try{localStorage.removeItem(STORE_KEY);}catch(e){}
     agents=[defaultAgent()];nextId=2;effort='Low';targetId=1;
-    histories={1:[]};chatHistory=histories[1];loadedDraft='';
+    histories={1:[]};chatThreads=[];currentChatByAgent={};nextChatId=1;chatHistory=histFor(agents[0]);loadedDraft='';
     if(typeof ask!=='undefined'&&ask)ask.value='';
     renderAgents();renderShelf();renderDrawer();syncComposer();flushState();
     return Promise.resolve('All saved data cleared: agents, keys and chats removed from this browser.');}
@@ -4497,7 +4576,7 @@ if($('effortSeg'))$('effortSeg').addEventListener('click',function(e){
   renderAgents();renderShelf();
 });
 $('newChatBtn').onclick=function(){
-  var a=targetAgent();histFor(a).length=0;initChat(a);saveState();renderDrawer();
+  var a=targetAgent();newThreadFor(a);initChat(a);saveState();renderDrawer();renderChatForTarget();
   setView('chat',true);closeDrawer();
   toast('New chat with '+a.name+'.');
 };
@@ -4514,7 +4593,7 @@ $('clearDataBtn').onclick=function(){
   clearTimeout(clearTimer);clearArmed=false;b.textContent='Clear saved data';
   try{localStorage.removeItem(STORE_KEY);}catch(e){}
   agents=[defaultAgent()];nextId=2;effort='Low';targetId=1;
-  histories={1:[]};chatHistory=histories[1];loadedDraft='';
+  histories={1:[]};chatThreads=[];currentChatByAgent={};nextChatId=1;chatHistory=histFor(agents[0]);loadedDraft='';
   ask.value='';controlsSig='';controlsTargetShown=0;shelfSig='';
   agents.forEach(function(a){if(!a.leader)a.chatLink=normalizeChatLink(a.chatLink);});
 renderAgents();renderShelf();syncComposer();
@@ -8809,14 +8888,23 @@ function appAction(agent,args){
     return Promise.resolve(clearOutputs(a,['chart','diagram','mermaid'],'Chart/diagram'));
   if(act==='clear_output'||act==='delete_output'||act==='clear_all_outputs')
     return Promise.resolve(clearOutputs(a,['diagram','chart','mermaid','table','code','html','text'],'Output'));
-  if(act==='clear_chat'||act==='delete_chat'||act==='clear_history'||act==='delete_history'||act==='new_chat'){
+  if(act==='new_chat'){
+    newThreadFor(a);
+    try{flushState();}catch(e){try{saveState();}catch(e2){}}
+    try{if(targetAgent()===a)renderChatForTarget();renderDrawer();}catch(e){}
+    return Promise.resolve('New separate chat started with '+a.name+'. Previous chats remain in the Chats list.');}
+  if(act==='delete_chat'){
+    deleteThread(currentThreadFor(a));
+    try{flushState();}catch(e){}
+    return Promise.resolve(a.name+' current chat deleted. Other chats remain in the Chats list.');}
+  if(act==='clear_chat'||act==='clear_history'||act==='delete_history'){
     histFor(a).length=0;
     try{flushState();}catch(e){try{saveState();}catch(e2){}}
     try{if(targetAgent()===a)initChat(a);renderDrawer();}catch(e){}
     return Promise.resolve(a.name+' chat/history cleared. Nothing remains in that chat.');}
   if(act==='open_section')return siteAccess({action:'switch_section',section:args.section||'chat'});
   if(act==='open_settings')return siteAccess({action:'open_settings',agent:(leader?a:agent).name});
-  if(act==='read_chat')return siteAccess({action:'read_chat',agent:(leader?a:agent).name,limit:args.limit});
+  if(act==='read_chat')return siteAccess({action:'read_chat',agent:(leader?a:agent).name,limit:args.limit,chat_id:args.chat_id});
   if(act==='state')return siteAccess({action:'state'});
   if(act==='switch_agent')return siteAccess({action:'switch_agent',agent:a.name});
   if(act==='delete_employee')return siteAccess({action:'remove_employee',agent:a.name});
@@ -8834,13 +8922,13 @@ function appAction(agent,args){
 }
 window.__appAction=appAction;
 var APP_ACTION={name:'app_action',
- description:'Control this website/app itself, actually doing it (not just saying it): clear_diagram/delete_diagram, clear_chart/delete_chart (chart = diagram/output card), clear_output/delete_output remove those cards from the chat so they do not remain; clear_chat/delete_chat/clear_history/new_chat empties the chat history; open_section, open_settings, read_chat, set_own_model, set_own_effort. Leader also: state, switch_agent, delete_employee, set_bridge, bridge_health, clear_saved_data.',
+ description:'Control this website/app itself, actually doing it (not just saying it): clear_diagram/delete_diagram, clear_chart/delete_chart (chart = diagram/output card), clear_output/delete_output remove those cards from the chat so they do not remain; new_chat starts a separate chat (previous chats stay listed), delete_chat deletes the current chat, clear_chat/clear_history empties the current chat; read_chat with chat_id reads another separate chat when needed; open_section, open_settings, read_chat, set_own_model, set_own_effort. Leader also: state, switch_agent, delete_employee, set_bridge, bridge_health, clear_saved_data.',
  params:{type:'object',properties:{
   action:{type:'string',enum:['clear_diagram','delete_diagram','clear_chart','delete_chart','clear_output','delete_output','clear_all_outputs','clear_chat','delete_chat','clear_history','delete_history','new_chat','open_section','open_settings','read_chat','set_own_model','set_own_effort','state','switch_agent','delete_employee','set_bridge','bridge_health','clear_saved_data']},
   agent:{type:'string',description:'Agent whose chat/settings (omit for current chat / yourself)'},
   section:{type:'string',enum:['chat','agents','monitor','mcp','guide','settings']},
   model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
-  url:{type:'string'},token:{type:'string'},limit:{type:'number'}},
+  url:{type:'string'},token:{type:'string'},limit:{type:'number'},chat_id:{type:'number',description:'Chat id from state to read another chat'}},
   required:['action']}};
 if(typeof MAIN_TOOLS!=='undefined'&&!MAIN_TOOLS.some(function(t){return t.name==='app_action';}))MAIN_TOOLS.push(APP_ACTION);
 if(typeof EMPLOYEE_TOOLS!=='undefined'&&!EMPLOYEE_TOOLS.some(function(t){return t.name==='app_action';}))EMPLOYEE_TOOLS.push(APP_ACTION);
@@ -8856,7 +8944,8 @@ if(typeof callWithTools==='function'){
   };
 }
 var ACCESS_INFO2='Access information: Leader has full access to this website/app equal to the user — all tools, Employees (create/update/delete/coordinate), settings, MCP, diagram/chart/output window, chat/history — plus a little more than Employees (pipeline, bridge, saved data). Employees have the same work access: own model/chatbot, draw_diagram, draw_chart, show_output, app_action, MCP/board when connected, own settings/model/effort. '
- +'When the user says clean/clear/delete the chart, diagram, output, chat or history, that is app_action (clear_chart/clear_diagram/clear_output/clear_chat/clear_history) and it actually removes it — the diagram does not remain for reference, and there is nothing to ask how to proceed with. "Chart" here means the diagram/output card in chat.';
+ + 'Chats are separate: each chat has its own context, previous chats stay listed to switch back or delete, New chat never erases the previous chat, Leader can read another chat with read_chat chat_id from state when needed. '
+ + 'When the user says clean/clear/delete the chart, diagram, output, chat or history, that is app_action (clear_chart/clear_diagram/clear_output/clear_chat/clear_history) and it actually removes it — the diagram does not remain for reference, and there is nothing to ask how to proceed with. "Chart" here means the diagram/output card in chat.';
 if(typeof mainSystemPrompt==='function'){var _pm2=mainSystemPrompt;mainSystemPrompt=function(v){return _pm2(v)+'\n'+ACCESS_INFO2;};}
 if(typeof agentSystemPrompt==='function'){var _pa2=agentSystemPrompt;agentSystemPrompt=function(a){return _pa2(a)+'\n'+ACCESS_INFO2;};}
 })();
