@@ -411,6 +411,20 @@ async function gitAction(dir, body) {
       '-c', 'user.email=agent@localhost', 'commit', '-m', message]);
     return { status: 200, result: r };
   }
+  if (action === 'pull') {
+    const args = [];
+    if (body.githubToken) {
+      const basic = Buffer.from('x-access-token:' + body.githubToken).toString('base64');
+      args.push('-c', 'http.extraHeader=AUTHORIZATION: basic ' + basic);
+    }
+    args.push('pull', '--ff-only', 'origin', 'HEAD');
+    const r = await runGit(dir, args, MAX_TIMEOUT_MS);
+    if (body.githubToken) {
+      r.stdout = scrubSecret(r.stdout, body.githubToken);
+      r.stderr = scrubSecret(r.stderr, body.githubToken);
+    }
+    return { status: 200, result: r };
+  }
   if (action === 'push') {
     const args = [];
     if (body.githubToken) {
@@ -425,7 +439,7 @@ async function gitAction(dir, body) {
     }
     return { status: 200, result: r };
   }
-  return { status: 400, error: 'action must be clone|status|diff|commit|push' };
+  return { status: 400, error: 'action must be clone|status|diff|commit|push|pull' };
 }
 
 
@@ -918,7 +932,7 @@ const WS_TOOLS = [
     params: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'read', 'write'] },
       projectId: { type: 'string' }, employeeId: { type: 'string' }, path: { type: 'string' },
       content: { type: 'string' } }, required: ['action', 'projectId'] } },
-  { name: 'workspace_git', description: 'Git inside a project: clone (url), status, diff, commit (message), push (to origin; uses connected GitHub token safely when present, token never stored in git config).',
+  { name: 'workspace_git', description: 'Git inside a project: clone (url), status, diff, commit (message), push, pull (origin; uses connected GitHub token safely when present, token never stored in git config).',
     params: { type: 'object', properties: { action: { type: 'string', enum: ['clone', 'status', 'diff', 'commit', 'push'] },
       projectId: { type: 'string' }, employeeId: { type: 'string' }, url: { type: 'string' },
       message: { type: 'string' } }, required: ['action', 'projectId'] } },
@@ -1673,6 +1687,10 @@ const server = http.createServer(async (req, res) => {
         agentId: leader.id, agentName: leader.name,
         threadId: Number(body.threadId) || null,
         githubToken: body.githubToken || null,
+        connectedRepo: (body.connectedRepo && body.connectedRepo.fullName)
+          ? { fullName: String(body.connectedRepo.fullName).slice(0, 200),
+              projectId: String(body.connectedRepo.projectId || '').slice(0, 100) }
+          : null,
         system: String(body.system || 'You are the main agent, the orchestrator and leader of this team.').slice(0, 60000)
           + '\n[Backend run: this work executes on the workspace VM. The user may '
           + 'refresh, close the browser, or switch the phone off — work continues '
@@ -1697,6 +1715,13 @@ const server = http.createServer(async (req, res) => {
           + 'Each new task is separate: previous projects/chats are reference '
           + 'only when the user asks to continue them; otherwise start fresh '
           + 'and do not mix previous build/work into the new task. '
+          + ((body.connectedRepo && body.connectedRepo.fullName)
+              ? 'Connected GitHub repo: ' + String(body.connectedRepo.fullName).slice(0, 200)
+                + ' is cloned in the VM as project "'
+                + String(body.connectedRepo.projectId || '').slice(0, 100)
+                + '"; work in that project and commit/push/pull yourself '
+                + 'with workspace_git (token auth is handled safely, never shown). '
+              : '')
           + 'blackboard, peer_message, show_output, plan/run_pipeline, site_access '
           + '(state only). Browser-only tools (MCP, board, chatbot bridge, model '
           + 'testing) are unavailable in this run and will say so honestly.]',

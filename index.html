@@ -1047,7 +1047,8 @@ details.step>p{padding:0 14px 14px 49px}
 @media(prefers-reduced-motion:reduce){.filter-btn .chev .ico{transition:none}}
 @media(max-width:470px){.as-shelf__chip span{display:none}}
 /* GitHub chip: always clearly visible + labelled, mobile too */
-#shelfGithub{flex:0 0 auto;border:1px solid var(--kc-shelf-edge);border-radius:999px;padding:5px 9px;color:var(--kc-text)}
+#shelfGithub{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--kc-shelf-edge);border-radius:999px;padding:5px 10px 5px 8px;color:var(--kc-text);line-height:1}
+#shelfGithub svg{flex:0 0 auto;display:block;width:18px;height:18px}
 #shelfGithub span{display:inline;white-space:nowrap}
 #shelfGithub.is-on{border-color:#3fb95066;color:#3fb950}
 
@@ -2030,7 +2031,7 @@ html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
   <div class="as-shelf">
     <span class="agent-switch-wrap" style="position:relative;display:inline-flex"><button type="button" class="as-shelf__chip" id="shelfAgent" title="Switch agent" aria-label="Switch agent" aria-haspopup="true" aria-expanded="false"></button><div class="model-menu agent-menu" id="agentMenu" hidden></div></span>
     <button type="button" class="as-shelf__chip" id="shelfProject" title="Project" aria-label="Project"></button>
-    <button type="button" class="as-shelf__chip" id="shelfGithub" title="GitHub" aria-label="GitHub connect"><span>GitHub</span></button>
+    <button type="button" class="as-shelf__chip" id="shelfGithub" title="GitHub" aria-label="GitHub connect"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36 1.31 0 .94-.01 1.9-.02 2.72 0 .27.18.59.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg><span>GitHub</span></button>
     <span class="as-shelf__sp"></span>
     <div class="as-pick" style="position:relative">
       <button type="button" class="as-mbtn" id="modelBtn" aria-haspopup="true" aria-expanded="false"></button>
@@ -9232,7 +9233,8 @@ function workspaceManifestInfo(){
       +'paste server URL + token, Save, Test connection. Until then no '
       +'workspace/files/terminal is claimed; artifacts/blackboard are the shared store.'};
   var lt=workspaceLastTest;
-  return {available:true,configured:true,
+  var cr=(typeof connectedRepo==='function')?connectedRepo():null;
+  return {available:true,configured:true,connectedRepo:cr,
     state:lt?(lt.ok?'connected':'configured, last test failed'):'configured, not tested yet',
     url:workspaceHost(cfg.url),host:workspaceHost(cfg.url),
     token:workspaceTokenInfo(cfg),lastTest:lt||null,
@@ -9241,6 +9243,9 @@ function workspaceManifestInfo(){
       +'workspace_files, workspace_git, workspace_metrics (VM CPU/RAM/disk/load). '
       +'VM section shows live VM monitoring and full-log download for the user. '
       +'Exec/files/git are scoped by projectId; '
+      +(cr?'Connected GitHub repo: '+cr.fullName+' cloned as VM project "'
+        +cr.projectId+'"; work in that project and commit/push/pull '
+        +'yourself with workspace_git. ':'')
       +'employeeId is an optional subdir inside the project. Token masked, '
       +'stored on this device only.'};}
 function workspaceAccessInfo(){
@@ -9425,10 +9430,10 @@ function workspaceTool(agent,name,args){
   }
   if(name==='workspace_git'){
     var badGit=needProject();if(badGit)return badGit;
-    if(['clone','status','diff','commit'].indexOf(act)<0)
+    if(['clone','status','diff','commit','push','pull'].indexOf(act)<0)
       return Promise.resolve(workspaceError(name,
         new Error('Unknown workspace_git action "'+act
-          +'". Actions: clone, status, diff, commit.'),{projectId:projectId}));
+          +'". Actions: clone, status, diff, commit, push, pull.'),{projectId:projectId}));
     if(act==='clone'&&!String(args.url||'').trim())
       return Promise.resolve(workspaceError(name,
         new Error('workspace_git clone needs url.'),{projectId:projectId}));
@@ -9438,6 +9443,8 @@ function workspaceTool(agent,name,args){
     var gitBody=scopedBody({action:act});
     if(args.url)gitBody.url=String(args.url);
     if(args.message)gitBody.message=String(args.message);
+    var ghCfg=(typeof githubConfig==='function')?githubConfig():null;
+    if(ghCfg&&ghCfg.token)gitBody.githubToken=ghCfg.token;
     return workspaceFetch('POST','/git',gitBody,act==='clone'?190000:90000)
       .then(function(r){return workspaceOk(name,
         {action:act,projectId:projectId,employeeId:employeeId||null},r);})
@@ -9481,10 +9488,11 @@ var WORKSPACE_TOOLS=[
     required:['action','projectId']}},
  {name:'workspace_git',
   description:'Git inside a project on the workspace server: action '
-    +'clone (url), status, diff, commit (message). projectId scopes it; '
+    +'clone (url), status, diff, commit (message), push, pull (origin; '
+    +'connected GitHub token used safely, never stored in git config). projectId scopes it; '
     +'employeeId optionally scopes to a subdir inside the project.',
   params:{type:'object',properties:{
-    action:{type:'string',enum:['clone','status','diff','commit']},
+    action:{type:'string',enum:['clone','status','diff','commit','push','pull']},
     projectId:{type:'string'},employeeId:{type:'string'},
     url:{type:'string'},message:{type:'string'}},
     required:['action','projectId']}},
@@ -9626,7 +9634,7 @@ function githubTool(args){
 function githubChipLabel(){
   var el=$('shelfGithub');if(!el)return;
   var cfg=githubConfig();
-  el.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36 1.31 0 .94-.01 1.9-.02 2.72 0 .27.18.59.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>'
+  el.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36 1.31 0 .94-.01 1.9-.02 2.72 0 .27.18.59.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>'
     +'<span>'+esc(cfg?cfg.login||'GitHub':'GitHub')+'</span>';
   el.classList.toggle('is-on',!!cfg);}
 githubChipLabel();
@@ -9658,12 +9666,30 @@ function openGithubSheet(){
         +'style="width:100%;margin-top:6px;padding:10px;border-radius:10px"></label>'
         +'<div class="mcp-actions"><button type="button" class="btn2 primary" '
         +'id="ghConnect">Test &amp; connect</button></div>')
+    +'<label style="display:block;margin:14px 0 6px">Clone a repository'
+    +'<input id="ghRepoLink" placeholder="https://github.com/owner/repo or owner/repo" '
+    +'autocomplete="off" style="width:100%;margin-top:6px;padding:10px;border-radius:10px"></label>'
+    +'<div class="mcp-actions"><button type="button" class="btn2 primary" '
+    +'id="ghCloneLink">Clone to VM</button></div>'
+    +(connectedRepo()?'<p style="opacity:.85;margin-top:10px">Connected repo: <b>'
+      +esc(connectedRepo().fullName)+'</b> · VM project "'
+      +esc(connectedRepo().projectId)+'" — agents work in it and '
+      +'commit/push/pull themselves.</p>':'')
     +'<div class="mcp-status" id="ghStatus" role="status" style="margin-top:10px"></div>'
     +'</div>';
   document.body.appendChild(wrap);
   wrap.addEventListener('click',function(e){if(e.target===wrap)closeGithubSheet();});
   $('ghClose').addEventListener('click',closeGithubSheet);
   var st=$('ghStatus');
+  $('ghCloneLink').addEventListener('click',function(){
+    var parsed=parseRepoLink($('ghRepoLink').value);
+    if(!parsed){st.textContent='Paste a GitHub repo link or owner/repo first.';return;}
+    var btn=$('ghCloneLink');btn.disabled=true;btn.textContent='Cloning…';
+    st.textContent='Cloning '+parsed.fullName+' into the VM workspace…';
+    cloneRepoToVm(parsed.fullName,parsed.cloneUrl).then(function(msg){
+      st.textContent=msg;btn.textContent='Cloned ✓';})
+    .catch(function(e){st.textContent='Clone failed: '+e.message;
+      btn.disabled=false;btn.textContent='Clone to VM';});});
   if(cfg){
     $('ghDisconnect').addEventListener('click',function(){
       githubSave(null);githubChipLabel();openGithubSheet();});
@@ -9703,19 +9729,30 @@ function openGithubSheet(){
     });
   }}
 function closeGithubSheet(){var el=$('githubSheet');if(el)el.remove();}
+function connectedRepo(){try{return JSON.parse(
+  localStorage.getItem('multi-agent-connected-repo')||'null');}catch(e){return null;}}
+function parseRepoLink(text){
+  var t=String(text||'').trim().replace(/\.git$/,'').replace(/\/$/,'');
+  var m=t.match(/github\.com[/:]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/)
+    ||t.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  if(!m)return null;
+  return {fullName:m[1]+'/'+m[2],
+    cloneUrl:'https://github.com/'+m[1]+'/'+m[2]+'.git'};}
 function cloneRepoToVm(fullName,cloneUrl){
   var gh=githubConfig();
-  if(!gh)return Promise.reject(new Error('GitHub not connected'));
   if(typeof workspaceConfig!=='function'||!workspaceConfig())
     return Promise.reject(new Error('VM workspace not connected yet — '
       +'connect it in Leader Settings → Workspace first.'));
   var projectId=fullName.split('/').pop().toLowerCase()
     .replace(/[^a-z0-9-]+/g,'-').replace(/^-+|-+$/g,'');
   return workspaceFetch('POST','/github/clone',
-    {cloneUrl:cloneUrl,projectId:projectId,token:gh.token},180000)
+    {cloneUrl:cloneUrl,projectId:projectId,token:gh?gh.token:null},180000)
   .then(function(r){
+    try{localStorage.setItem('multi-agent-connected-repo',JSON.stringify(
+      {fullName:fullName,projectId:r.projectId||projectId,cloneUrl:cloneUrl}));}catch(e){}
     return 'Cloned '+fullName+' into VM project "'+(r.projectId||projectId)
-      +'". Agents can now work in it and push back.';});}
+      +'". It stays connected: agents work in it and commit/push/pull '
+      +'themselves with workspace_git.';});}
 
 /* Workspace section in Leader Settings (same card/form styles as MCP) */
 function workspaceSettingsHTML(){
@@ -11179,7 +11216,10 @@ function startBackendRun(userText,isRetry,agent,onReply,attachments){
   workspaceFetch('POST','/runs',{
       userText:userText,agentId:leader.id,threadId:thread.id,
       history:history,system:system,
-      agents:agents.map(agentSnapshot)},30000)
+      agents:agents.map(agentSnapshot),
+      githubToken:(typeof githubConfig==='function'&&githubConfig())
+        ?githubConfig().token:null,
+      connectedRepo:(typeof connectedRepo==='function')?connectedRepo():null},30000)
     .then(function(r){
       attachBackendRun(r.run.id,leader,hist,onReply,thinking,thread);
       if(typeof appendEvent==='function')
