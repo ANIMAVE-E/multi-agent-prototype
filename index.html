@@ -7045,6 +7045,12 @@ try{renderChatForTarget();}catch(e){}
 setTimeout(function(){hydrateDiagrams(document);},90);
 })();
 </script>
+<style>/* DIAGRAM_TIGHT_FIT: window fills chat card left/right/top, not small */
+html[data-design="1"] .msg .text:has(.board-card){padding:0!important}
+.board-card{width:100%!important;max-width:100%!important;margin:0!important}
+.board-card .d2-diag-bar{margin:0!important;border-radius:14px 14px 0 0}
+.board-card .board-view{width:100%!important;margin:0!important}
+</style>
 </body></body></html>';
       var resize='<script>function __pv(){parent.postMessage({__pvHeight:document.documentElement.scrollHeight},"*")}window.addEventListener("load",__pv);setTimeout(__pv,60);setTimeout(__pv,400);new MutationObserver(__pv).observe(document.documentElement,{childList:true,subtree:true,attributes:true});<\/script>';
       doc=/<\/body>/i.test(doc)?doc.replace(/<\/body>/i,resize+'</body>'):doc+resize;
