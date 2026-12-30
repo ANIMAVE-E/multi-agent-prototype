@@ -80,6 +80,7 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.local.AgentEntity
 import com.example.data.local.ModelEntryEntity
+import com.example.data.local.ProviderPoolEntry
 import com.example.data.network.ProviderPresets
 import com.example.ui.AppViewModel
 import com.example.ui.components.CircularActionButton
@@ -116,7 +117,10 @@ fun AgentSettingsScreen(
     onStartOrStopBatchTest: (AgentEntity, List<ModelEntryEntity>) -> Unit,
     onSave: (AgentEntity) -> Unit,
     onAddManualModel: (agentId: String, modelId: String) -> Unit = { _, _ -> },
-    onToggleModelPinned: (agentId: String, modelId: String, pinned: Boolean) -> Unit = { _, _, _ -> }
+    onToggleModelPinned: (agentId: String, modelId: String, pinned: Boolean) -> Unit = { _, _, _ -> },
+    providerPool: List<ProviderPoolEntry> = emptyList(),
+    onAddToPool: (provider: String, apiKey: String, baseUrl: String) -> Unit = { _, _, _ -> },
+    onRemoveFromPool: (id: String) -> Unit = {}
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val listState = rememberLazyListState()
@@ -132,6 +136,10 @@ fun AgentSettingsScreen(
     var selectedModel by remember(agent.id) { mutableStateOf(agent.selectedModel) }
     var baseUrl by remember(agent.id) { mutableStateOf(agent.baseUrl) }
     var thinkingEffort by remember(agent.id) { mutableStateOf(agent.thinkingEffort) }
+    var poolProvider by remember(agent.id) { mutableStateOf("OpenRouter") }
+    var poolCustomProvider by remember(agent.id) { mutableStateOf("") }
+    var poolApiKey by remember(agent.id) { mutableStateOf("") }
+    var poolBaseUrl by remember(agent.id) { mutableStateOf("") }
     var persona by remember(agent.id) { mutableStateOf(agent.persona) }
     var customContext by remember(agent.id) { mutableStateOf(agent.customContext) }
 
@@ -889,6 +897,125 @@ fun AgentSettingsScreen(
                     }
                 }
             } else {
+                // Provider key pool (Leader only): user adds a cheap/free provider
+                // key once; the Leader searches/tests its models and creates
+                // Employees from it. Keys stay on-device and masked.
+                item(key = "provider_key_pool") {
+                    DarkSurfaceCard(cornerRadius = 16.dp, contentPadding = PaddingValues(16.dp)) {
+                        Text(
+                            text = "Provider key pool",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = semantic.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Add a provider key once. The Leader can search and test its models, then create Employees from it. Keys stay on this device and are shown masked.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.textSecondary
+                        )
+                        if (providerPool.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            providerPool.forEach { entry ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.provider,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = semantic.textPrimary,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${entry.maskedKey} · ${entry.models.size} models · ${entry.testedOkCount} tested working",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = semantic.textSecondary,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedPillButton(
+                                        text = "Remove",
+                                        onClick = { onRemoveFromPool(entry.id) },
+                                        compact = true,
+                                        testTag = "pool_remove_${entry.id}"
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            DarkDropdownField(
+                                label = "Provider",
+                                selected = poolProvider,
+                                options = providerOptions,
+                                onSelect = { chosen ->
+                                    poolProvider = chosen
+                                    val preset = ProviderPresets.findByName(chosen)
+                                    if (preset != null && preset.defaultBaseUrl.isNotBlank()) {
+                                        poolBaseUrl = preset.defaultBaseUrl
+                                    }
+                                },
+                                matchTriggerWidth = true,
+                                showSelectionCheck = false,
+                                maxMenuHeight = 440.dp,
+                                textMaxLines = 2,
+                                itemVerticalPadding = 7.dp,
+                                modifier = Modifier.weight(1f),
+                                testTag = "pool_provider_dropdown"
+                            )
+                            DarkTextField(
+                                value = poolApiKey,
+                                onValueChange = { poolApiKey = it },
+                                label = "API key",
+                                placeholder = "sk-...",
+                                isSecret = true,
+                                monospace = true,
+                                modifier = Modifier.weight(1f),
+                                testTag = "pool_api_key_input"
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        DarkTextField(
+                            value = poolCustomProvider,
+                            onValueChange = { poolCustomProvider = it },
+                            label = "Custom provider name (optional, overrides dropdown)",
+                            placeholder = "e.g. My Provider",
+                            testTag = "pool_custom_provider_input"
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        DarkTextField(
+                            value = poolBaseUrl,
+                            onValueChange = { poolBaseUrl = it },
+                            label = "Base URL (optional, auto-filled for known providers)",
+                            placeholder = "https://openrouter.ai/api/v1",
+                            monospace = true,
+                            testTag = "pool_base_url_input"
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        PrimaryPillButton(
+                            text = "Add to pool",
+                            leadingIcon = Icons.Rounded.Add,
+                            enabled = poolApiKey.isNotBlank(),
+                            onClick = {
+                                onAddToPool(
+                                    poolCustomProvider.trim().ifBlank { poolProvider },
+                                    poolApiKey.trim(),
+                                    poolBaseUrl.trim()
+                                )
+                                poolApiKey = ""
+                                poolCustomProvider = ""
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "pool_add_button"
+                        )
+                    }
+                }
                 item(key = "leader_bottom_spacer") {
                     Spacer(modifier = Modifier.height(16.dp))
                 }

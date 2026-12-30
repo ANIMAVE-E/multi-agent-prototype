@@ -3,6 +3,7 @@ package com.example.data.network
 import com.example.data.local.AgentEntity
 import com.example.data.local.McpServerEntity
 import com.example.data.local.ModelEntryEntity
+import com.example.data.local.PoolModelDatasheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -19,6 +20,13 @@ import java.util.concurrent.TimeUnit
 
 data class FetchModelsResult(
     val models: List<ModelEntryEntity>,
+    val error: String? = null,
+    val statusCode: Int? = null,
+    val latencyMs: Long = 0
+)
+
+data class FetchDatasheetsResult(
+    val models: List<PoolModelDatasheet>,
     val error: String? = null,
     val statusCode: Int? = null,
     val latencyMs: Long = 0
@@ -194,6 +202,109 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                 latencyMs = System.currentTimeMillis() - start
             )
         }
+    }
+
+
+    /**
+     * Live /models with datasheet fields where the provider exposes them
+     * (OpenRouter pricing/context/modality, Gemini token limits, etc.).
+     * Takes any agent-shaped config (a pool entry is passed as a temp agent).
+     */
+    suspend fun fetchModelDatasheets(agent: AgentEntity): FetchDatasheetsResult = withContext(Dispatchers.IO) {
+        val base = effectiveBase(agent)
+        if (!isValidHttpUrl(base)) {
+            return@withContext FetchDatasheetsResult(emptyList(), error = "Enter a valid http:// or https:// Base URL.")
+        }
+        missingKeyError(agent, base)?.let { return@withContext FetchDatasheetsResult(emptyList(), error = it) }
+        val format = ProviderPresets.inferApiFormat(agent.provider, base)
+        val url = when (format) {
+            ApiFormat.GEMINI_NATIVE -> "$base/models?key=${cleanKey(agent.apiKey)}"
+            else -> "$base/models"
+        }
+        val start = System.currentTimeMillis()
+        try {
+            val reqBuilder = Request.Builder().url(url).get()
+            applyAuthHeaders(reqBuilder, format, agent.apiKey)
+            pingClient.newCall(reqBuilder.build()).execute().use { response ->
+                val latency = System.currentTimeMillis() - start
+                val raw = readBoundedBody(response)
+                if (!response.isSuccessful) {
+                    if (format == ApiFormat.ANTHROPIC && response.code == 404) {
+                        return@withContext FetchDatasheetsResult(
+                            ProviderPresets.anthropicStarterModels.map { PoolModelDatasheet(id = it) },
+                            statusCode = response.code, latencyMs = latency)
+                    }
+                    return@withContext FetchDatasheetsResult(emptyList(),
+                        error = extractErrorMessage(raw, response.code),
+                        statusCode = response.code, latencyMs = latency)
+                }
+                FetchDatasheetsResult(parseModelDatasheets(raw, format),
+                    statusCode = response.code, latencyMs = latency)
+            }
+        } catch (e: SocketTimeoutException) {
+            FetchDatasheetsResult(emptyList(), error = "Request timed out", latencyMs = System.currentTimeMillis() - start)
+        } catch (e: IOException) {
+            FetchDatasheetsResult(emptyList(), error = e.message ?: "Network error contacting endpoint",
+                latencyMs = System.currentTimeMillis() - start)
+        } catch (e: Exception) {
+            FetchDatasheetsResult(emptyList(), error = e.message ?: "Could not parse models response",
+                latencyMs = System.currentTimeMillis() - start)
+        }
+    }
+
+    internal fun parseModelDatasheets(raw: String, format: ApiFormat): List<PoolModelDatasheet> {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
+        val arr = root.optJSONArray("data") ?: root.optJSONArray("models") ?: return emptyList()
+        val out = mutableListOf<PoolModelDatasheet>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = (if (format == ApiFormat.GEMINI_NATIVE) o.optString("name").removePrefix("models/")
+                      else o.optString("id").ifBlank { o.optString("name") }).trim()
+            if (id.isBlank()) continue
+            val pricing = o.optJSONObject("pricing")
+            fun pricePer1M(vararg keys: String): Double? {
+                if (pricing == null) return null
+                for (k in keys) {
+                    if (!pricing.has(k) || pricing.isNull(k)) continue
+                    val v = pricing.optString(k).toDoubleOrNull() ?: pricing.optDouble(k, Double.NaN)
+                    if (v.isNaN()) continue
+                    return if (k.contains("1m", true) || k.contains("million", true)) v else v * 1_000_000.0
+                }
+                return null
+            }
+            val promptPer1M = pricePer1M("prompt", "input", "prompt_per_1m", "input_per_1m", "prompt_per_million")
+            val completionPer1M = pricePer1M("completion", "output", "completion_per_1m", "output_per_1m", "completion_per_million")
+            val context = listOf("context_length", "contextLength", "context_window", "max_context_length",
+                    "inputTokenLimit", "max_input_tokens", "context")
+                .firstNotNullOfOrNull { k -> if (o.has(k) && !o.isNull(k)) o.optLong(k).takeIf { it > 0 } else null }
+                ?: o.optJSONObject("top_provider")?.optLong("context_length")?.takeIf { it > 0 }
+            val arch = o.optJSONObject("architecture")
+            val modality = arch?.optString("modality")?.ifBlank { null }
+                ?: o.optString("modality").ifBlank { "" }
+            val caps = mutableListOf<String>()
+            fun addCaps(a: JSONArray?) { if (a != null) for (j in 0 until a.length()) a.optString(j).takeIf { it.isNotBlank() }?.let { caps.add(it) } }
+            addCaps(arch?.optJSONArray("input_modalities"))
+            addCaps(arch?.optJSONArray("output_modalities"))
+            addCaps(o.optJSONArray("supported_parameters"))
+            addCaps(o.optJSONArray("supportedGenerationMethods"))
+            addCaps(o.optJSONArray("capabilities"))
+            o.optJSONObject("capabilities")?.keys()?.forEach { k ->
+                if (o.optJSONObject("capabilities")?.optBoolean(k) == true) caps.add(k)
+            }
+            val free = id.endsWith(":free", ignoreCase = true) ||
+                (promptPer1M != null && completionPer1M != null && promptPer1M == 0.0 && completionPer1M == 0.0)
+            out.add(PoolModelDatasheet(
+                id = id,
+                name = o.optString("name").takeIf { it != id } ?: o.optString("display_name").ifBlank { o.optString("displayName") },
+                context = context,
+                pricingPromptPer1M = promptPer1M,
+                pricingCompletionPer1M = completionPer1M,
+                free = free,
+                capabilities = caps.distinct(),
+                modality = modality
+            ))
+        }
+        return out.distinctBy { it.id }.sortedBy { it.id }
     }
 
     suspend fun pingModel(agent: AgentEntity, modelId: String): PingResult = withContext(Dispatchers.IO) {

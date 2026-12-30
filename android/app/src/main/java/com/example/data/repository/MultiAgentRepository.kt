@@ -14,6 +14,9 @@ import com.example.data.local.TelemetryEventEntity
 import com.example.data.local.EventLogEntity
 import com.example.data.local.BlackboardEntryEntity
 import com.example.data.local.PeerMessageEntity
+import com.example.data.local.PoolModelTest
+import com.example.data.local.ProviderPool
+import com.example.data.local.ProviderPoolEntry
 import com.example.data.network.AgentToolDefinition
 import com.example.data.network.ChatCompletionResult
 import com.example.data.network.EndpointClient
@@ -21,6 +24,7 @@ import com.example.data.network.FetchModelsResult
 import com.example.data.network.McpTestResult
 import com.example.data.network.ParsedMcpImportResult
 import com.example.data.network.PingResult
+import com.example.data.network.ProviderPresets
 import com.example.data.network.SimpleChatTurn
 import com.example.data.network.ToolCallRequest
 import com.example.data.pipeline.ModelTier
@@ -56,6 +60,7 @@ class MultiAgentRepository(
     val mcpServers: Flow<List<McpServerEntity>> = db.mcpDao().observeAll()
     val pipelineRuns: Flow<List<PipelineRunEntity>> = db.pipelineRunDao().observeAll()
     val eventLog: Flow<List<EventLogEntity>> = db.eventLogDao().observeRecent(200)
+    val providerPool: Flow<List<ProviderPoolEntry>> = prefs.providerPool
 
     suspend fun logEvent(type: String, actor: String = "", detail: String = "", runId: String = "", threadId: String = "") {
         runCatching {
@@ -104,6 +109,45 @@ class MultiAgentRepository(
     suspend fun setActiveAgentId(id: String) = prefs.setActiveAgentId(id)
 
     suspend fun saveAgent(agent: AgentEntity) = db.agentDao().upsert(agent)
+
+    // ---- Provider API-key pool (on-device only; keys masked in all Leader/log output) ----
+    suspend fun addToPool(provider: String, apiKey: String, baseUrl: String): ProviderPoolEntry {
+        val preset = ProviderPresets.findByName(provider)
+        val canonical = preset?.name ?: provider.trim()
+        val pool = prefs.getProviderPool().toMutableList()
+        val idx = pool.indexOfFirst { it.provider.equals(canonical, true) }
+        val entry = if (idx >= 0) {
+            pool[idx].copy(provider = canonical, apiKey = apiKey.trim(),
+                baseUrl = baseUrl.trim().ifBlank { pool[idx].baseUrl.ifBlank { preset?.defaultBaseUrl ?: "" } })
+        } else {
+            ProviderPoolEntry(id = "pool-" + UUID.randomUUID().toString().take(8), provider = canonical,
+                baseUrl = baseUrl.trim().ifBlank { preset?.defaultBaseUrl ?: "" }, apiKey = apiKey.trim())
+        }
+        if (idx >= 0) pool[idx] = entry else pool.add(entry)
+        prefs.setProviderPool(pool)
+        logEvent("config_change", "user", "provider pool: ${entry.provider} key ${entry.maskedKey}")
+        return entry
+    }
+
+    suspend fun removeFromPool(id: String) {
+        val pool = prefs.getProviderPool()
+        val removed = pool.firstOrNull { it.id == id }
+        prefs.setProviderPool(pool.filterNot { it.id == id })
+        if (removed != null) logEvent("config_change", "user", "provider pool: removed ${removed.provider}")
+    }
+
+    internal fun resolvePoolEntry(pool: List<ProviderPoolEntry>, name: String): ProviderPoolEntry? {
+        val q = name.trim()
+        if (q.isBlank()) return null
+        val canonical = ProviderPresets.findByName(q)?.name
+        if (canonical != null) pool.firstOrNull { it.provider.equals(canonical, true) }?.let { return it }
+        return ProviderPool.find(pool, q)
+    }
+
+    private fun poolTempAgent(entry: ProviderPoolEntry, model: String = "") = AgentEntity(
+        id = "pool-" + entry.id, name = entry.provider, role = "Employee", iconType = "sparkle",
+        provider = entry.provider, baseUrl = entry.baseUrl, apiKey = entry.apiKey,
+        selectedModel = model, thinkingEffort = "Low")
 
     suspend fun addEmployee(name: String, role: String = "Employee"): AgentEntity {
         val current = db.agentDao().getAll()
@@ -358,8 +402,8 @@ class MultiAgentRepository(
     }
 
     internal fun mainAgentTools(): List<AgentToolDefinition> = listOf(
-        AgentToolDefinition("create_employee","Create a new Employee agent. name, role, model and effort are required choices; provider/baseUrl/persona/context/chatbotLink are optional data. Same-provider key inheritance is a runtime fact.", """{"type":"object","properties":{"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["name","role","model","effort"]}"""),
-        AgentToolDefinition("update_employee","Update an existing Employee (name/role/persona/context/provider/model/effort/chatbotLink).", """{"type":"object","properties":{"employee":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["employee"]}"""),
+        AgentToolDefinition("create_employee","Create a new Employee agent. name, role, model and effort are required choices; provider/pool_provider/baseUrl/persona/context/chatbotLink are optional data. pool_provider (or provider matching a pooled provider) copies that pooled key/baseUrl/provider to the Employee; several Employees can share one pooled key. Same-provider Leader key inheritance is a runtime fact.", """{"type":"object","properties":{"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"pool_provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["name","role","model","effort"]}"""),
+        AgentToolDefinition("update_employee","Update an existing Employee (name/role/persona/context/provider/pool_provider/model/effort/chatbotLink). pool_provider (or provider matching a pooled provider) copies that pooled key/baseUrl/provider to the Employee.", """{"type":"object","properties":{"employee":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"pool_provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["employee"]}"""),
         AgentToolDefinition("delete_employee","Delete an Employee by name. Leader deletion is not available. confirm=true records user consent.", """{"type":"object","properties":{"employee":{"type":"string"},"confirm":{"type":"boolean"}},"required":["employee"]}"""),
         AgentToolDefinition("give_task_to_agent","Assign a task to a configured Employee. Result returns with an internal artifact_id. max_steps bounds the run.", """{"type":"object","properties":{"employee":{"type":"string"},"task":{"type":"string"},"modelOverride":{"type":"string"},"effortOverride":{"type":"string"},"max_steps":{"type":"integer"}},"required":["employee","task"]}"""),
         AgentToolDefinition("inspect_run","Read the recorded step trace for a run_id (latest run in this chat when omitted).", """{"type":"object","properties":{"run_id":{"type":"string"}},"required":[]}"""),
@@ -368,7 +412,10 @@ class MultiAgentRepository(
         AgentToolDefinition("publish_artifact","Publish an internal artifact by artifact_id; its content renders as the in-chat card, unchanged.", """{"type":"object","properties":{"artifact_id":{"type":"string"}},"required":["artifact_id"]}"""),
         AgentToolDefinition("plan_pipeline","Optional: validate a DAG of Contract Packs (dependencies/cycles/critical path).", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}}},"required":["tasks"]}"""),
         AgentToolDefinition("run_pipeline","Optional: execute a validated DAG pipeline in parallel with checker/cache.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""),
-        AgentToolDefinition("site_access","Read app access data: agents with model datasheets and full persona (keys masked), artifacts, runs, MCP servers, threads, limits.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("pool_list","Read the provider API-key pool (keys masked) with saved model datasheets (pricing/context/free/capabilities) and saved test results. Optional provider and query filters.", """{"type":"object","properties":{"provider":{"type":"string"},"query":{"type":"string"}},"required":[]}"""),
+        AgentToolDefinition("pool_models","Fetch a pooled provider's live model list with datasheet (pricing per 1M tokens, context, free flag, capabilities/modality where exposed), save it to the pool, and return it. Optional query searches/filters models (e.g. free, a model family, vision).", """{"type":"object","properties":{"provider":{"type":"string"},"query":{"type":"string"}},"required":["provider"]}"""),
+        AgentToolDefinition("pool_test_models","Ping pooled-provider models (256-token cap each), save each result to the pool, log model_test events, and return results.", """{"type":"object","properties":{"provider":{"type":"string"},"models":{"type":"array","items":{"type":"string"}}},"required":["provider","models"]}"""),
+        AgentToolDefinition("site_access","Read app access data: agents with model datasheets and full persona (keys masked), providerPool (keys masked, with datasheets/tests), artifacts, runs, MCP servers, threads, limits.", """{"type":"object","properties":{},"required":[]}"""),
         AgentToolDefinition("show_output","Render output in the in-chat window and store it as a published artifact. kind=html with a complete self-contained HTML file, or kind=react with a full component, renders a Preview/Code card. kind=diagram content is node/edge lines. The window is a viewpoint: any size, pan/zoom 10-1000%.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
         AgentToolDefinition("draw_diagram","Render a diagram card. Content format: one node/edge per line, e.g. A[Title|detail] -->|label| B{Decision?}. 'dia gram' is a diagram request spelling. Text diagrams are text; this function renders the card. Window is a viewpoint, pan/zoom 10-1000%.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
         AgentToolDefinition("draw_chart","Render a chart card. Content: label:value lines.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
@@ -398,12 +445,13 @@ class MultiAgentRepository(
         priorHistory: List<ChatMessageEntity>,
         currentUserMessage: ChatMessageEntity,
         enabledMcpServers: List<McpServerEntity> = emptyList(),
-        leaderName: String = "Main Agent"
+        leaderName: String = "Main Agent",
+        pool: List<ProviderPoolEntry> = emptyList()
     ): List<SimpleChatTurn> {
         val turns = mutableListOf<SimpleChatTurn>()
 
         val systemContent = if (activeAgent.isLeader) {
-            AgentRuntime.leaderManifest(activeAgent, configuredEmployees, enabledMcpServers)
+            AgentRuntime.leaderManifest(activeAgent, configuredEmployees, enabledMcpServers, pool)
         } else {
             AgentRuntime.employeeManifest(activeAgent, leaderName)
         }
@@ -453,6 +501,109 @@ class MultiAgentRepository(
         return turns
     }
 
+    private suspend fun poolListTool(argsJson: String): String {
+        return run {
+            val a = runCatching { JSONObject(argsJson) }.getOrNull() ?: JSONObject()
+            val pool = prefs.getProviderPool()
+            val providerArg = a.optString("provider").trim()
+            val query = a.optString("query").trim().ifBlank { a.optString("q").trim() }
+            val entries = if (providerArg.isBlank()) pool
+                else listOfNotNull(resolvePoolEntry(pool, providerArg))
+            if (providerArg.isNotBlank() && entries.isEmpty())
+                JSONObject().put("success", false).put("error", "No pooled provider matching '$providerArg'")
+                    .put("pooledProviders", org.json.JSONArray(pool.map { it.provider })).toString()
+            else JSONObject().put("success", true)
+                .put("providerPool", org.json.JSONArray().apply {
+                    entries.forEach { put(ProviderPool.maskedEntryJson(it, query)) } })
+                .toString()
+        }
+    }
+
+    private suspend fun poolModelsTool(argsJson: String, actor: String, runId: String, threadId: String): String {
+        return run {
+            val a = runCatching { JSONObject(argsJson) }.getOrNull() ?: JSONObject()
+            val pool = prefs.getProviderPool()
+            val entry = resolvePoolEntry(pool, a.optString("provider"))
+            val query = a.optString("query").trim().ifBlank { a.optString("q").trim() }
+                .ifBlank { a.optString("search").trim() }
+            if (entry == null)
+                JSONObject().put("success", false)
+                    .put("error", "No pooled provider matching '${a.optString("provider")}'. The user adds pooled keys in Leader Settings > Provider key pool.")
+                    .put("pooledProviders", org.json.JSONArray(pool.map { it.provider })).toString()
+            else {
+                val res = client.fetchModelDatasheets(poolTempAgent(entry))
+                if (res.error != null) {
+                    JSONObject().put("success", false).put("provider", entry.provider)
+                        .put("error", res.error).put("statusCode", res.statusCode ?: JSONObject.NULL)
+                        .put("savedModels", org.json.JSONArray().apply {
+                            ProviderPool.filterModels(entry.models, query)
+                                .forEach { put(ProviderPool.modelJson(it)) } })
+                        .toString()
+                } else {
+                    val updated = entry.copy(models = res.models, modelsAt = System.currentTimeMillis())
+                    prefs.setProviderPool(pool.map { if (it.id == entry.id) updated else it })
+                    logEvent("pool_models", actor,
+                        "${entry.provider}: ${res.models.size} models (${res.latencyMs}ms)", runId, threadId)
+                    val filtered = ProviderPool.filterModels(res.models, query)
+                    JSONObject().put("success", true).put("provider", entry.provider)
+                        .put("apiKey", entry.maskedKey).put("baseUrl", entry.baseUrl)
+                        .put("modelCount", res.models.size).put("matchedCount", filtered.size)
+                        .put("query", query).put("latencyMs", res.latencyMs)
+                        .put("models", org.json.JSONArray().apply {
+                            filtered.forEach { put(ProviderPool.modelJson(it)) } })
+                        .put("tests", JSONObject().apply {
+                            entry.tests.forEach { (m, t) -> put(m, ProviderPool.testJson(t)) } })
+                        .toString()
+                }
+            }
+        }
+    }
+
+    private suspend fun poolTestModelsTool(argsJson: String, actor: String, runId: String, threadId: String): String {
+        return run {
+            val a = runCatching { JSONObject(argsJson) }.getOrNull() ?: JSONObject()
+            val pool = prefs.getProviderPool()
+            val entry = resolvePoolEntry(pool, a.optString("provider"))
+            val modelsArg = mutableListOf<String>()
+            a.optJSONArray("models")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optString(i).trim()
+                    .takeIf { it.isNotBlank() }?.let { modelsArg.add(it) } }
+            if (modelsArg.isEmpty()) a.optString("model").trim()
+                .takeIf { it.isNotBlank() }?.let { modelsArg.add(it) }
+            if (entry == null)
+                JSONObject().put("success", false)
+                    .put("error", "No pooled provider matching '${a.optString("provider")}'")
+                    .put("pooledProviders", org.json.JSONArray(pool.map { it.provider })).toString()
+            else if (modelsArg.isEmpty())
+                JSONObject().put("success", false).put("error", "models[] is empty").toString()
+            else {
+                val results = org.json.JSONArray()
+                val newTests = entry.tests.toMutableMap()
+                for (model in modelsArg.distinct()) {
+                    val res = client.pingModel(poolTempAgent(entry, model), model)
+                    val status = when {
+                        res.success -> "WORKING"
+                        res.isTimeout -> "TIMEOUT"
+                        else -> "FAILED"
+                    }
+                    val test = PoolModelTest(status, res.latencyMs,
+                        res.error ?: "", System.currentTimeMillis())
+                    newTests[model] = test
+                    logEvent("model_test", actor,
+                        "${entry.provider}/$model $status ${res.latencyMs}ms" +
+                            (res.error?.let { " $it" } ?: ""), runId, threadId)
+                    results.put(JSONObject().put("model", model)
+                        .put("status", status).put("ms", res.latencyMs)
+                        .put("error", res.error ?: "").put("at", test.at))
+                }
+                prefs.setProviderPool(pool.map {
+                    if (it.id == entry.id) it.copy(tests = newTests) else it })
+                JSONObject().put("success", true).put("provider", entry.provider)
+                    .put("results", results).toString()
+            }
+        }
+    }
+
     suspend fun sendMessageWithDelegation(
         thread: ChatThreadEntity,
         activeAgent: AgentEntity,
@@ -494,7 +645,8 @@ class MultiAgentRepository(
             priorHistory = priorMessages,
             currentUserMessage = userMsg,
             enabledMcpServers = enabledMcp,
-            leaderName = leaderName
+            leaderName = leaderName,
+            pool = if (activeAgent.isLeader) prefs.getProviderPool() else emptyList()
         ).toMutableList()
 
         val toolsToOffer = if (activeAgent.isLeader) mainAgentTools() else employeeTools()
@@ -811,6 +963,9 @@ class MultiAgentRepository(
                             }
                         }
 
+                        "pool_list" -> poolListTool(toolReq.argumentsJson)
+                        "pool_models" -> poolModelsTool(toolReq.argumentsJson, activeAgent.name, runId, thread.id)
+                        "pool_test_models" -> poolTestModelsTool(toolReq.argumentsJson, activeAgent.name, runId, thread.id)
                         "create_employee" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val allNow = db.agentDao().getAll()
@@ -819,16 +974,32 @@ class MultiAgentRepository(
                                 JSONObject().put("success", false).put("error", "required choices missing: ${missing.joinToString(",")}").toString()
                             } else {
                             val empName = a.optString("name").trim()
-                            val provider = a.optString("provider").trim().ifBlank { activeAgent.provider }
-                            val preset = com.example.data.network.ProviderPresets.findByName(provider)
+                            val poolArg = a.optString("pool_provider").trim()
+                                .ifBlank { a.optString("poolProvider").trim() }
+                            val providerArg = a.optString("provider").trim()
+                            val pool = prefs.getProviderPool()
+                            val poolEntry = when {
+                                poolArg.isNotBlank() -> resolvePoolEntry(pool, poolArg)
+                                providerArg.isNotBlank() -> resolvePoolEntry(pool, providerArg)
+                                else -> null
+                            }
+                            if (poolArg.isNotBlank() && poolEntry == null) {
+                                JSONObject().put("success", false)
+                                    .put("error", "No pooled provider matching '$poolArg'")
+                                    .put("pooledProviders", org.json.JSONArray(pool.map { it.provider })).toString()
+                            } else {
+                            val provider = poolEntry?.provider ?: providerArg.ifBlank { activeAgent.provider }
+                            val preset = ProviderPresets.findByName(provider)
                             val sameProvider = provider.equals(activeAgent.provider, true)
                             val entity = AgentEntity(
                                 id = "emp-${UUID.randomUUID().toString().take(8)}",
                                 name = empName, role = a.optString("role").trim().ifBlank { "Employee" },
                                 iconType = if (allNow.size % 2 == 0) "sparkle" else "split",
                                 provider = preset?.name ?: provider,
-                                baseUrl = a.optString("baseUrl").trim().ifBlank { if (sameProvider) activeAgent.baseUrl else (preset?.defaultBaseUrl ?: "") },
-                                apiKey = if (sameProvider) activeAgent.apiKey else "",
+                                baseUrl = a.optString("baseUrl").trim().ifBlank {
+                                    poolEntry?.baseUrl?.ifBlank { preset?.defaultBaseUrl ?: "" }
+                                        ?: if (sameProvider) activeAgent.baseUrl else (preset?.defaultBaseUrl ?: "") },
+                                apiKey = poolEntry?.apiKey ?: if (sameProvider) activeAgent.apiKey else "",
                                 selectedModel = a.optString("model").trim(),
                                 thinkingEffort = a.optString("effort").trim(),
                                 persona = a.optString("persona"), customContext = a.optString("context"),
@@ -837,20 +1008,41 @@ class MultiAgentRepository(
                             db.agentDao().upsert(entity)
                             if (entity.selectedModel.isNotBlank()) runCatching { addManualModel(entity.id, entity.selectedModel, true) }
                             delegationSummary = "Created employee ${entity.name}"
-                            JSONObject().put("success", true).put("created", entity.name).put("provider", entity.provider).put("model", entity.selectedModel).put("effort", entity.thinkingEffort).put("configured", entity.isConfigured).toString()
+                            JSONObject().put("success", true).put("created", entity.name).put("provider", entity.provider)
+                                .put("pool_provider", poolEntry?.provider ?: JSONObject.NULL)
+                                .put("apiKey", ProviderPool.maskKey(entity.apiKey))
+                                .put("model", entity.selectedModel).put("effort", entity.thinkingEffort)
+                                .put("configured", entity.isConfigured).toString()
+                            }
                             }
                         }
                         "update_employee" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val target = PipelinePlanner.resolveOwnerAgent(a.optString("employee"), db.agentDao().getAll().filter { !it.isLeader })
+                            val poolArg = a.optString("pool_provider").trim()
+                                .ifBlank { a.optString("poolProvider").trim() }
+                            val providerArg = a.optString("provider").trim()
+                            val pool = prefs.getProviderPool()
+                            val poolEntry = when {
+                                poolArg.isNotBlank() -> resolvePoolEntry(pool, poolArg)
+                                providerArg.isNotBlank() -> resolvePoolEntry(pool, providerArg)
+                                else -> null
+                            }
                             if (target == null) JSONObject().put("success", false).put("error", "Employee not found").toString()
+                            else if (poolArg.isNotBlank() && poolEntry == null)
+                                JSONObject().put("success", false)
+                                    .put("error", "No pooled provider matching '$poolArg'")
+                                    .put("pooledProviders", org.json.JSONArray(pool.map { it.provider })).toString()
                             else {
                                 val upd = target.copy(
                                     name = a.optString("name").trim().ifBlank { target.name }, role = a.optString("role").trim().ifBlank { target.role },
                                     persona = if (a.has("persona")) a.optString("persona") else target.persona,
                                     customContext = if (a.has("context")) a.optString("context") else target.customContext,
-                                    provider = a.optString("provider").trim().ifBlank { target.provider },
-                                    baseUrl = a.optString("baseUrl").trim().ifBlank { target.baseUrl },
+                                    provider = poolEntry?.provider ?: providerArg.ifBlank { target.provider },
+                                    baseUrl = a.optString("baseUrl").trim().ifBlank {
+                                        poolEntry?.baseUrl?.ifBlank { ProviderPresets.findByName(poolEntry.provider)?.defaultBaseUrl ?: target.baseUrl }
+                                            ?: target.baseUrl },
+                                    apiKey = poolEntry?.apiKey ?: target.apiKey,
                                     selectedModel = a.optString("model").trim().ifBlank { target.selectedModel },
                                     thinkingEffort = a.optString("effort").trim().ifBlank { target.thinkingEffort },
                                     chatbotLink = if (a.has("chatbotLink")) a.optString("chatbotLink") else target.chatbotLink
@@ -858,7 +1050,7 @@ class MultiAgentRepository(
                                 val versioned = upd.copy(configVersion = target.configVersion + 1)
                                 db.agentDao().upsert(versioned)
                                 logEvent("config_change", activeAgent.name, "${upd.name} config v${versioned.configVersion}", runId, thread.id)
-                                JSONObject().put("success", true).put("updated", upd.name).put("configVersion", versioned.configVersion).toString()
+                                JSONObject().put("success", true).put("updated", upd.name).put("provider", upd.provider).put("pool_provider", poolEntry?.provider ?: JSONObject.NULL).put("apiKey", ProviderPool.maskKey(upd.apiKey)).put("configVersion", versioned.configVersion).toString()
                             }
                         }
                         "delete_employee" -> {
@@ -872,7 +1064,7 @@ class MultiAgentRepository(
                             val arr = org.json.JSONArray()
                             agentsNow.forEach { ag -> arr.put(JSONObject().put("name", ag.name).put("role", ag.role).put("provider", ag.provider).put("model", ag.selectedModel).put("effort", ag.thinkingEffort).put("configured", ag.isConfigured).put("datasheet", AgentRuntime.modelDatasheet(ag)).put("persona", ag.persona).put("context", ag.customContext).put("apiKey", if (ag.apiKey.isBlank()) "not set" else "set (masked)")) }
                             val artifacts = org.json.JSONArray(db.artifactDao().getByThread(thread.id).map { JSONObject(AgentRuntime.artifactJson(it)) })
-                            JSONObject().put("agents", arr).put("artifacts", artifacts).put("run_id", runId)
+                            JSONObject().put("agents", arr).put("providerPool", ProviderPool.maskedJson(prefs.getProviderPool())).put("artifacts", artifacts).put("run_id", runId)
                                 .put("capacity", JSONObject().put("slots", ArchCore.capacitySlots(Runtime.getRuntime().availableProcessors(), 256)).put("priority", AgentRuntime.runPriority).put("guardMode", AgentRuntime.guardMode).put("checkerMode", AgentRuntime.checkerMode).put("tokenLimit", "none").put("maxAgents", "none - capacity waves"))
                                 .put("workspace", JSONObject().put("available", false).put("state", "unavailable - AWS workspace separate final phase"))
                                 .put("eventSeq", db.eventLogDao().maxSeq() ?: 0)
@@ -1380,6 +1572,7 @@ class MultiAgentRepository(
         sharedContextCache.clear()
         db.agentDao().clearAll()
         db.agentDao().upsertAll(AppDatabase.defaultAgentSeeds())
+        prefs.setProviderPool(emptyList())
         prefs.clearSelections()
     }
 }
