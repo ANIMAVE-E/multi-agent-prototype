@@ -12,7 +12,6 @@ import com.example.data.local.ChatThreadEntity
 import com.example.data.local.McpServerEntity
 import com.example.data.local.ModelEntryEntity
 import com.example.data.local.PipelineRunEntity
-import com.example.data.local.ProviderPoolEntry
 import com.example.data.local.TelemetryEventEntity
 import com.example.data.local.EventLogEntity
 import com.example.data.network.ApkDownloadResult
@@ -99,27 +98,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val eventLog: StateFlow<List<EventLogEntity>> = repo.eventLog
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val providerPool: StateFlow<List<ProviderPoolEntry>> = repo.providerPool
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    fun addToProviderPool(provider: String, apiKey: String, baseUrl: String) {
-        if (provider.isBlank() || apiKey.isBlank()) {
-            _snackbarMessage.value = "Enter a provider and its API key first."
-            return
-        }
-        viewModelScope.launch {
-            val entry = repo.addToPool(provider, apiKey, baseUrl)
-            _snackbarMessage.value = "Added ${entry.provider} to the provider key pool"
-        }
-    }
-
-    fun removeFromProviderPool(id: String) {
-        viewModelScope.launch {
-            repo.removeFromPool(id)
-            _snackbarMessage.value = "Removed from provider key pool"
-        }
-    }
 
     fun setIntervention(value: String) = repo.setIntervention(value)
 

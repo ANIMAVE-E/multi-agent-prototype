@@ -2100,7 +2100,6 @@ function cleanStats(t){var b=blankStats();if(!t||typeof t!=='object')return b;
 function statsOf(a){if(!a.stats)a.stats=blankStats();return a.stats;}
 function defaultAgent(){return {id:1,name:'Main Agent',role:'Leader',persona:'',context:'',provider:'',baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:true,configVersion:1,toolScope:null,lastTest:null,modelTests:null,stats:blankStats()};}
 var agents=[defaultAgent()];
-var providerPool=[]; /* KEY_POOL: provider keys added once, Leader creates employees from them */
 var nextId=2, effort='Low', chatHistory=[], chatBusy=false;
 var pendingAttachments=[], currentAttachments=[];
 var targetId=1, histories={1:chatHistory}, loadedDraft='';
@@ -2126,7 +2125,6 @@ function cleanAgent(a,i){
       error:str(a.botTest.error).slice(0,300)}:null,
     configVersion:Math.max(1,Number(a.configVersion)||1),
     toolScope:(a.toolScope&&(Array.isArray(a.toolScope)||typeof a.toolScope==='object'))?a.toolScope:null,
-    poolId:typeof a.poolId==='string'?a.poolId:'',poolProvider:typeof a.poolProvider==='string'?a.poolProvider:'',
     modelTests:cleanModelTests(a.modelTests),stats:cleanStats(a.stats)};
 }
 /* Saved model-test results survive a refresh too — restored in Settings
@@ -2148,194 +2146,6 @@ function cleanModelTests(t){
   return {at:Number(t.at)||0,provider:str(t.provider),baseUrl:str(t.baseUrl),
     keyHash:str(t.keyHash),models:models,results:results,stopped:!!t.stopped};
 }
-
-/* ---------- provider key pool ----------
-   User adds a provider key once in Leader Settings; the Leader then
-   searches/tests its live models and creates Employees from that key
-   himself. Keys live only in this browser, masked in everything the
-   Leader sees. Information only: no rule forces cheap models or
-   test-first; the Leader decides. */
-function cleanPoolEntry(e){
-  if(!e||typeof e!=='object')return null;
-  var str=function(v){return typeof v==='string'?v:'';};
-  if(!str(e.provider)||!str(e.apiKey))return null;
-  return {id:str(e.id)||('pool-'+Math.random().toString(16).slice(2,9)),
-    provider:str(e.provider),baseUrl:str(e.baseUrl),apiKey:str(e.apiKey),
-    models:Array.isArray(e.models)?e.models.filter(function(m){return m&&typeof m.id==='string';}).slice(0,400):[],
-    modelsAt:Number(e.modelsAt)||0,modelTests:cleanModelTests(e.modelTests),
-    addedAt:Number(e.addedAt)||0};
-}
-function poolEntryFor(name){
-  if(!name)return null;
-  var wanted=String(name).trim().toLowerCase();
-  return providerPool.filter(function(e){
-    return e.provider.toLowerCase()===wanted||e.id.toLowerCase()===wanted;})[0]
-    ||providerPool.filter(function(e){
-      return wanted&&(e.provider.toLowerCase().indexOf(wanted)>=0
-        ||wanted.indexOf(e.provider.toLowerCase())>=0);})[0]||null;
-}
-function poolDatasheetRow(m){
-  var bits=[m.id];
-  if(m.name&&m.name!==m.id)bits.push(m.name);
-  if(m.free)bits.push('FREE');
-  else if(m.priceIn!=null||m.priceOut!=null)
-    bits.push('$'+(m.priceIn==null?'?':m.priceIn)+' in / $'+(m.priceOut==null?'?':m.priceOut)+' out per 1M tokens');
-  if(m.context)bits.push('context '+m.context);
-  if(m.capabilities&&m.capabilities.length)bits.push(m.capabilities.join('/'));
-  return bits.join(' · ');
-}
-function poolMasked(e){
-  var t=e.modelTests,results=(t&&t.results)||{};
-  var tested=Object.keys(results).map(function(m){
-    var r=results[m];return {model:m,status:r.status,ms:r.ms,
-      error:r.status==='ok'?'':r.error};}).sort(function(x,y){
-      return (x.status==='ok'?0:1)-(y.status==='ok'?0:1)||x.ms-y.ms;});
-  return {id:e.id,provider:e.provider,baseUrl:e.baseUrl,
-    apiKey:'masked (set, fingerprint '+keyFingerprint(e.apiKey)+')',
-    modelsLoaded:e.models.length,modelsAt:e.modelsAt||null,
-    models:e.models.map(function(m){
-      var r=results[m.id];
-      return {id:m.id,name:m.name||'',free:!!m.free,
-        priceInPer1M:m.priceIn==null?null:m.priceIn,
-        priceOutPer1M:m.priceOut==null?null:m.priceOut,
-        context:m.context||null,capabilities:m.capabilities||[],
-        category:(typeof modelCategory==='function'?modelCategory(m.id).label:''),
-        test:r?{status:r.status,ms:r.ms,error:r.status==='ok'?'':r.error}:null};}),
-    tested:tested,
-    employeesUsing:agents.filter(function(a){return a.poolId===e.id;})
-      .map(function(a){return a.name;})};
-}
-function poolInfoForLeader(){
-  if(!providerPool.length)return '';
-  return 'Provider key pool (keys added once by the user; you can search/test '
-    +'these models and create employees from them with create_employee '
-    +'pool_provider — raw keys are masked, never shown):\n'
-    +providerPool.map(function(e){
-      var info=poolMasked(e);
-      var free=e.models.filter(function(m){return m.free;});
-      var ok=info.tested.filter(function(r){return r.status==='ok';});
-      return '- '+e.provider+' pool: '+(e.models.length
-          ?e.models.length+' live models loaded'
-            +(free.length?' ('+free.length+' free: '
-              +free.slice(0,12).map(function(m){return m.id;}).join(', ')+')':'')
-          :'models not loaded yet — site_access pool_models loads them')
-        +(ok.length?'; tested working: '+ok.slice(0,12).map(function(r){
-            return r.model+' ('+r.ms+' ms)';}).join(', '):'')
-        +'; employees using it: '+(info.employeesUsing.join(', ')||'none yet');
-    }).join('\n');
-}
-function parseModelDatasheets(json){
-  var rows=(json&&(json.data||json.models))||[],out=[];
-  if(!Array.isArray(rows))return out;
-  rows.forEach(function(r){
-    if(!r)return;
-    if(Array.isArray(r.supportedGenerationMethods)
-      &&r.supportedGenerationMethods.indexOf('generateContent')<0)return;
-    var id=typeof r==='string'?r:(r.id||r.name);
-    if(!id)return;
-    id=String(id).replace(/^models\//,'');
-    var pricing=(r&&r.pricing)||{};
-    var per1M=function(v){var n=parseFloat(v);return isFinite(n)?Math.round(n*1e6*1e6)/1e6:null;};
-    var priceIn=per1M(pricing.prompt),priceOut=per1M(pricing.completion);
-    var caps=[];
-    var arch=r.architecture||{};
-    if(arch.modality)caps.push(String(arch.modality));
-    if(Array.isArray(arch.input_modalities))caps=caps.concat(arch.input_modalities);
-    if(Array.isArray(r.supported_parameters)&&r.supported_parameters.indexOf('tools')>=0)caps.push('tools');
-    if(typeof modelCaps==='function')caps=caps.concat(modelCaps(id));
-    out.push({id:id,name:typeof r.name==='string'?r.name:'',
-      context:Number(r.context_length||r.contextLength||r.inputTokenLimit
-        ||(r.top_provider&&r.top_provider.context_length))||0,
-      priceIn:priceIn,priceOut:priceOut,
-      free:/:free$/i.test(id)||(priceIn===0&&priceOut===0),
-      capabilities:caps.filter(function(v,i){return v&&caps.indexOf(v)===i;}).slice(0,6)});
-  });
-  return out.filter(function(m,i){return out.findIndex(function(x){return x.id===m.id;})===i;})
-    .sort(function(a,b){return (b.free?1:0)-(a.free?1:0)
-      ||((a.priceIn==null?1e9:a.priceIn)-(b.priceIn==null?1e9:b.priceIn))
-      ||a.id.localeCompare(b.id);});
-}
-function poolLoadModels(entry,query){
-  var preset=matchProvider(entry.provider);
-  var attempts=modelAttempts(preset,entry.baseUrl,cleanKey(entry.apiKey)),lastErr=null;
-  function tryNext(i){
-    if(i>=attempts.length)return Promise.resolve(entry.provider
-      +' pool live model list could not be fetched ('
-      +(lastErr?lastErr.message:'network/CORS')+'). Known models: '
-      +(((preset&&preset.models)||[]).join(', ')||'none'));
-    return fetchWithTimeout(attempts[i].url,{headers:attempts[i].headers},20000)
-      .then(function(r){return r.text().then(function(text){
-        var json=null;try{json=JSON.parse(text);}catch(e){}
-        if(!r.ok)throw makeProviderError(json,r.status,r.headers);
-        var sheets=parseModelDatasheets(json);
-        if(!sheets.length)throw new Error('provider returned an empty model list');
-        entry.models=sheets;entry.modelsAt=Date.now();saveState();
-        if(typeof appendEvent==='function')appendEvent('pool_models',agents[0].name,
-          entry.provider+' pool: '+sheets.length+' live models loaded');
-        var list=sheets;
-        if(query){var q=String(query).toLowerCase();
-          list=sheets.filter(function(m){
-            return poolDatasheetRow(m).toLowerCase().indexOf(q)>=0
-              ||(typeof modelMatchesQuery==='function'&&modelMatchesQuery(m.id,q));});}
-        return entry.provider+' pool live models ('+list.length
-          +(query?' matching "'+query+'"':'')+' of '+sheets.length+'):\n'
-          +list.map(poolDatasheetRow).join('\n')
-          +'\nGroups: '+JSON.stringify(groupModelsByCategory(
-              list.map(function(m){return m.id;})));
-      });}).catch(function(err){lastErr=err;return tryNext(i+1);});
-  }
-  return tryNext(0);
-}
-function poolTestModels(entry,list){
-  var probeBase={name:entry.provider+' pool',provider:entry.provider,
-    baseUrl:entry.baseUrl,apiKey:entry.apiKey,model:'',effort:'Low',
-    leader:false,persona:'',context:'',chatLink:''};
-  var results={},chain=Promise.resolve();
-  list.forEach(function(m){chain=chain.then(function(){
-    var probe=Object.assign({},probeBase,{model:m}),started=Date.now();
-    return callModel(probe,'Reply with exactly: OK',
-        [{role:'user',content:'Reply with exactly: OK'}],
-        false,{effort:/pro/i.test(m)?'low':'none',timeoutMs:90000,maxTokens:256})
-      .then(function(out){results[m]={status:out.text?'ok':'fail',
-        ms:Date.now()-started,error:out.text?'':'empty reply',
-        reason:'',timeoutMs:0,httpStatus:0};})
-      .catch(function(err){results[m]={status:'fail',ms:Date.now()-started,
-        error:String(err&&err.message?err.message:'error').slice(0,340),
-        reason:'',timeoutMs:(err&&err.timeoutMs)||0,
-        httpStatus:(err&&err.status)||0};});
-  });});
-  return chain.then(function(){
-    var prev=(entry.modelTests&&entry.modelTests.results)||{};
-    Object.keys(results).forEach(function(m){prev[m]=results[m];});
-    var models=entry.models.length?entry.models.map(function(m){return m.id;})
-      :Object.keys(prev);
-    entry.modelTests={at:Date.now(),provider:entry.provider,
-      baseUrl:entry.baseUrl,keyHash:keyFingerprint(entry.apiKey),
-      models:models,results:prev,stopped:false};
-    saveState();renderAgents();
-    if(typeof appendEvent==='function')appendEvent('model_test',agents[0].name,
-      entry.provider+' pool tested '+list.length+' models: '
-      +list.filter(function(m){return results[m].status==='ok';}).length+' working');
-    return entry.provider+' pool model test results (saved): '
-      +JSON.stringify(results);
-  });
-}
-function poolSourceFor(args){
-  var name=args&&(args.pool_provider||args.poolProvider);
-  if(!name&&args&&args.source_agent&&!sourceAgentFor(args.source_agent))
-    name=args.source_agent;
-  if(!name&&args&&args.provider)name=args.provider;
-  var entry=name?poolEntryFor(name):null;
-  if(!entry)return null;
-  var testedOk=entry.modelTests?Object.keys(entry.modelTests.results||{})
-    .filter(function(m){return entry.modelTests.results[m].status==='ok';})
-    .sort(function(x,y){return entry.modelTests.results[x].ms
-      -entry.modelTests.results[y].ms;}):[];
-  return {name:entry.provider+' pool',provider:entry.provider,
-    baseUrl:entry.baseUrl,apiKey:entry.apiKey,
-    model:testedOk[0]||(entry.models[0]&&entry.models[0].id)||'',
-    modelTests:entry.modelTests,poolId:entry.id,poolProvider:entry.provider};
-}
 function loadState(){
   var raw=null;
   try{raw=localStorage.getItem(STORE_KEY);}catch(e){}
@@ -2346,7 +2156,6 @@ function loadState(){
   if(!loaded.length)return;
   loaded.forEach(function(a,i){a.leader=i===0;if(a.leader)a.chatLink='';});
   agents=loaded;
-  providerPool=Array.isArray(data.providerPool)?data.providerPool.map(cleanPoolEntry).filter(Boolean):[];
   nextId=Math.max.apply(null,agents.map(function(a){return a.id;}))+1;
   if(Number(data.nextId)>nextId)nextId=Number(data.nextId);
   effort=agents[0].effort||'Low';
@@ -2394,7 +2203,7 @@ function flushState(){
   agents.forEach(function(a){savedHistories[a.id]=histFor(a);});
   try{
     localStorage.setItem(STORE_KEY,JSON.stringify({
-      agents:agents,providerPool:providerPool,nextId:nextId,targetId:targetId,
+      agents:agents,nextId:nextId,targetId:targetId,
       histories:savedHistories,chatThreads:chatThreads.map(function(t){return {id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,updated:t.updated,messages:t.messages,archived:!!t.archived,parentThreadId:t.parentThreadId||null,forkedFromRunId:t.forkedFromRunId||null};}),currentChatByAgent:currentChatByAgent,nextChatId:nextChatId,
       draft:(typeof ask!=='undefined'&&ask)?ask.value:''
     }));
@@ -3420,12 +3229,11 @@ function mainSystemPrompt(voiceCall){
   var lines=['You are the main agent, the orchestrator and leader of this team.','You are '+connectedVia(leader)+'.',
     'What you can access: this chat; your own model; the employees below; '
     +'tools give_task_to_agent (hand an employee a task, get its result), '
-    +'create_employee (create an employee reusing a configured API key — yours, an existing employee\'s, or a provider key pool entry via pool_provider — with the name, role, model and effort you pass; persona/context are yours to set for optimal work or leave default, your call), '
+    +'create_employee (create an employee reusing a configured API key — yours or an existing employee\'s — with the name, role, model and effort you pass; persona/context are yours to set for optimal work or leave default, your call), '
     +'update_employee (change an existing employee\'s name, role, persona, context, model, effort, key source or chatbot link), '
-    +'site_access (everything else in this website: action state = full site snapshot — all agents and their settings with API keys masked, all chats, Monitor stats, model test results and groups, provider configs, Guide, current section, composer draft, selected agent/model/effort, test state, persisted data; read_chat, clear_chat, set_draft, switch_agent, switch_section, open_drawer, close_drawer, open_settings, update_self, remove_employee, test_agent, verify_chatbot, open_chatbot, load_models, test_models, pool_list, pool_models (load/search a pooled provider\'s live models with price/context/capability datasheet), pool_test_models (test pooled models yourself, results saved), run_e2e_test, clear_saved_data, set_bridge (set the chatbot bridge URL/token employees use_chatbot through; pass url and token), bridge_health). '
+    +'site_access (everything else in this website: action state = full site snapshot — all agents and their settings with API keys masked, all chats, Monitor stats, model test results and groups, provider configs, Guide, current section, composer draft, selected agent/model/effort, test state, persisted data; read_chat, clear_chat, set_draft, switch_agent, switch_section, open_drawer, close_drawer, open_settings, update_self, remove_employee, test_agent, verify_chatbot, open_chatbot, load_models, test_models, run_e2e_test, clear_saved_data, set_bridge (set the chatbot bridge URL/token employees use_chatbot through; pass url and token), bridge_health). '
     +'API keys are masked in everything you see; you use and manage them through these tools, the raw key is never shown. '
     +'No new API key can be created here. No workspace, files, terminal or browser is connected yet. '+(typeof mcpAccessInfo==='function'?mcpAccessInfo():'')+' '+(typeof boardAccessInfo==='function'?boardAccessInfo():'')];
-  var poolInfo=poolInfoForLeader();if(poolInfo)lines.push(poolInfo);
   var own=testedModelsInfo(leader);
   if(own)lines.push('Your key — '+own);
   lines.push(workers.length
@@ -3489,8 +3297,6 @@ var CREATE_EMPLOYEE={name:'create_employee',
     model:{type:'string',description:'Model id it will run on (from the tested models on that key, or any model id on that provider)'},
     effort:{type:'string',enum:['Low','Medium','High','Max'],description:'Thinking effort'},
     source_agent:{type:'string',description:'Name of the agent whose configured API key/provider it reuses; omit for your own key'},
-    pool_provider:{type:'string',description:'Provider key pool entry to create from, e.g. OpenRouter — reuses that pooled key; many employees can share it'},
-    provider:{type:'string',description:'Provider name; if it matches a pooled provider, that pooled key is used'},
     chat_link:{type:'string',description:'Its own chatbot link, if it has one'}},
     required:['name']}};
 var UPDATE_EMPLOYEE={name:'update_employee',
@@ -3502,8 +3308,6 @@ var UPDATE_EMPLOYEE={name:'update_employee',
     model:{type:'string',description:'Model id it will run on'},
     effort:{type:'string',enum:['Low','Medium','High','Max']},
     source_agent:{type:'string',description:'Name of the agent whose configured API key/provider it switches to'},
-    pool_provider:{type:'string',description:'Provider key pool entry to switch this employee to'},
-    provider:{type:'string'},
     chat_link:{type:'string',description:'Its own chatbot link'}},
     required:['agent']}};
 var USE_CHATBOT={name:'use_chatbot',
@@ -3514,16 +3318,14 @@ var USE_CHATBOT={name:'use_chatbot',
 var SITE_ACCESS={name:'site_access',
   description:'Full access to everything in this website. action state returns the whole site snapshot (agents/settings masked keys, chats, Monitor, model results/groups, providers, Guide, section, draft, selection, test state). Other actions act on the site.',
   params:{type:'object',properties:{
-    action:{type:'string',enum:['state','manifest','export_events','import_events','read_chat','clear_chat','set_draft','switch_agent','switch_section','open_drawer','close_drawer','open_settings','update_self','remove_employee','test_agent','verify_chatbot','open_chatbot','load_models','test_models','pool_list','pool_models','pool_test_models','run_e2e_test','clear_saved_data','set_bridge','bridge_health']},
+    action:{type:'string',enum:['state','manifest','export_events','import_events','read_chat','clear_chat','set_draft','switch_agent','switch_section','open_drawer','close_drawer','open_settings','update_self','remove_employee','test_agent','verify_chatbot','open_chatbot','load_models','test_models','run_e2e_test','clear_saved_data','set_bridge','bridge_health']},
     agent:{type:'string',description:'Agent name the action is about (omit for you / selected agent)'},
     section:{type:'string',enum:['chat','agents','monitor','mcp','guide','settings']},
     text:{type:'string',description:'Draft text for set_draft'},
     name:{type:'string'},role:{type:'string'},persona:{type:'string'},context:{type:'string'},
     model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
     source_agent:{type:'string',description:'Agent whose configured API key/provider to reuse'},
-    models:{type:'array',items:{type:'string'},description:'Model ids for test_models / pool_test_models'},
-    pool_provider:{type:'string',description:'Pooled provider name for pool_models / pool_test_models / load_models / test_models'},
-    query:{type:'string',description:'Search text for pool_models (model, free, capability…)'},
+    models:{type:'array',items:{type:'string'},description:'Model ids for test_models'},
     limit:{type:'number',description:'Messages to return for read_chat'},chat_id:{type:'number',description:'Chat id from state.chats to read another separate chat'},
     since_seq:{type:'number',description:'export_events: only events after this seq'},events:{type:'array',items:{type:'object'},description:'import_events: exported events array (dedupe by seq+id)'},url:{type:'string'},token:{type:'string'}},
     required:['action']}};
@@ -3891,8 +3693,7 @@ function sourceAgentFor(name){
     ||null;
 }
 function createEmployee(args,thinkingEl){
-  var poolSrc=poolSourceFor(args);
-  var src=poolSrc||sourceAgentFor(args&&args.source_agent);
+  var src=sourceAgentFor(args&&args.source_agent);
   if(!src)return Promise.resolve('There is no agent named "'+(args&&args.source_agent)+'". No employee was created.');
   if(!isConnected(src))return Promise.resolve(src.name+' has no API set up, so there is no configured key to reuse. No employee was created.');
   var base=String((args&&args.name)||'').trim()||('Employee '+agents.length);
@@ -3909,27 +3710,25 @@ function createEmployee(args,thinkingEl){
     chatLink:String((args&&args.chat_link)||''),leader:false,configVersion:1,toolScope:null,
     lastTest:null,botTest:null,
     modelTests:src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null,
-    poolId:src.poolId||'',poolProvider:src.poolProvider||'',stats:blankStats()};
+    stats:blankStats()};
   agents.push(n);histFor(n);
   renderAgents();renderShelf();renderDrawer();saveState();
   if(thinkingEl){var line=addActivity(n.name,'created · '+n.role+' · '+n.model,thinkingEl);
     line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
   return Promise.resolve('Created employee '+employeeSummary(n)
-    +' It reuses '+src.name+'\'s configured API key.'
-    +(src.poolId?' More employees can share this pooled key.':''));
+    +' It reuses '+src.name+'\'s configured API key.');
 }
 function updateEmployee(args){
   var a=findEmployee(args&&args.agent);
   if(!a)return Promise.resolve('There is no employee named "'+(args&&args.agent)+'". Nothing was changed.');
   var cfgBefore={name:a.name,role:a.role,persona:a.persona,context:a.context,model:a.model,
     effort:a.effort,provider:a.provider,baseUrl:a.baseUrl,chatLink:a.chatLink};
-  if(args.pool_provider||args.provider||args.source_agent){
-    var src=poolSourceFor(args)||sourceAgentFor(args.source_agent);
+  if(args.source_agent){
+    var src=sourceAgentFor(args.source_agent);
     if(!src)return Promise.resolve('There is no agent named "'+args.source_agent+'". Nothing was changed.');
     if(!isConnected(src))return Promise.resolve(src.name+' has no API set up, so there is no configured key to switch to. Nothing was changed.');
     if(src.provider!==a.provider)a.pickerModels=[];
     a.provider=src.provider;a.baseUrl=src.baseUrl;a.apiKey=src.apiKey;
-    a.poolId=src.poolId||'';a.poolProvider=src.poolProvider||'';
     a.modelTests=src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null;
     a.lastTest=null;
   }
@@ -4000,7 +3799,6 @@ function maskedAgent(a){
       stopped:!!a.modelTests.stopped,counts:modelTestCounts(a),
       groups:groupModelsByCategory(a.modelTests.models||[]),
       results:a.modelTests.results}:null,
-    poolId:a.poolId||'',poolProvider:a.poolProvider||'',
     stats:statsOf(a),chatMessages:histFor(a).length};
 }
 function siteState(){
@@ -4014,7 +3812,6 @@ function siteState(){
     composerDraft:(typeof ask!=='undefined'&&ask)?ask.value:'',
     drawerOpen:document.body.classList.contains('drawer-open'),
     agents:agents.map(maskedAgent),
-    providerPool:providerPool.map(poolMasked),
     chats:chatThreads.map(function(t){
       var a=agents.filter(function(x){return x.id===t.agentId;})[0];
       return {chat_id:t.id,agent:a?a.name:t.agentId,title:threadTitle(t),
@@ -4103,28 +3900,6 @@ function siteAccess(args){
     if(!a.chatLink)return Promise.resolve(a.name+': no chatbot link set.');
     window.open(normalizeChatLink(a.chatLink),'_blank');
     return Promise.resolve(a.name+' chatbot opened: '+linkHost(a)+'.');}
-  if(act==='pool_list'){
-    return Promise.resolve(providerPool.length
-      ?JSON.stringify(providerPool.map(poolMasked),null,1)
-      :'Provider key pool is empty. The user adds a provider key once in Leader Settings → Provider key pool.');
-  }
-  if(act==='pool_models'||(act==='load_models'&&args.pool_provider)){
-    var entry=poolEntryFor(args.pool_provider||args.agent);
-    if(!entry)return Promise.resolve('No pooled provider named "'
-      +(args.pool_provider||args.agent)+'". Pool: '
-      +(providerPool.map(function(e){return e.provider;}).join(', ')||'empty'));
-    return poolLoadModels(entry,args.query);
-  }
-  if(act==='pool_test_models'||(act==='test_models'&&args.pool_provider)){
-    var entry2=poolEntryFor(args.pool_provider||args.agent);
-    if(!entry2)return Promise.resolve('No pooled provider named "'
-      +(args.pool_provider||args.agent)+'".');
-    var list2=(args.models&&args.models.length)?args.models
-      :entry2.models.map(function(m){return m.id;});
-    if(!list2.length)return Promise.resolve(entry2.provider
-      +' pool: no models given and none loaded yet — pool_models loads them.');
-    return poolTestModels(entry2,list2);
-  }
   if(act==='load_models'){
     if(!a.baseUrl||!a.apiKey)return Promise.resolve(a.name+': provider/key not set up, no model list to load.');
     var preset=matchProvider(a.provider);
@@ -4180,7 +3955,7 @@ function siteAccess(args){
       .catch(function(err){return 'Bridge '+b.url+' unreachable: '+(err&&err.message?err.message:'network error');});}
   if(act==='clear_saved_data'){
     try{localStorage.removeItem(STORE_KEY);}catch(e){}
-    agents=[defaultAgent()];providerPool=[];nextId=2;effort='Low';targetId=1;
+    agents=[defaultAgent()];nextId=2;effort='Low';targetId=1;
     histories={1:[]};chatThreads=[];currentChatByAgent={};nextChatId=1;chatHistory=histFor(agents[0]);loadedDraft='';
     if(typeof ask!=='undefined'&&ask)ask.value='';
     renderAgents();renderShelf();renderDrawer();syncComposer();flushState();
@@ -5253,85 +5028,6 @@ function nestFastLightResearch(root){
     kids.forEach(function(d){wrap.appendChild(d);});
   });
 }
-
-/* Provider key pool section in Leader Settings: add a key once, the
-   Leader creates cheap/free employees from it himself. */
-function poolSheetHtml(){
-  var rows=providerPool.map(function(e){
-    var ok=e.modelTests?Object.keys(e.modelTests.results||{})
-      .filter(function(m){return e.modelTests.results[m].status==='ok';}).length:0;
-    var free=e.models.filter(function(m){return m.free;}).length;
-    return '<div class="pool-row"><div style="flex:1;min-width:0"><b>'
-      +esc(e.provider)+'</b> <span class="hint">key masked · '
-      +(e.models.length?e.models.length+' models loaded'
-          +(free?' · '+free+' free':''):'models not loaded yet')
-      +(ok?' · '+ok+' tested working':'')
-      +' · '+agents.filter(function(x){return x.poolId===e.id;}).length
-      +' employees</span></div>'
-      +'<button type="button" class="btn" data-pool-load="'+esc(e.id)+'">Load models</button>'
-      +'<button type="button" class="btn danger" data-pool-remove="'+esc(e.id)+'">Remove</button></div>';
-  }).join('');
-  return '<div class="field" id="poolSection"><label>Provider key pool</label>'
-    +'<div class="hint">Add a provider key once (OpenRouter, Groq, Gemini free tier…). '
-    +'The Main Agent searches/tests its models and creates employees from it himself — '
-    +'you do not add each employee. Keys stay in this browser, masked everywhere.</div>'
-    +(rows||'<div class="hint">Pool is empty.</div>')
-    +'<div class="two"><div class="field"><label for="poolProvider">Provider</label>'
-    +'<select id="poolProvider">'
-    +PROVIDERS.map(function(pr){return '<option>'+esc(pr.name)+'</option>';}).join('')
-    +'<option>Custom</option></select></div>'
-    +'<div class="field"><label for="poolKey">API key</label>'
-    +'<input id="poolKey" type="password" placeholder="Paste provider API key" autocomplete="off"></div></div>'
-    +'<div class="field"><label for="poolBase">Base URL (optional, custom endpoint)</label>'
-    +'<input id="poolBase" placeholder="Auto-filled from provider"></div>'
-    +'<button type="button" class="btn go" id="poolAdd">Add key to pool</button>'
-    +'<div class="hint" id="poolStatus" role="status"></div></div>';
-}
-function wirePoolSheet(){
-  var add=$('poolAdd');if(!add)return;
-  add.onclick=function(){
-    var provider=$('poolProvider').value;
-    var key=cleanKey($('poolKey').value);
-    var preset=matchProvider(provider);
-    var base=$('poolBase').value.trim()||(preset?preset.base:'');
-    var st=$('poolStatus');
-    if(!key){st.textContent='Paste the provider API key first.';return;}
-    if(!base){st.textContent='Custom provider needs a Base URL.';return;}
-    var existing=poolEntryFor(provider);
-    if(existing&&existing.baseUrl===base){
-      existing.apiKey=key;existing.models=[];existing.modelsAt=0;
-      existing.modelTests=null;
-      agents.forEach(function(x){if(x.poolId===existing.id)x.apiKey=key;});
-      saveState();st.textContent=provider+' pool key updated.';
-    }else{
-      providerPool.push({id:'pool-'+Date.now().toString(36)
-        +Math.random().toString(16).slice(2,6),
-        provider:provider,baseUrl:base,apiKey:key,models:[],
-        modelsAt:0,modelTests:null,addedAt:Date.now()});
-      saveState();st.textContent=provider+' added to pool. '
-        +'Tell the Main Agent to search/test its models and create employees.';
-    }
-    var sheetAgentNow=sheetAgent;
-    openSheet(sheetAgentNow,'all');
-    var st2=$('poolStatus');
-    if(st2)st2.textContent=provider+' pool saved. Tell the Main Agent: '
-      +'check the '+provider+' pool models, test the good free/cheap ones, '
-      +'and create employees from them.';
-  };
-  Array.prototype.forEach.call(document.querySelectorAll('[data-pool-remove]'),
-    function(b){b.onclick=function(){
-      providerPool=providerPool.filter(function(e){return e.id!==b.dataset.poolRemove;});
-      saveState();openSheet(sheetAgent,'all');};});
-  Array.prototype.forEach.call(document.querySelectorAll('[data-pool-load]'),
-    function(b){b.onclick=function(){
-      var entry=providerPool.filter(function(e){return e.id===b.dataset.poolLoad;})[0];
-      if(!entry)return;
-      b.disabled=true;b.textContent='Loading…';
-      poolLoadModels(entry).then(function(msg){
-        openSheet(sheetAgent,'all');
-        var st=$('poolStatus');if(st)st.textContent=msg.split('\n')[0];
-      });};});
-}
 function openSheet(a,focus,isNew){
   sheetAgent=a;sheetIsNew=!!isNew;
   $('sheet').innerHTML=
@@ -5371,7 +5067,6 @@ function openSheet(a,focus,isNew){
         +'<div class="field"><label for="fChat">Own chatbot link</label><div class="link-row"><input id="fChat" value="'+esc(a.chatLink)+'" placeholder="Link to its separate chatbot">'
         +'<button type="button" class="fetch-btn link-test-btn" id="testLinkBtn">'+icon('check')+'Test chatbot link</button></div>'
         +'<div class="link-test-status" id="linkTestStatus">Check this chatbot link is connected to '+esc(a.name)+' before saving.</div></div>')
-    +(a.leader?poolSheetHtml():'')
     +'<div class="actions sheet-actions-fixed">'
     +(a.leader?'':'<button type="button" class="btn danger" id="sheetRemove">'+icon('trash')+'Remove</button>')
     +'<button type="button" class="btn" id="sheetCancel">Cancel</button>'
@@ -5380,7 +5075,6 @@ function openSheet(a,focus,isNew){
   setView('settings');mainEl.scrollTop=0;
   var sheetEl=$('sheet');sheetEl.classList.remove('slide-in');void sheetEl.offsetWidth;sheetEl.classList.add('slide-in');sheetEl.addEventListener('animationend',function(){sheetEl.classList.remove('slide-in');},{once:true});
   $('sheetClose').onclick=closeSheet;$('sheetCancel').onclick=closeSheet;
-  if(a.leader)wirePoolSheet();
 
   /* --- auto-config: provider name -> endpoint; API key -> live model dropdown --- */
   var preset=matchProvider(a.provider),autoBase=a.baseUrl||'',fetchSeq=0,fetchTimer=null;
@@ -9603,9 +9297,6 @@ function manifest(){
       info:'No workspace/files/terminal connected yet. AWS workspace is the final phase; until then artifacts, blackboard and event export/import are the shared store and sync path.'},
     bridge:bridge?{configured:true,url:bridge.url,lastError:archState.lastBridgeError||null}
       :{configured:false,state:'not set',lastError:archState.lastBridgeError||null},
-    providerPool:(typeof providerPool!=='undefined'?providerPool:[]).map(function(e){
-      return (typeof poolMasked==='function')?poolMasked(e)
-        :{provider:e.provider,apiKey:'masked (set)'};}),
     artifacts:archArtifacts.length,blackboardPosts:archBB.posts.length,
     peerMessages:archBB.peer.length,
     sync:{state:archSyncState(typeof navigator==='undefined'||navigator.onLine!==false,

@@ -84,7 +84,6 @@ private fun MultiAgentRootApp(
     val mcpServers by vm.mcpServers.collectAsStateWithLifecycle()
     val pipelineRuns by vm.pipelineRuns.collectAsStateWithLifecycle()
     val eventLog by vm.eventLog.collectAsStateWithLifecycle()
-    val providerPool by vm.providerPool.collectAsStateWithLifecycle()
     val activeThreadId by vm.activeThreadId.collectAsStateWithLifecycle()
     val activeAgentId by vm.activeAgentId.collectAsStateWithLifecycle()
     val currentMessages by vm.currentMessages.collectAsStateWithLifecycle()
@@ -301,9 +300,6 @@ private fun MultiAgentRootApp(
                                 onStartOrStopBatchTest = { draft, models ->
                                     vm.startOrStopBatchModelTest(draft, models)
                                 },
-                                providerPool = providerPool,
-                                onAddToPool = { provider, key, base -> vm.addToProviderPool(provider, key, base) },
-                                onRemoveFromPool = { vm.removeFromProviderPool(it) },
                                 onSave = { updated ->
                                     vm.saveAgentConfig(updated)
                                     navController.popBackStack()
