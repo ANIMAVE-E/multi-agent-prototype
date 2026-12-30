@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -218,7 +219,7 @@ fun AgentSettingsScreen(
                     top = statusTop + 66.dp,
                     bottom = 12.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
             // Header
             item(key = "header") {
@@ -440,13 +441,13 @@ fun AgentSettingsScreen(
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+                                            modifier = Modifier.padding(start = 9.dp, end = 5.dp, top = 4.dp, bottom = 4.dp)
                                         ) {
                                             Text(
                                                 text = pm.modelId,
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     fontFamily = JetBrainsMonoFamily,
-                                                    fontSize = 11.5.sp
+                                                    fontSize = 11.sp
                                                 ),
                                                 color = if (active) semantic.amber else semantic.textPrimary,
                                                 maxLines = 1,
@@ -456,8 +457,7 @@ fun AgentSettingsScreen(
                                             Box(
                                                 contentAlignment = Alignment.Center,
                                                 modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .size(20.dp)
+                                                    .size(18.dp)
                                                     .clip(CircleShape)
                                                     .clickable { onToggleModelPinned(agent.id, pm.modelId, false) }
                                             ) {
@@ -465,7 +465,7 @@ fun AgentSettingsScreen(
                                                     imageVector = Icons.Outlined.Close,
                                                     contentDescription = "Remove ${pm.modelId} from picker",
                                                     tint = semantic.textSecondary,
-                                                    modifier = Modifier.size(14.dp)
+                                                    modifier = Modifier.size(12.dp)
                                                 )
                                             }
                                         }
@@ -560,8 +560,8 @@ fun AgentSettingsScreen(
             if (workingModels.isNotEmpty()) {
                 item(key = "highlights") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth().height(88.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         bestOverallModel?.let { best ->
                             HighlightModelCard(
@@ -570,7 +570,7 @@ fun AgentSettingsScreen(
                                 latencyMs = best.latencyMs,
                                 isSelected = selectedModel == best.modelId,
                                 onClick = { selectedModel = best.modelId },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                         }
                         fastestModel?.let { fast ->
@@ -580,7 +580,7 @@ fun AgentSettingsScreen(
                                 latencyMs = fast.latencyMs,
                                 isSelected = selectedModel == fast.modelId,
                                 onClick = { selectedModel = fast.modelId },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                         }
                     }
@@ -720,14 +720,14 @@ fun AgentSettingsScreen(
                         }
 
                         DarkSurfaceCard(
-                            cornerRadius = 18.dp,
-                            contentPadding = PaddingValues(12.dp)
+                            cornerRadius = 16.dp,
+                            contentPadding = PaddingValues(10.dp)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { expandedGroups[category] = !isExpanded }
-                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                                    .padding(horizontal = 4.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -739,7 +739,7 @@ fun AgentSettingsScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         color = semantic.inputContainer,
                                         border = BorderStroke(1.dp, semantic.borderSubtle),
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.size(26.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
@@ -753,7 +753,7 @@ fun AgentSettingsScreen(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
                                         text = category,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
                                         color = semantic.textPrimary
                                     )
                                 }
@@ -770,14 +770,14 @@ fun AgentSettingsScreen(
                                             text = "✓ $catWorking · × $catFailed",
                                             style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                                             color = semantic.textSecondary,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(9.dp),
                                         color = semantic.inputContainer,
                                         border = BorderStroke(1.dp, semantic.borderSubtle),
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(24.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
@@ -793,8 +793,8 @@ fun AgentSettingsScreen(
 
                             AnimatedVisibility(visible = isExpanded) {
                                 Column(
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(top = 8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 6.dp)
                                 ) {
                                     catModels
                                         .sortedWith(compareBy({ it.testStatus != "WORKING" }, { it.latencyMs ?: Long.MAX_VALUE }))
@@ -949,19 +949,19 @@ private fun HighlightModelCard(
         border = BorderStroke(1.dp, if (isSelected) semantic.amber else semantic.borderSubtle),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp),
                 color = semantic.textPrimary,
                 maxLines = 2
             )
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = modelId,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, fontSize = 11.sp),
                 color = semantic.textSecondary,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(5.dp))
@@ -988,13 +988,13 @@ private fun GroupedModelCard(
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = bgColor,
         border = BorderStroke(1.dp, borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1008,7 +1008,7 @@ private fun GroupedModelCard(
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
+                            fontSize = 13.sp
                         ),
                         color = semantic.textPrimary,
                         maxLines = 1,
@@ -1021,7 +1021,7 @@ private fun GroupedModelCard(
                         StatusBadge("FASTEST", semantic.green, semantic.greenContainer)
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1033,14 +1033,18 @@ private fun GroupedModelCard(
                         borderColor = semantic.amber.copy(alpha = 0.55f)
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+                if (model.description.isNotBlank() || model.testStatus == "FAILED" || model.testStatus == "TIMEOUT") {
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = if (model.testStatus == "FAILED" || model.testStatus == "TIMEOUT") {
                         "Error: ${model.errorCode ?: model.testStatus}"
                     } else model.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (model.testStatus == "FAILED" || model.testStatus == "TIMEOUT") semantic.red else semantic.textSecondary
+                    color = if (model.testStatus == "FAILED" || model.testStatus == "TIMEOUT") semantic.red else semantic.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
+                }
             }
 
             Spacer(modifier = Modifier.width(6.dp))
@@ -1067,7 +1071,7 @@ private fun GroupedModelCard(
                 }
                 IconButton(
                     onClick = onTogglePinned,
-                    modifier = Modifier.testTag("model_pin_btn_${model.modelId}")
+                    modifier = Modifier.size(36.dp).testTag("model_pin_btn_${model.modelId}")
                 ) {
                     Icon(
                         imageVector = if (model.inPicker) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
@@ -1095,9 +1099,9 @@ private fun StatusBadge(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.6.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.5.sp),
             color = textColor,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
         )
     }
 }

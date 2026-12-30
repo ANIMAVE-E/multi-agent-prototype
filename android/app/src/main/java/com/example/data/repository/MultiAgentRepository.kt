@@ -329,9 +329,9 @@ class MultiAgentRepository(
         AgentToolDefinition("plan_pipeline","Split work into DAG Contract Packs and validate dependencies/cycles/critical path.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}}},"required":["tasks"]}"""),
         AgentToolDefinition("run_pipeline","Execute a validated DAG pipeline in parallel with locks, checker retries, cache.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""),
         AgentToolDefinition("site_access","Read full app access information: agents (keys masked), models, MCP servers, threads.", """{"type":"object","properties":{},"required":[]}"""),
-        AgentToolDefinition("show_output","Show output in universal in-chat window: diagram/chart/table/code/html/image/video.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
-        AgentToolDefinition("draw_diagram","Draw a diagram in the in-chat output window.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
-        AgentToolDefinition("draw_chart","Draw a chart in the in-chat output window.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
+        AgentToolDefinition("show_output","Show output in the universal in-chat window: diagram/chart/table/code/html/image/video. For kind=diagram, content is node/edge lines (see draw_diagram). The window is only a viewpoint: output can be any size, user pans/zooms 10-1000%, nothing is fitted or cut.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
+        AgentToolDefinition("draw_diagram","Draw a diagram in the in-chat diagram window. Content format: one node/edge per line, e.g. A[Title|detail line] -->|wire label| B{Decision?} and B --> C[Next|detail]. Rich cards with title+detail, labelled wires, diamond for decisions. The window is only a viewpoint, never a limit: draw freely at full scale, however big, any direction; user pans/zooms 10-1000%. Mermaid or ASCII text in chat does not render as a diagram; this tool does.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
+        AgentToolDefinition("draw_chart","Draw a chart in the in-chat output window. Content: label:value lines.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
         AgentToolDefinition("app_action","Control the app itself: delete_chat (current or threadId), new_chat, clear_chat, open_section (chat/employees/monitor/mcp/guide), open_settings (employee name or main), set_own_model, set_own_effort.", """{"type":"object","properties":{"action":{"type":"string","enum":["delete_chat","new_chat","clear_chat","open_section","open_settings","set_own_model","set_own_effort"]},"threadId":{"type":"string"},"section":{"type":"string"},"employee":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"}},"required":["action"]}"""),
         AgentToolDefinition("mcp_call","Call a tool on a connected MCP server.", """{"type":"object","properties":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object","properties":{}}},"required":["server","tool"]}""")
     )
@@ -378,6 +378,8 @@ class MultiAgentRepository(
                 append("\nAccess: Leader is $leaderName.")
                 if (activeAgent.persona.isNotBlank()) append(" Persona: ${activeAgent.persona.trim()}.")
                 if (activeAgent.customContext.isNotBlank()) append(" Context: ${activeAgent.customContext.trim()}.")
+                append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output; mermaid or ASCII text does not render. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms.")
+                append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output; mermaid or ASCII text does not render. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms.")
             }
         }
 
@@ -629,12 +631,17 @@ class MultiAgentRepository(
 
                         "show_output" -> {
                             val argsObj = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
-                            diagramJson = JSONObject()
-                                .put("kind", argsObj.optString("kind", "diagram"))
-                                .put("title", argsObj.optString("title"))
-                                .put("content", argsObj.optString("content"))
-                                .put("url", argsObj.optString("url"))
-                                .toString()
+                            diagramJson = if (argsObj.optString("kind", "diagram") == "diagram") {
+                                MermaidDiagram.diagramJsonFromToolContent(argsObj.optString("content"), argsObj.optString("title"))
+                                    ?: JSONObject().put("kind", "diagram").put("title", argsObj.optString("title")).put("content", argsObj.optString("content")).put("url", argsObj.optString("url")).toString()
+                            } else {
+                                JSONObject()
+                                    .put("kind", argsObj.optString("kind", "diagram"))
+                                    .put("title", argsObj.optString("title"))
+                                    .put("content", argsObj.optString("content"))
+                                    .put("url", argsObj.optString("url"))
+                                    .toString()
+                            }
                             JSONObject().put("success", true).put("shown", argsObj.optString("kind", "diagram")).toString()
                         }
 
@@ -734,7 +741,12 @@ class MultiAgentRepository(
                         "draw_diagram", "draw_chart" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val kind = if (toolReq.name == "draw_chart") "chart" else "diagram"
-                            diagramJson = JSONObject().put("kind", kind).put("title", a.optString("title")).put("content", a.optString("content")).put("url", "").toString()
+                            diagramJson = if (kind == "diagram") {
+                                MermaidDiagram.diagramJsonFromToolContent(a.optString("content"), a.optString("title"))
+                                    ?: JSONObject().put("kind", kind).put("title", a.optString("title")).put("content", a.optString("content")).put("url", "").toString()
+                            } else {
+                                JSONObject().put("kind", kind).put("title", a.optString("title")).put("content", a.optString("content")).put("url", "").toString()
+                            }
                             JSONObject().put("success", true).put("shown", kind).toString()
                         }
                         "mcp_call" -> {
@@ -843,6 +855,15 @@ class MultiAgentRepository(
                 lastPingLatencyMs = primaryRes.latencyMs
             )
         )
+
+        // Bug 18 hard fallback: raw mermaid/ASCII diagram text -> diagram window card,
+        // raw dump stripped from visible text. Applies to Leader and Employees.
+        if (diagramJson.isNullOrBlank() && MermaidDiagram.containsMermaid(finalContent)) {
+            MermaidDiagram.parseReply(finalContent)?.let { parsed ->
+                diagramJson = MermaidDiagram.toDiagramJson(parsed)
+                if (parsed.cleanedText.isNotBlank()) finalContent = parsed.cleanedText
+            }
+        }
 
         val replyMsg = ChatMessageEntity(
             id = UUID.randomUUID().toString(),

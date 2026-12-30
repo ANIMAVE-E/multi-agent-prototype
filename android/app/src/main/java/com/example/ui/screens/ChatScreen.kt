@@ -94,6 +94,18 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import com.example.data.repository.MermaidDiagram
+import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.R
 import com.example.data.local.AgentEntity
 import com.example.data.local.ChatMessageEntity
@@ -1164,8 +1176,21 @@ private fun MessageBubbleItem(
                                 modifier = Modifier.padding(bottom = 10.dp)
                             )
                         }
+                        val legacyDiagram = remember(message.content, message.diagramJson) {
+                            if (message.diagramJson.isNullOrBlank() && MermaidDiagram.containsMermaid(message.content)) {
+                                MermaidDiagram.parseReply(message.content)
+                            } else null
+                        }
+                        if (legacyDiagram != null) {
+                            DiagramWindow(
+                                title = "",
+                                nodes = legacyDiagram.nodes,
+                                edges = legacyDiagram.edges,
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            )
+                        }
                         FormattedMarkdownText(
-                            markdown = message.content,
+                            markdown = legacyDiagram?.cleanedText?.ifBlank { message.content } ?: message.content,
                             textColor = semantic.textPrimary,
                             mutedColor = semantic.textSecondary
                         )
@@ -1204,6 +1229,44 @@ private fun UniversalOutputWindow(outputJson: String, modifier: Modifier = Modif
     val title = parsed.optString("title")
     val content = parsed.optString("content")
     val url = parsed.optString("url")
+    if (kind == "diagram") {
+        val nodesArr = parsed.optJSONArray("nodes")
+        if (nodesArr != null && nodesArr.length() > 0) {
+            val edgesArr = parsed.optJSONArray("edges") ?: org.json.JSONArray()
+            val nodes = remember(outputJson) {
+                buildList {
+                    for (i in 0 until nodesArr.length()) {
+                        val o = nodesArr.optJSONObject(i) ?: continue
+                        add(
+                            MermaidDiagram.Node(
+                                id = o.optString("id"),
+                                title = o.optString("title").ifBlank { o.optString("id") },
+                                detail = o.optString("detail"),
+                                shape = o.optString("shape", "box"),
+                                layer = o.optInt("layer", 0)
+                            )
+                        )
+                    }
+                }
+            }
+            val edges = remember(outputJson) {
+                buildList {
+                    for (i in 0 until edgesArr.length()) {
+                        val e = edgesArr.optJSONObject(i) ?: continue
+                        add(MermaidDiagram.Edge(e.optString("from"), e.optString("to"), e.optString("label")))
+                    }
+                }
+            }
+            DiagramWindow(title = title, nodes = nodes, edges = edges, modifier = modifier)
+            return
+        }
+        // Diagram content that arrived as mermaid/flowchart text: parse and draw it.
+        val fromText = remember(content) { MermaidDiagram.diagramJsonFromToolContent(content, title) }
+        if (fromText != null) {
+            UniversalOutputWindow(outputJson = fromText, modifier = modifier)
+            return
+        }
+    }
     Surface(shape = RoundedCornerShape(14.dp), color = semantic.inputContainer,
         border = BorderStroke(1.dp, semantic.borderSubtle), modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1215,6 +1278,270 @@ private fun UniversalOutputWindow(outputJson: String, modifier: Modifier = Modif
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontFamily = if (kind == "table" || kind == "code" || kind == "html") JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
                         fontSize = 13.sp, lineHeight = 19.sp))
+            }
+        }
+    }
+}
+
+/**
+ * In-chat diagram window (bug 18). Clean architecture-map look: warm dotted
+ * canvas #F6F2E9, panel #FFFCF6, ink, accent #B9481F, coloured node fills.
+ * The window is only a viewpoint: the diagram is laid out at full scale,
+ * however big, and the user pans / pinch-zooms (10%-1000%) to view it.
+ * Nothing is fitted, cramped or cut. Diagram only - the only controls are
+ * small icon-only view controls (font, labels, lens, return).
+ */
+@Composable
+private fun DiagramWindow(
+    title: String,
+    nodes: List<MermaidDiagram.Node>,
+    edges: List<MermaidDiagram.Edge>,
+    modifier: Modifier = Modifier
+) {
+    val isDark = MultiAgentThemeTokens.semantic.isDark
+    val canvasBg = if (isDark) Color(0xFF161410) else Color(0xFFF6F2E9)
+    val dotColor = if (isDark) Color(0xFF2E2A21) else Color(0xFFDDD6C7)
+    val panel = if (isDark) Color(0xFF211D17) else Color(0xFFFFFCF6)
+    val border = if (isDark) Color(0xFF3D372C) else Color(0xFFD9D1C3)
+    val ink = if (isDark) Color(0xFFF7F1E3) else Color(0xFF141312)
+    val muted = if (isDark) Color(0xFFC9BFA9) else Color(0xFF5C574F)
+    val accent = if (isDark) Color(0xFFFF8A50) else Color(0xFFB9481F)
+
+    val nodeW = 176.dp
+    val layerGap = 158.dp
+    val colGap = 204.dp
+    val layers = remember(nodes) { nodes.groupBy { it.layer }.entries.sortedBy { it.key }.map { it.value } }
+    val maxCols = layers.maxOfOrNull { it.size } ?: 1
+    val contentW = colGap * maxCols + 32.dp
+    val contentH = layerGap * layers.size + 32.dp
+    fun nodeHeight(n: MermaidDiagram.Node) = if (n.detail.isBlank()) 62.dp else 88.dp
+    val positions = remember(nodes) {
+        buildMap {
+            layers.forEachIndexed { li, layerNodes ->
+                val rowW = colGap * layerNodes.size
+                val startX = (contentW - rowW) / 2 + 14.dp
+                layerNodes.forEachIndexed { ni, n ->
+                    put(n.id, (startX + colGap * ni) to (16.dp + layerGap * li))
+                }
+            }
+        }
+    }
+
+    var scale by remember(nodes) { mutableStateOf(1f) }
+    var offset by remember(nodes) { mutableStateOf(Offset.Zero) }
+    var showLabels by remember { mutableStateOf(true) }
+    var bigFont by remember { mutableStateOf(false) }
+    var windowSize by remember { mutableStateOf(Size.Zero) }
+    val baseDensityValue = androidx.compose.ui.platform.LocalDensity.current.density
+
+    Surface(
+        shape = RoundedCornerShape(14.dp), color = canvasBg,
+        border = BorderStroke(1.dp, border),
+        modifier = modifier.fillMaxWidth().testTag("chat_diagram_window")
+    ) {
+        Column {
+            // Slim visual header: title + icon-only view controls (mobile).
+            Row(
+                modifier = Modifier.fillMaxWidth().background(panel)
+                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("◆", color = panel, fontSize = 11.sp)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = title.ifBlank { "Diagram" },
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = SpaceGroteskFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
+                    ),
+                    color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { bigFont = !bigFont }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Outlined.TextFields, contentDescription = "Font size",
+                        tint = if (bigFont) accent else muted, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { showLabels = !showLabels }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Outlined.Label, contentDescription = "Wire labels",
+                        tint = if (showLabels) accent else muted, modifier = Modifier.size(18.dp))
+                }
+                IconButton(
+                    onClick = {
+                        // Lens: view the whole diagram (viewpoint only, layout unchanged).
+                        if (windowSize.width > 0 && contentW.value > 0) {
+                            val fit = minOf(
+                                windowSize.width / (contentW.value * baseDensityValue),
+                                windowSize.height / (contentH.value * baseDensityValue)
+                            ).coerceIn(0.1f, 10f)
+                            scale = fit; offset = Offset.Zero
+                        }
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(Icons.Outlined.Search, contentDescription = "View whole diagram",
+                        tint = muted, modifier = Modifier.size(18.dp))
+                }
+                IconButton(
+                    onClick = { scale = 1f; offset = Offset.Zero },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(Icons.Outlined.RestartAlt, contentDescription = "Return to start view",
+                        tint = muted, modifier = Modifier.size(18.dp))
+                }
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
+                    .onSizeChanged { windowSize = Size(it.width.toFloat(), it.height.toFloat()) }
+                    .pointerInput(nodes) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(0.1f, 10f)
+                            offset += pan
+                        }
+                    }
+            ) {
+                // Vector-sharp zoom: content is re-laid-out/redrawn at the zoom
+                // density instead of bitmap-scaling a layer, so letters, boxes
+                // and circles stay crisp at any zoom (10%-1000%).
+                val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides
+                        androidx.compose.ui.unit.Density(baseDensity.density * scale, baseDensity.fontScale)
+                ) {
+                Box(
+                    modifier = Modifier.size(contentW, contentH)
+                        .graphicsLayer {
+                            translationX = offset.x; translationY = offset.y
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        }
+                        .drawBehind {
+                            val step = 22.dp.toPx()
+                            var x = step / 2
+                            while (x < size.width) {
+                                var y = step / 2
+                                while (y < size.height) {
+                                    drawCircle(dotColor, radius = 1.4.dp.toPx(), center = Offset(x, y))
+                                    y += step
+                                }
+                                x += step
+                            }
+                        }
+                ) {
+                    // Orthogonal labelled wires.
+                    Canvas(modifier = Modifier.size(contentW, contentH)) {
+                        val wire = if (isDark) Color(0xFFA79B84) else Color(0xFF8A8172)
+                        edges.forEach { e ->
+                            val from = positions[e.from] ?: return@forEach
+                            val to = positions[e.to] ?: return@forEach
+                            val fromNode = nodes.firstOrNull { it.id == e.from }
+                            val x1 = (from.first + nodeW / 2).toPx()
+                            val y1 = (from.second + (fromNode?.let { nodeHeight(it) } ?: 62.dp)).toPx()
+                            val x2 = (to.first + nodeW / 2).toPx()
+                            val y2 = to.second.toPx()
+                            val midY = (y1 + y2) / 2
+                            val path = Path().apply {
+                                moveTo(x1, y1); lineTo(x1, midY); lineTo(x2, midY); lineTo(x2, y2)
+                            }
+                            drawPath(path, wire, style = Stroke(width = 1.6.dp.toPx()))
+                            // Arrowhead at target.
+                            val ah = 7.dp.toPx()
+                            val dir = if (y2 >= y1) 1f else -1f
+                            drawPath(
+                                Path().apply {
+                                    moveTo(x2, y2)
+                                    lineTo(x2 - ah * 0.6f, y2 - ah * dir)
+                                    lineTo(x2 + ah * 0.6f, y2 - ah * dir)
+                                    close()
+                                },
+                                accent
+                            )
+                            drawCircle(accent, radius = 2.4.dp.toPx(), center = Offset(x1, y1))
+                        }
+                    }
+                    // Wire labels.
+                    if (showLabels) {
+                        edges.filter { it.label.isNotBlank() }.forEach { e ->
+                            val from = positions[e.from] ?: return@forEach
+                            val to = positions[e.to] ?: return@forEach
+                            val midX = (from.first + to.first) / 2 + nodeW / 2
+                            val midY = (from.second + to.second) / 2 + 36.dp
+                            Surface(
+                                shape = RoundedCornerShape(6.dp), color = panel,
+                                border = BorderStroke(1.dp, border),
+                                modifier = Modifier.offset(x = midX - 34.dp, y = midY)
+                                    .widthIn(max = 110.dp)
+                            ) {
+                                Text(
+                                    e.label, color = muted, fontSize = 10.sp,
+                                    fontFamily = JetBrainsMonoFamily, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    // Node cards.
+                    nodes.forEach { n ->
+                        val pos = positions[n.id] ?: return@forEach
+                        val (fill, stroke) = if (isDark) when (n.shape) {
+                            "diamond" -> Color(0xFF4A3A10) to Color(0xFFFFC94D)
+                            "circle" -> Color(0xFF33255E) to Color(0xFFB197FC)
+                            "round" -> Color(0xFF173D24) to Color(0xFF69DB7C)
+                            else -> when (kotlin.math.abs(n.id.hashCode()) % 3) {
+                                0 -> Color(0xFF4D2A12) to Color(0xFFFFA94D)
+                                1 -> panel to Color(0xFF6B6152)
+                                else -> Color(0xFF12314D) to Color(0xFF74C0FC)
+                            }
+                        } else when (n.shape) {
+                            "diamond" -> Color(0xFFFFEC99) to Color(0xFFF08C00)
+                            "circle" -> Color(0xFFE5DBFF) to Color(0xFF6741D9)
+                            "round" -> Color(0xFFD3F9D8) to Color(0xFF2B8A3E)
+                            else -> when (kotlin.math.abs(n.id.hashCode()) % 3) {
+                                0 -> Color(0xFFFFD8A8) to Color(0xFFD9480F)
+                                1 -> panel to Color(0xFFC4B9A6)
+                                else -> Color(0xFFE7F5FF) to Color(0xFF1971C2)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(if (n.shape == "diamond") 6.dp else 12.dp),
+                            color = fill, border = BorderStroke(1.4.dp, stroke),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.offset(x = pos.first, y = pos.second)
+                                .width(nodeW).height(nodeHeight(n))
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (n.shape == "diamond") {
+                                        Text("◆ ", color = accent, fontSize = 11.sp)
+                                    }
+                                    Text(
+                                        n.title, color = ink,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = SpaceGroteskFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = if (bigFont) 15.sp else 13.sp,
+                                            lineHeight = if (bigFont) 19.sp else 17.sp
+                                        ),
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (n.detail.isNotBlank()) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        n.detail, color = muted,
+                                        fontSize = if (bigFont) 12.5.sp else 11.sp,
+                                        lineHeight = if (bigFont) 16.sp else 14.sp,
+                                        maxLines = 3, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                }
             }
         }
     }
