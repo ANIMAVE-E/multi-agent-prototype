@@ -326,14 +326,14 @@ class MultiAgentRepository(
     }
 
     internal fun mainAgentTools(): List<AgentToolDefinition> = listOf(
-        AgentToolDefinition("create_employee","Create a new Employee agent in this app. Use when user asks to create/add an employee. Defaults inherit Leader provider/model/key if not given.", """{"type":"object","properties":{"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High"]},"chatbotLink":{"type":"string"}},"required":["name"]}"""),
+        AgentToolDefinition("create_employee","Create a new Employee agent in this app. Use when user asks to create/add an employee. Defaults inherit Leader provider/model/key if not given.", """{"type":"object","properties":{"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["name"]}"""),
         AgentToolDefinition("update_employee","Update an existing Employee (name/persona/context/provider/model/effort/chatbotLink).", """{"type":"object","properties":{"employee":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"chatbotLink":{"type":"string"}},"required":["employee"]}"""),
         AgentToolDefinition("delete_employee","Delete an Employee by name. Leader cannot be deleted.", """{"type":"object","properties":{"employee":{"type":"string"}},"required":["employee"]}"""),
         AgentToolDefinition("give_task_to_agent","Assign a single task directly to a configured Employee.", """{"type":"object","properties":{"employee":{"type":"string"},"task":{"type":"string"},"tier":{"type":"string","enum":["FAST","POWER","SPECIALIST"]},"modelOverride":{"type":"string"},"effortOverride":{"type":"string"}},"required":["employee","task"]}"""),
         AgentToolDefinition("plan_pipeline","Split work into DAG Contract Packs and validate dependencies/cycles/critical path.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}}},"required":["tasks"]}"""),
         AgentToolDefinition("run_pipeline","Execute a validated DAG pipeline in parallel with locks, checker retries, cache.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""),
         AgentToolDefinition("site_access","Read full app access information: agents (keys masked), models, MCP servers, threads.", """{"type":"object","properties":{},"required":[]}"""),
-        AgentToolDefinition("show_output","Show output in the universal in-chat window: diagram/chart/table/code/html/image/video. For kind=diagram, content is node/edge lines (see draw_diagram); arrow-chain/mermaid text in chat does not render, this tool does. The window is only a viewpoint: output can be any size, user pans/zooms 10-1000%, nothing is fitted or cut.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
+        AgentToolDefinition("show_output","Show output in the universal in-chat window: diagram/chart/table/code/html/react/image/video. For kind=diagram, content is node/edge lines (see draw_diagram); arrow-chain/mermaid text in chat does not render, this tool does. For a web page/website/landing page/UI page request, call this with kind=html and content = one complete self-contained HTML file (inline CSS+JS) in the same turn; that renders a real live preview card with Preview/Code toggle. kind=react with a full component also renders. Code dumped in chat text or describing a page does not create a page. The window is only a viewpoint: output can be any size, user pans/zooms 10-1000%, nothing is fitted or cut.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
         AgentToolDefinition("draw_diagram","Draw a diagram in the in-chat diagram window. Content format: one node/edge per line, e.g. A[Title|detail line] -->|wire label| B{Decision?} and B --> C[Next|detail]. Rich cards with title+detail, labelled wires, diamond for decisions. The window is only a viewpoint, never a limit: draw freely at full scale, however big, any direction; user pans/zooms 10-1000%. Use whenever user asks draw/make/show diagram/flowchart/architecture, including misspellings like 'dia gram'. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render; never claim rendered in output window without calling this tool.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
         AgentToolDefinition("draw_chart","Draw a chart in the in-chat output window. Content: label:value lines.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
         AgentToolDefinition("app_action","Control the app itself: delete_chat (current or threadId), new_chat, clear_chat, clear_diagram, clear_chart, clear_output (remove diagram/chart/output window card from this chat, text stays), open_section (chat/employees/monitor/mcp/guide), open_settings (employee name or main), set_own_model, set_own_effort.", """{"type":"object","properties":{"action":{"type":"string","enum":["delete_chat","new_chat","clear_chat","clear_diagram","clear_chart","clear_output","open_section","open_settings","set_own_model","set_own_effort"]},"threadId":{"type":"string"},"section":{"type":"string"},"employee":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"}},"required":["action"]}"""),
@@ -379,14 +379,14 @@ class MultiAgentRepository(
                 }
                 " MCP: $mcpList."
             } else ""
-            "$identity\n$empAccess$mcpAccess\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - call draw_diagram in that same turn with node/edge content; that tool call is what renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWork information: For very big work, work is usually done by splitting it into parts, giving parts to employees in parallel where independent, checking each part, and merging into one final result. Small work is usually done directly. This is information about how work is done here."
+            "$identity\n$empAccess$mcpAccess\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - draw_diagram with node/edge content renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWeb page function: when the user asks to create/make/build a web page, website, landing page, React page or UI page, show_output with kind=html and content as one complete self-contained HTML file (inline CSS and JS), or kind=react with the full component, renders the real page in a preview card with Preview/Code icon toggle. Code text in chat alone renders as a code card. Page design is independent of this app: its colours, layout and style belong to the page topic, separate from the app interface.\nWork information: For very big work, work is usually done by splitting it into parts, giving parts to employees in parallel where independent, checking each part, and merging into one final result. Small work is usually done directly. This is information about how work is done here."
         } else {
             buildString {
                 append("Identity: ${activeAgent.name} (${activeAgent.role}, provider: ${activeAgent.provider}, model: ${activeAgent.selectedModel.ifBlank { "unset" }}).")
                 append("\nAccess: Leader is $leaderName.")
                 if (activeAgent.persona.isNotBlank()) append(" Persona: ${activeAgent.persona.trim()}.")
                 if (activeAgent.customContext.isNotBlank()) append(" Context: ${activeAgent.customContext.trim()}.")
-                append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - call draw_diagram in that same turn with node/edge content; that tool call is what renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.")
+                append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - draw_diagram with node/edge content renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWeb page function: when the user asks to create/make/build a web page, website, landing page, React page or UI page, show_output with kind=html and content as one complete self-contained HTML file (inline CSS and JS), or kind=react with the full component, renders the real page in a preview card with Preview/Code icon toggle. Code text in chat alone renders as a code card. Page design is independent of this app: its colours, layout and style belong to the page topic, separate from the app interface.")
                 append("\nTools available to you in this session: draw_diagram, show_output, draw_chart, mcp_call, app_action (clear_diagram/clear_chart/clear_output removes the diagram/chart/output window from this chat).")
             }
         }
@@ -625,6 +625,9 @@ class MultiAgentRepository(
                                         MermaidDiagram.parseReply(empOutcome.content)?.let { parsed ->
                                             diagramJson = MermaidDiagram.toDiagramJson(parsed)
                                         }
+                                    }
+                                    if (diagramJson.isNullOrBlank()) {
+                                        webpageJsonFromReply(empOutcome.content)?.let { diagramJson = it }
                                     }
                                     delegationSummary = "Delegated to ${targetEmp.name} · ${empOutcome.latencyMs}ms"
                                     JSONObject()
@@ -895,6 +898,9 @@ class MultiAgentRepository(
 
         // Hard fallback: raw mermaid/ASCII/arrow-chain diagram text -> diagram window card,
         // raw dump stripped from visible text. Applies to Leader and Employees.
+        if (diagramJson.isNullOrBlank()) {
+            webpageJsonFromReply(finalContent)?.let { diagramJson = it }
+        }
         if (diagramJson.isNullOrBlank() && MermaidDiagram.containsMermaid(finalContent)) {
             MermaidDiagram.parseReply(finalContent)?.let { parsed ->
                 diagramJson = MermaidDiagram.toDiagramJson(parsed)
@@ -922,6 +928,27 @@ class MultiAgentRepository(
             if (replyThreadId == thread.id) db.chatDao().upsertThread(thread.copy(title = updatedTitle, updatedAt = replyMsg.createdAt))
         }
         return SendMessageOutcome(userMsg, replyMsg)
+    }
+
+    /** If a reply contains web page code (fenced html/jsx or raw HTML/React)
+     * but no show_output call was made, build the output-card JSON so the
+     * page still renders as a Preview/Code card. */
+    internal fun webpageJsonFromReply(content: String): String? {
+        val fence = Regex("(?s)```(html|htm|jsx|tsx|react)[ \\t]*\\n?(.*?)(?:```|\\z)", RegexOption.IGNORE_CASE)
+            .find(content)
+        val kind: String
+        val code: String
+        if (fence != null && fence.groupValues[2].isNotBlank()) {
+            kind = if (fence.groupValues[1].lowercase() in setOf("html", "htm")) "html" else "react"
+            code = fence.groupValues[2].trim()
+        } else {
+            val lower = content.lowercase()
+            val htmlIdx = listOf("<!doctype html", "<html").map { lower.indexOf(it) }.filter { it >= 0 }.minOrNull()
+            if (htmlIdx != null) { kind = "html"; code = content.substring(htmlIdx).trim() }
+            else return null
+        }
+        if (code.isBlank()) return null
+        return JSONObject().put("kind", kind).put("title", "Web page").put("content", code).put("url", "").toString()
     }
 
     private data class DirectEmployeeOutcome(
@@ -963,8 +990,8 @@ class MultiAgentRepository(
 
         val sysPrompt = buildString {
             append("Identity: ${resolved.name} (${resolved.role}, model: ${resolved.selectedModel}, effort: ${resolved.thinkingEffort}).\n")
-            append("Leader: $leaderName assigned this task. Deliver a complete result for $leaderName.")
-            append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - call draw_diagram in that same turn with node/edge content; that tool call is what renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.")
+            append("Leader: $leaderName assigned this task. Result goes to $leaderName.")
+            append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - draw_diagram with node/edge content renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWeb page function: when the user asks to create/make/build a web page, website, landing page, React page or UI page, show_output with kind=html and content as one complete self-contained HTML file (inline CSS and JS), or kind=react with the full component, renders the real page in a preview card with Preview/Code icon toggle. Code text in chat alone renders as a code card. Page design is independent of this app: its colours, layout and style belong to the page topic, separate from the app interface.")
             if (resolved.persona.isNotBlank()) append("\nPersona: ${resolved.persona.trim()}")
             if (resolved.customContext.isNotBlank()) append("\nContext: ${resolved.customContext.trim()}")
         }

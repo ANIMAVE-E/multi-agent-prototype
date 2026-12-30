@@ -401,8 +401,8 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                         else -> inputArr.put(JSONObject().put("role",turn.role).put("content",turn.content))
                     }
                 }
-                val ev = when (effort.trim().lowercase()) { "medium"->"medium"; "high","max"->"high"; "none"->"none"; else->"low" }
-                val floors = mapOf("low" to 2500, "medium" to 4000, "high" to 8000, "none" to 2500)
+                val ev = when (effort.trim().lowercase()) { "medium"->"medium"; "high"->"high"; "max"->"xhigh"; "none"->"none"; else->"low" }
+                val floors = mapOf("low" to 2500, "medium" to 4000, "high" to 8000, "xhigh" to 16000, "none" to 2500)
                 JSONObject()
                     .put("model", modelId.trim())
                     .put("input", inputArr)
@@ -454,9 +454,13 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                     .put("messages", messagesArr)
                     .apply {
                         if (maxTokens > 0) put("max_tokens", maxTokens)
-                        val ev = when (effort.trim().lowercase()) { "medium" -> "medium"; "high", "max" -> "high"; "none" -> null; else -> "low" }
                         val pname = ProviderPresets.findByName(provider)?.name ?: provider
-                        if (ev != null && pname in listOf("OpenAI", "xAI Grok", "OpenRouter", "Google Gemini")) {
+                        val ev = when (effort.trim().lowercase()) {
+                            "medium" -> "medium"; "high" -> "high"
+                            "max" -> if (pname in listOf("OpenAI", "OpenRouter")) "xhigh" else "high"
+                            "none" -> null; else -> "low"
+                        }
+                        if (ev != null && pname in listOf("OpenAI", "xAI Grok", "OpenRouter", "Google Gemini", "Groq", "DeepSeek")) {
                             put("reasoning_effort", ev)
                         }
                         if (tools.isNotEmpty()) {
@@ -521,7 +525,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                         }
                     }
                 }
-                val aBudget = when (effort.trim().lowercase()) { "medium" -> 4096; "high", "max" -> 8192; "none" -> 0; else -> 1024 }
+                val aBudget = when (effort.trim().lowercase()) { "medium" -> 4096; "high" -> 8192; "max" -> 16384; "none" -> 0; else -> 1024 }
                 val aMax = if (maxTokens > 0) maxTokens else aBudget + 2048
                 JSONObject()
                     .put("model", modelId.trim())
@@ -589,9 +593,18 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                         }
                     }
                 }
+                val gBudget = when (effort.trim().lowercase()) { "medium" -> 4096; "high" -> 8192; "max" -> 16384; "none" -> 0; else -> 1024 }
                 JSONObject()
                     .put("contents", contentsArr)
-                    .apply { if (maxTokens > 0) put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens)) }
+                    .apply {
+                        val gen = JSONObject()
+                        if (maxTokens > 0) gen.put("maxOutputTokens", maxTokens)
+                        else if (gBudget > 0) gen.put("maxOutputTokens", gBudget + 2048)
+                        if (effort.trim().lowercase() != "none") {
+                            gen.put("thinkingConfig", JSONObject().put("thinkingBudget", gBudget))
+                        }
+                        if (gen.length() > 0) put("generationConfig", gen)
+                    }
                     .apply {
                         if (systemText.isNotBlank()) {
                             put(
@@ -672,13 +685,13 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                 if (!response.isSuccessful) {
                     if ((response.code == 400 || response.code == 422) &&
                         listOf("reasoning", "effort", "thinking", "budget", "max_tokens", "max_output_tokens").any { raw.contains(it, ignoreCase = true) }) {
-                        // Web step-down: effort -> low -> drop field (never retry same payload).
-                        val cur = agent.thinkingEffort.trim().lowercase()
-                        if (cur != "low" && cur.isNotBlank()) {
-                            return executeCompletion(agent.copy(thinkingEffort = "Low"), turns, maxTokens, httpClient, tools)
+                        // Step-down one level at a time if provider rejects the
+                        // effort field/value: Max->High->Medium->Low->drop field.
+                        val nextEffort = when (agent.thinkingEffort.trim().lowercase()) {
+                            "max" -> "High"; "high" -> "Medium"; "medium" -> "Low"; "low" -> "none"; else -> null
                         }
-                        if (cur == "low") {
-                            return executeCompletion(agent.copy(thinkingEffort = "none"), turns, maxTokens, httpClient, tools)
+                        if (nextEffort != null) {
+                            return executeCompletion(agent.copy(thinkingEffort = nextEffort), turns, maxTokens, httpClient, tools)
                         }
                     }
                     return ChatCompletionResult(

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,6 +103,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.offset
@@ -185,15 +188,102 @@ internal fun contextUsageFraction(messages: List<ChatMessageEntity>, draft: Stri
 
 internal data class CodeBlock(val language: String, val code: String)
 
-/** Extract fenced code blocks (```jsx ... ```) from a chat reply. */
+/** Extract fenced code blocks from a chat reply. Tolerates no newline after
+ * the fence language and an unclosed final fence (common model output).
+ * Falls back to raw unfenced HTML / React component code so a web page
+ * reply always becomes a preview card. */
 internal fun extractCodeBlocks(content: String): List<CodeBlock> {
-    val regex = Regex("(?s)```([A-Za-z0-9+#.-]*)\\s*\\n(.*?)```")
-    return regex.findAll(content).map { CodeBlock(it.groupValues[1].lowercase(), it.groupValues[2].trim()) }
+    val regex = Regex("(?s)```([A-Za-z0-9+#.-]*)[ \\t]*\\n?(.*?)(?:```|\\z)")
+    val fenced = regex.findAll(content).map { CodeBlock(it.groupValues[1].lowercase(), it.groupValues[2].trim()) }
         .filter { it.code.isNotBlank() && it.language !in setOf("mermaid", "mmd") }.toList()
+    if (fenced.isNotEmpty()) return fenced
+    val raw = rawWebCode(content) ?: return emptyList()
+    return listOf(raw)
 }
 
-internal fun stripCodeBlocks(content: String): String =
-    content.replace(Regex("(?s)```[A-Za-z0-9+#.-]*\\s*\\n.*?```"), "").trim()
+/** Raw (unfenced) web page code in a reply, or null. */
+internal fun rawWebCode(content: String): CodeBlock? {
+    val lower = content.lowercase()
+    val htmlIdx = listOf("<!doctype html", "<html").map { lower.indexOf(it) }.filter { it >= 0 }.minOrNull()
+    if (htmlIdx != null) return CodeBlock("html", content.substring(htmlIdx).trim())
+    val looksReact = (lower.contains("export default") || lower.contains("function app") ||
+        lower.contains("const app") || lower.contains("return (") || lower.contains("return <")) &&
+        Regex("<(div|main|section|header|h1|button)[\\s>]").containsMatchIn(content)
+    if (looksReact) {
+        val start = listOf("import ", "export ", "function ", "const ", "class ").map { lower.indexOf(it) }
+            .filter { it >= 0 }.minOrNull() ?: 0
+        return CodeBlock("jsx", content.substring(start).trim())
+    }
+    return null
+}
+
+internal fun stripCodeBlocks(content: String): String {
+    val stripped = content.replace(Regex("(?s)```[A-Za-z0-9+#.-]*[ \\t]*\\n?.*?(?:```|\\z)"), "").trim()
+    if (stripped != content.trim()) return stripped
+    // Raw unfenced page code: keep only prose before the code starts.
+    val raw = rawWebCode(content) ?: return content
+    val idx = content.indexOf(raw.code.take(40))
+    return if (idx > 0) content.substring(0, idx).trim() else ""
+}
+
+/** Build a real, renderable HTML document for the preview card.
+ * HTML passes through (fragment wrapped). React/JSX is converted to
+ * equivalent HTML (className->class, expressions resolved to their string
+ * literals, style objects dropped) so the page actually renders with its
+ * layout/text/buttons instead of a text-only approximation. */
+internal fun buildPreviewHtml(block: CodeBlock): String {
+    val code = block.code.trim()
+    val lang = block.language.lowercase()
+    val isHtml = lang in setOf("html", "htm", "") && (code.contains("<html", true) || code.contains("<!doctype", true) ||
+        Regex("<(div|main|section|header|body|h1|p|button)[\\s>]").containsMatchIn(code))
+    val bodyHtml: String = when {
+        code.contains("<html", true) || code.contains("<!doctype", true) -> return code
+        isHtml -> code
+        lang in setOf("jsx", "tsx", "react", "js", "javascript", "ts", "typescript") -> jsxToHtml(code)
+        lang == "css" -> "<style>$code</style><div class=\"preview-sample\"><h1>Preview</h1><p>Styled sample text.</p><button>Button</button></div>"
+        else -> return ""
+    }
+    if (bodyHtml.isBlank()) return ""
+    return """<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#14141c;background:#fff;line-height:1.5}
+img{max-width:100%}button{cursor:pointer;font:inherit}a{color:#5b4bdb}
+input,textarea,select{font:inherit;padding:10px 12px;border:1px solid #d8d8e4;border-radius:10px}
+</style></head><body>$bodyHtml</body></html>"""
+}
+
+internal fun jsxToHtml(code: String): String {
+    var jsx = code
+    // Take the returned JSX if present.
+    val retIdx = Regex("return\\s*\\(?").find(jsx)?.range?.last
+    if (retIdx != null) jsx = jsx.substring(retIdx + 1)
+    val firstTag = jsx.indexOf('<')
+    if (firstTag < 0) return ""
+    jsx = jsx.substring(firstTag)
+    // Cut trailing JS after the JSX root closes / export statements.
+    jsx = jsx.replace(Regex("(?s)\\n\\s*(export\\s+default|export\\s+const|const\\s+\\w+\\s*=|function\\s+\\w+\\s*\\().*"), "")
+    jsx = jsx.trim().removeSuffix(");").removeSuffix(")").trim()
+    // Fragments
+    jsx = jsx.replace(Regex("</?\\s*>"), "")
+    // Attributes: className/htmlFor, drop event handlers and style objects, resolve simple expressions
+    jsx = jsx.replace("className=", "class=").replace("htmlFor=", "for=")
+    jsx = jsx.replace(Regex("\\son\\w+\\s*=\\s*\\{[^}]*\\}"), "")
+    jsx = jsx.replace(Regex("\\sstyle\\s*=\\s*\\{\\{[^}]*\\}\\}"), "")
+    jsx = jsx.replace(Regex("\\sstyle\\s*=\\s*\\{[^}]*\\}"), "")
+    jsx = jsx.replace(Regex("=\\{\\s*[\"']([^\"']*)[\"']\\s*\\}"), "=\"$1\"")
+    jsx = jsx.replace(Regex("=\\{[^}]*\\}"), "")
+    // Text expressions: {'text'} / {"text"} keep text; {variable} and {items.map(...)} drop
+    jsx = jsx.replace(Regex("\\{\\s*[\"']([^\"']*)[\"']\\s*\\}"), "$1")
+    jsx = jsx.replace(Regex("(?s)\\{[^{}]*\\.map\\s*\\(.*"), "")
+    jsx = jsx.replace(Regex("\\{[^}]*\\}"), "")
+    // Capitalised component tags -> div, keep inner content
+    jsx = jsx.replace(Regex("<([A-Z][A-Za-z0-9]*)(\\s[^>]*)?>"), "<div>")
+    jsx = jsx.replace(Regex("</[A-Z][A-Za-z0-9]*>"), "</div>")
+    // Self-closing non-void tags
+    jsx = jsx.replace(Regex("<(div|span|p|button|a|li|section|main|header|footer|h[1-6])(\\s[^>]*)?/>"), "<$1$2></$1>")
+    return jsx.trim()
+}
 
 /** Native preview lines from React/HTML code: visible text only, no WebView. */
 internal fun previewLinesFromCode(code: String): List<Pair<String, String>> {
@@ -1352,7 +1442,28 @@ private fun CodePreviewCard(block: CodeBlock, title: String = "", modifier: Modi
                 }
             }
             HorizontalDivider(color = semantic.borderSubtle)
-            if (showPreview) {
+            val previewHtml = remember(block.code, block.language) { buildPreviewHtml(block) }
+            if (showPreview && previewHtml.isNotBlank()) {
+                // Real rendered web page preview inside the card. This is a
+                // preview surface for agent-generated page code only; the app
+                // UI itself is fully native Compose.
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            webViewClient = WebViewClient()
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = false
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                            setBackgroundColor(android.graphics.Color.WHITE)
+                        }
+                    },
+                    update = { wv -> wv.loadDataWithBaseURL(null, previewHtml, "text/html", "utf-8", null) },
+                    modifier = Modifier.fillMaxWidth().height(380.dp).testTag("code_preview_web")
+                )
+            } else if (showPreview) {
                 Column(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 360.dp)
                         .verticalScroll(rememberScrollState())

@@ -738,7 +738,8 @@ class PipelineRunner(
     ): List<SimpleChatTurn> {
         val systemText = buildString {
             append("Identity: ${employee.name} (${employee.role}, model: ${employee.selectedModel}, effort: ${employee.thinkingEffort}).\n")
-            append("Leader: $leaderName assigned Contract Pack '${pack.id}' (${pack.title}). Fix/deliver result for $leaderName.\n")
+            append("Web page function: if this task is a web page/website/React page, a complete self-contained HTML file (inline CSS+JS) or full React component as the result can be shown by the Leader with show_output, which renders the real preview. Page design is independent of this app interface.\n")
+            append("Leader: $leaderName assigned Contract Pack '${pack.id}' (${pack.title}). Result goes to $leaderName.\n")
             if (employee.persona.isNotBlank()) {
                 append("Persona: ${employee.persona.trim()}\n")
             }
