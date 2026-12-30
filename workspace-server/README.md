@@ -210,3 +210,35 @@ curl -X DELETE $BASE/projects/shop-site -H "Authorization: Bearer $TOKEN"
 ```bash
 node tests/workspace-server.test.mjs   # from the repo root
 ```
+
+## Backend agent runner + VM monitoring (portable)
+
+This same `server.js` is also the **backend runner**: when the web submits
+work with a workspace connected, the run executes here (Main + Employees +
+workspace tools), so refreshing, closing the browser, or switching the phone
+off does not stop it. Reopening the web reconnects to the run and shows live
+progress and the final result. It also serves `GET /metrics` (live CPU/RAM/
+disk/load/containers/projects/top processes), keeps a metrics history log on
+the machine (`.vm-log/metrics.jsonl`, sampled every ~10s, rotated, 7 days),
+and `GET /logs/download` returns the full log (overview + metrics + events).
+
+**This machine can be disposable.** Nothing here is hardcoded to one VM or
+tunnel URL: run the same `server.js` on any always-on server, point the web
+Leader Settings → Workspace at its HTTPS URL + token, and it works the same.
+Data lives under `WORKSPACE_ROOT` (projects) and `WORKSPACE_DATA_DIR`
+(default `<root>/.vm-log`: metrics log, run state, encrypted keys).
+`GET /export` downloads runs/agents/logs **without raw keys**;
+`POST /import` restores them on the new server (re-enter provider keys there).
+
+**A domain alone does nothing.** For work to keep running with the browser
+closed you need (1) this server process running 24x7 on an always-on machine
+(small EC2/Lightsail/VPS is the recommended home — same code, your domain's
+HTTPS reverse proxy in front), and (2) the web configured with that URL +
+token. Cloudflare Workers/Durable Objects could host a runner variant, but
+long agent loops, shell exec and Docker projects do not fit Workers limits,
+so a small VPS/EC2 is the practical permanent home.
+
+**Keys:** provider keys are sent only to this server over the authenticated
+HTTPS channel, stored AES-256-GCM encrypted at rest (`.vm-log/runner.key`,
+mode 600), decrypted in memory only, and never logged, exported, or shown in
+Monitor/manifest/events/downloaded logs.

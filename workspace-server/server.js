@@ -24,6 +24,8 @@
  *   WORKSPACE_CONTAINER_CPUS default 1
  *   WORKSPACE_CONTAINER_MEMORY default 512m
  *   WORKSPACE_PORT_BIND      default 127.0.0.1 (host bind for project ports)
+ *   WORKSPACE_METRICS_INTERVAL_MS default 10000 (VM metrics sampler)
+ *   WORKSPACE_LOG_MAX_BYTES  default 8388608 (.vm-log/metrics.jsonl cap)
  */
 const http = require('node:http');
 const fs = require('node:fs');
@@ -48,7 +50,7 @@ const CONTAINER_CPUS = process.env.WORKSPACE_CONTAINER_CPUS || '1';
 const CONTAINER_MEMORY = process.env.WORKSPACE_CONTAINER_MEMORY || '512m';
 const PORT_BIND = process.env.WORKSPACE_PORT_BIND || '127.0.0.1';
 
-const MAX_BODY_BYTES = 2 * 1024 * 1024;      // request body cap
+const MAX_BODY_BYTES = 8 * 1024 * 1024;      // request body cap
 const MAX_FILE_BYTES = 1 * 1024 * 1024;      // single file read cap
 const MAX_OUTPUT_BYTES = 200 * 1024;         // exec/git output cap
 const MAX_TIMEOUT_MS = 120000;               // exec timeout cap
@@ -395,6 +397,897 @@ async function gitAction(dir, body) {
   return { status: 400, error: 'action must be clone|status|diff|commit' };
 }
 
+
+/* ---------------- VM metrics + full log (stored on the VM) ----------------
+ * Live snapshot for the web VM section, a sampler that appends one JSON
+ * line every ~10s to <root>/.vm-log/metrics.jsonl (rotated by size and
+ * pruned to 7 days), and a downloadable full log combining an overview
+ * summary + metrics history + workspace events. Token never appears in
+ * any sample, summary or download. */
+const VM_LOG_DIR = process.env.WORKSPACE_DATA_DIR
+  ? path.resolve(process.env.WORKSPACE_DATA_DIR) : path.join(ROOT, '.vm-log');
+const METRICS_PATH = path.join(VM_LOG_DIR, 'metrics.jsonl');
+const METRICS_INTERVAL_MS = Math.max(1000, intEnv('WORKSPACE_METRICS_INTERVAL_MS', 10000));
+const METRICS_MAX_BYTES = Math.max(65536, intEnv('WORKSPACE_LOG_MAX_BYTES', 8 * 1024 * 1024));
+const METRICS_KEEP_MS = 7 * 24 * 3600 * 1000;
+try { fs.mkdirSync(VM_LOG_DIR, { recursive: true }); } catch (_) {}
+
+function readProc(file) { try { return fs.readFileSync(file, 'utf8'); } catch (_) { return ''; } }
+function cpuTimes() {
+  const out = {};
+  for (const line of readProc('/proc/stat').split('\n')) {
+    const m = /^(cpu\d*)\s+(.*)$/.exec(line);
+    if (!m) continue;
+    const v = m[2].trim().split(/\s+/).map(Number);
+    const idle = (v[3] || 0) + (v[4] || 0);
+    const total = v.reduce((a, b) => a + (b || 0), 0);
+    out[m[1]] = { idle, total };
+  }
+  return out;
+}
+let prevCpu = cpuTimes();
+function cpuUsage() {
+  const now = cpuTimes();
+  const pct = (a, b) => {
+    if (!a || !b) return null;
+    const dt = b.total - a.total, di = b.idle - a.idle;
+    if (dt <= 0) return null;
+    return Math.round(Math.max(0, Math.min(100, (1 - di / dt) * 100)) * 10) / 10;
+  };
+  const perCore = Object.keys(now).filter((k) => /^cpu\d+$/.test(k)).sort()
+    .map((k) => pct(prevCpu[k], now[k]));
+  const overall = pct(prevCpu.cpu, now.cpu);
+  prevCpu = now;
+  return { overall, perCore };
+}
+function memInfo() {
+  const raw = {};
+  for (const line of readProc('/proc/meminfo').split('\n')) {
+    const m = /^(\w+):\s+(\d+)\s*kB/.exec(line);
+    if (m) raw[m[1]] = Number(m[2]) * 1024;
+  }
+  const total = raw.MemTotal || os.totalmem();
+  const available = raw.MemAvailable != null ? raw.MemAvailable : os.freemem();
+  return {
+    totalBytes: total, availableBytes: available, freeBytes: raw.MemFree || os.freemem(),
+    usedBytes: Math.max(0, total - available),
+    cacheBytes: (raw.Cached || 0) + (raw.Buffers || 0),
+    swapTotalBytes: raw.SwapTotal || 0,
+    swapUsedBytes: Math.max(0, (raw.SwapTotal || 0) - (raw.SwapFree || 0)),
+  };
+}
+function diskInfo(p) {
+  try {
+    const s = fs.statfsSync(p);
+    const total = s.blocks * s.bsize, free = s.bfree * s.bsize, avail = s.bavail * s.bsize;
+    return { path: p, totalBytes: total, freeBytes: free, availableBytes: avail,
+      usedBytes: Math.max(0, total - free) };
+  } catch (_) { return null; }
+}
+let prevNet=null;
+function netRates(net){
+  const now=Date.now();
+  let rxBps=null,txBps=null;
+  if(prevNet&&now>prevNet.at){
+    const dt=(now-prevNet.at)/1000;
+    rxBps=Math.max(0,Math.round((net.rxBytes-prevNet.rx)/dt));
+    txBps=Math.max(0,Math.round((net.txBytes-prevNet.tx)/dt));
+  }
+  prevNet={at:now,rx:net.rxBytes,tx:net.txBytes};
+  return {rxBps,txBps};
+}
+async function gpuInfo(){
+  const r=await runFile('nvidia-smi',
+    ['--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu',
+     '--format=csv,noheader,nounits'],{timeout:8000});
+  if(r.exitCode!==0||!r.stdout.trim())return {available:false,note:'no GPU detected'};
+  const gpus=r.stdout.split('\n').filter(Boolean).map((l)=>{
+    const p=l.split(',').map((x)=>x.trim());
+    return {name:p[0],usagePct:Number(p[1]),vramUsedMB:Number(p[2]),
+      vramTotalMB:Number(p[3]),tempC:Number(p[4])};});
+  return {available:gpus.length>0,gpus};
+}
+function netInfo() {
+  let rx = 0, tx = 0; const ifaces = [];
+  for (const line of readProc('/proc/net/dev').split('\n').slice(2)) {
+    const m = /^\s*([^:]+):\s*(.*)$/.exec(line);
+    if (!m || m[1].trim() === 'lo') continue;
+    const v = m[2].trim().split(/\s+/).map(Number);
+    rx += v[0] || 0; tx += v[8] || 0;
+    ifaces.push({ name: m[1].trim(), rxBytes: v[0] || 0, txBytes: v[8] || 0 });
+  }
+  return { rxBytes: rx, txBytes: tx, interfaces: ifaces };
+}
+function dirSize(dir, budget) {
+  let size = 0, files = 0;
+  const stack = [dir];
+  while (stack.length && files < (budget || 20000)) {
+    const d = stack.pop();
+    let entries = [];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { continue; }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) stack.push(p);
+      else { files++; try { size += fs.statSync(p).size; } catch (_) {} }
+    }
+  }
+  return { sizeBytes: size, files };
+}
+async function dockerContainers() {
+  if (!(await dockerAvailable())) return { available: false, running: 0, containers: [] };
+  const r = await runFile('docker',
+    ['ps', '--format', '{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'], { timeout: 10000 });
+  const containers = (r.exitCode === 0 ? r.stdout : '').split('\n').filter(Boolean)
+    .map((l) => { const p = l.split('\t');
+      return { name: p[0] || '', image: p[1] || '', status: p[2] || '', ports: p[3] || '' }; });
+  return { available: true, running: containers.length, containers };
+}
+async function topProcesses() {
+  const r = await runFile('ps',
+    ['-eo', 'pid=,comm=,%cpu=,%mem=', '--sort=-%cpu'], { timeout: 10000 });
+  if (r.exitCode !== 0) return [];
+  return r.stdout.split('\n').filter(Boolean).slice(0, 10).map((l) => {
+    const m = /^\s*(\d+)\s+(\S+)\s+([\d.]+)\s+([\d.]+)/.exec(l);
+    return m ? { pid: Number(m[1]), name: m[2], cpuPct: Number(m[3]), memPct: Number(m[4]) } : null;
+  }).filter(Boolean);
+}
+async function collectMetrics(full) {
+  const usage = cpuUsage();
+  const cpus = os.cpus();
+  const mem = memInfo();
+  const m = {
+    ts: new Date().toISOString(),
+    hostname: os.hostname(),
+    cpu: { model: (cpus[0] || {}).model || null, cores: cpus.length,
+      usagePct: usage.overall, perCorePct: usage.perCore, loadavg: os.loadavg() },
+    memory: Object.assign(mem, {
+      usedPct: mem.totalBytes ? Math.round(mem.usedBytes / mem.totalBytes * 1000) / 10 : null }),
+    disk: { workspace: diskInfo(ROOT), root: diskInfo('/') },
+    uptimeSeconds: Math.round(os.uptime()),
+    network: netInfo(),
+    server: { pid: process.pid, uptimeSeconds: Math.round(process.uptime()),
+      memoryBytes: process.memoryUsage().rss },
+    projects: Object.values(registry.projects).map((p) => Object.assign(publicProject(p),
+      full ? dirSize(projectDir(p.id)) : {})),
+  };
+  const rates = netRates(m.network);
+  m.network.rxBps = rates.rxBps; m.network.txBps = rates.txBps;
+  m.statsResetAt = statsResetAt();
+  if (full) {
+    m.docker = await dockerContainers();
+    m.topProcesses = await topProcesses();
+    m.gpu = await gpuInfo();
+    m.server.health = 'ok';
+  }
+  return m;
+}
+function compactSample(m) {
+  return { ts: m.ts, cpuPct: m.cpu.usagePct, perCorePct: m.cpu.perCorePct,
+    load: m.cpu.loadavg, memUsedPct: m.memory.usedPct,
+    memUsedBytes: m.memory.usedBytes, memTotalBytes: m.memory.totalBytes,
+    diskUsedBytes: m.disk.workspace ? m.disk.workspace.usedBytes : null,
+    diskTotalBytes: m.disk.workspace ? m.disk.workspace.totalBytes : null,
+    uptimeSeconds: m.uptimeSeconds, netRxBytes: m.network.rxBytes,
+    netTxBytes: m.network.txBytes, projects: m.projects.length };
+}
+function rotateMetricsIfNeeded() {
+  try {
+    const st = fs.statSync(METRICS_PATH);
+    if (st.size < METRICS_MAX_BYTES) return;
+    const cutoff = Date.now() - METRICS_KEEP_MS;
+    const kept = fs.readFileSync(METRICS_PATH, 'utf8').split('\n').filter((l) => {
+      if (!l.trim()) return false;
+      try { return Date.parse(JSON.parse(l).ts) >= cutoff; } catch (_) { return false; }
+    });
+    // Still too big after pruning: keep the newest half of the lines.
+    let lines = kept;
+    while (lines.join('\n').length > METRICS_MAX_BYTES && lines.length > 10) {
+      lines = lines.slice(Math.floor(lines.length / 2));
+    }
+    fs.writeFileSync(METRICS_PATH, lines.join('\n') + (lines.length ? '\n' : ''));
+  } catch (_) {}
+}
+async function sampleMetrics() {
+  try {
+    const m = await collectMetrics(false);
+    fs.mkdirSync(VM_LOG_DIR, { recursive: true });
+    fs.appendFileSync(METRICS_PATH, JSON.stringify(compactSample(m)) + '\n');
+    rotateMetricsIfNeeded();
+  } catch (_) {}
+}
+function readMetricsHistory(limit) {
+  let lines = [];
+  try { lines = fs.readFileSync(METRICS_PATH, 'utf8').split('\n').filter(Boolean); }
+  catch (_) { return []; }
+  return lines.slice(-(limit || 360)).map((l) => { try { return JSON.parse(l); } catch (_) { return null; } })
+    .filter(Boolean);
+}
+function readEventsFile(limit) {
+  let lines = [];
+  try { lines = fs.readFileSync(EVENTS_PATH, 'utf8').split('\n').filter(Boolean); }
+  catch (_) { return events.slice(-(limit || 500)); }
+  return lines.slice(-(limit || 5000)).map((l) => { try { return JSON.parse(l); } catch (_) { return null; } })
+    .filter(Boolean);
+}
+const STATS_RESET_PATH = path.join(VM_LOG_DIR, 'stats-reset.json');
+function statsResetAt(){
+  try{return JSON.parse(fs.readFileSync(STATS_RESET_PATH,'utf8')).resetAt||null;}
+  catch(_){return null;}
+}
+function logSummary(history, evts) {
+  const resetAt = statsResetAt();
+  if (resetAt) {
+    const t = Date.parse(resetAt);
+    history = history.filter((h) => Date.parse(h.ts) >= t);
+    evts = evts.filter((e) => Date.parse(e.ts) >= t);
+  }
+  const nums = (key) => history.map((h) => h[key]).filter((v) => typeof v === 'number');
+  const avg = (a) => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length * 10) / 10 : null;
+  const peak = (a) => a.length ? Math.max.apply(null, a) : null;
+  const byType = {};
+  evts.forEach((e) => { byType[e.type] = (byType[e.type] || 0) + 1; });
+  const hourAgo = Date.now() - 3600000;
+  const lastHour = evts.filter((e) => Date.parse(e.ts) >= hourAgo);
+  const last = evts.length ? evts[evts.length - 1] : null;
+  return {
+    statsResetAt: resetAt,
+    period: { from: history.length ? history[0].ts : null,
+      to: history.length ? history[history.length - 1].ts : null,
+      samples: history.length, sampleEverySeconds: Math.round(METRICS_INTERVAL_MS / 1000) },
+    cpu: { avgPct: avg(nums('cpuPct')), peakPct: peak(nums('cpuPct')) },
+    memory: { avgUsedPct: avg(nums('memUsedPct')), peakUsedPct: peak(nums('memUsedPct')) },
+    load: { avg1m: avg(history.map((h) => h.load && h.load[0]).filter((v) => typeof v === 'number')),
+      peak1m: peak(history.map((h) => h.load && h.load[0]).filter((v) => typeof v === 'number')) },
+    events: { total: evts.length, byType,
+      execCount: byType.exec || 0,
+      lastHour: lastHour.length,
+      eventsPerMinuteLastHour: Math.round(lastHour.length / 60 * 100) / 100,
+      lastActivityAt: last ? last.ts : null, lastActivityType: last ? last.type : null },
+    projects: Object.keys(registry.projects).length,
+  };
+}
+const metricsTimer = setInterval(sampleMetrics, METRICS_INTERVAL_MS);
+if (metricsTimer.unref) metricsTimer.unref();
+setTimeout(sampleMetrics, 500).unref?.();
+
+
+/* ---------------- backend agent runner (work runs ON this VM) ----------
+ * Submitting work from the web starts a run here; the browser is only a
+ * viewer/controller, so refresh / browser close / phone off do not stop
+ * the work. Provider keys arrive only over the existing authenticated
+ * channel to this VM, are stored AES-256-GCM encrypted at rest (server
+ * key file mode 600 in .vm-log/), decrypted in memory only, and never
+ * logged or returned. Run state + events persist under .vm-log/runs/;
+ * after a server restart an unfinished run resumes from its checkpoint
+ * with any in-flight tool marked unknown (verify, never blind redo). */
+const RUNS_DIR = path.join(VM_LOG_DIR, 'runs');
+const RUNNER_KEY_PATH = path.join(VM_LOG_DIR, 'runner.key');
+try { fs.mkdirSync(RUNS_DIR, { recursive: true }); } catch (_) {}
+function runnerKey() {
+  try {
+    const k = fs.readFileSync(RUNNER_KEY_PATH);
+    if (k.length === 32) return k;
+  } catch (_) {}
+  const k = crypto.randomBytes(32);
+  fs.writeFileSync(RUNNER_KEY_PATH, k, { mode: 0o600 });
+  try { fs.chmodSync(RUNNER_KEY_PATH, 0o600); } catch (_) {}
+  return k;
+}
+function encryptSecret(plain) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', runnerKey(), iv);
+  const enc = Buffer.concat([c.update(String(plain || ''), 'utf8'), c.final()]);
+  return { iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'),
+    data: enc.toString('base64') };
+}
+function decryptSecret(blob) {
+  if (!blob || !blob.data) return '';
+  const d = crypto.createDecipheriv('aes-256-gcm', runnerKey(),
+    Buffer.from(blob.iv, 'base64'));
+  d.setAuthTag(Buffer.from(blob.tag, 'base64'));
+  return Buffer.concat([d.update(Buffer.from(blob.data, 'base64')), d.final()]).toString('utf8');
+}
+const runs = new Map(); // id -> run object (agents hold decrypted keys in memory only)
+function runPath(id) { return path.join(RUNS_DIR, id + '.json'); }
+function persistRun(run) {
+  const copy = Object.assign({}, run, {
+    agents: run.agents.map((a) => {
+      const c = Object.assign({}, a);
+      c.apiKeyEnc = encryptSecret(a.apiKey || '');
+      delete c.apiKey;
+      return c;
+    }),
+  });
+  const tmp = runPath(run.id) + '.tmp';
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(copy), { mode: 0o600 });
+    fs.renameSync(tmp, runPath(run.id));
+  } catch (_) {}
+}
+function runEvent(run, type, actor, detail, data) {
+  const ev = { seq: ++run.seq, ts: new Date().toISOString(), type,
+    actor: actor || 'system', detail: String(detail || '').slice(0, 2000) };
+  if (data !== undefined) ev.data = data;
+  run.events.push(ev);
+  if (run.events.length > 2000) run.events.splice(0, run.events.length - 2000);
+  run.updatedAt = ev.ts;
+  logEvent('run.' + type, null, { runId: run.id, actor: ev.actor,
+    detail: ev.detail.slice(0, 300) });
+  persistRun(run);
+  return ev;
+}
+function publicRun(run, since) {
+  return { id: run.id, status: run.status, userText: run.userText,
+    agentName: run.agentName, createdAt: run.createdAt, updatedAt: run.updatedAt,
+    result: run.result || null, error: run.error || null,
+    paused: !!run.paused, seq: run.seq,
+    agents: run.agents.map((a) => ({ id: a.id, name: a.name, leader: !!a.leader,
+      provider: a.provider, model: a.model, effort: a.effort, role: a.role,
+      persona: a.persona, context: a.context, sourceName: a.sourceName || null,
+      apiKey: 'masked (set)' })),
+    artifacts: run.artifacts || [],
+    blackboard: run.blackboard || [],
+    usage: run.usage || {},
+    events: run.events.filter((e) => e.seq > (since || 0)) };
+}
+
+/* provider call: same wire formats/effort as the web harness */
+function providerEndpoint(agent) {
+  let base = String(agent.baseUrl || '').trim().replace(/\/+$/, '');
+  const kind = agent.kind || 'openai';
+  if (kind === 'responses') return { kind,
+    url: /\/responses$/.test(base) ? base : base + '/responses',
+    headers: { 'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + agent.apiKey } };
+  if (kind === 'anthropic') return { kind,
+    url: /\/messages$/.test(base) ? base : base + '/messages',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': agent.apiKey,
+      'anthropic-version': '2023-06-01' } };
+  return { kind: 'openai', gemini: !!agent.gemini,
+    url: /\/chat\/completions$/.test(base) ? base : base + '/chat/completions',
+    headers: { 'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + agent.apiKey } };
+}
+function usageOf(json) {
+  const u = (json && (json.usage || json.usageMetadata)) || {};
+  return { tokIn: u.input_tokens || u.prompt_tokens || u.promptTokenCount || 0,
+    tokOut: u.output_tokens || u.completion_tokens || u.candidatesTokenCount || 0 };
+}
+async function callProvider(agent, system, messages, tools) {
+  const ep = providerEndpoint(agent);
+  const eff = String(agent.effort || 'Low').toLowerCase();
+  let body;
+  if (ep.kind === 'responses') {
+    body = { model: agent.model,
+      input: [{ role: 'system', content: system }].concat(messages.map((m) =>
+        m && m.type ? m : { role: m.role,
+          content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content) })),
+      reasoning: { effort: eff }, stream: false };
+    if (tools.length) body.tools = tools.map((t) => ({ type: 'function',
+      name: t.name, description: t.description, parameters: t.params }));
+  } else if (ep.kind === 'anthropic') {
+    const budgets = { low: 1024, medium: 4096, high: 8192, max: 16384 };
+    const budget = budgets[eff] || 1024;
+    body = { model: agent.model, max_tokens: budget + 32768, system, messages,
+      thinking: { type: 'enabled', budget_tokens: budget } };
+    if (tools.length) body.tools = tools.map((t) => ({ name: t.name,
+      description: t.description, input_schema: t.params }));
+  } else {
+    body = { model: agent.model,
+      messages: [{ role: 'system', content: system }].concat(messages) };
+    if (tools.length) body.tools = tools.map((t) => ({ type: 'function',
+      function: { name: t.name, description: t.description, parameters: t.params } }));
+    const pname = String(agent.provider || '');
+    if (ep.gemini) body.reasoning_effort = { low: 'low', medium: 'medium', high: 'high', max: 'high' }[eff] || 'low';
+    else if (/^(OpenAI|xAI|OpenRouter)/.test(pname)) {
+      body.reasoning_effort = { low: 'low', medium: 'medium', high: 'high', max: 'high' }[eff] || 'low';
+    }
+  }
+  async function attempt() {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 240000);
+    try {
+      const r = await fetch(ep.url, { method: 'POST', headers: ep.headers,
+        body: JSON.stringify(body), signal: ctrl.signal });
+      const text = await r.text();
+      let json = null; try { json = JSON.parse(text); } catch (_) {}
+      if (!r.ok) {
+        const msg = (json && json.error && (json.error.message || json.error)) || text.slice(0, 400);
+        const err = new Error('provider HTTP ' + r.status + ': ' + msg);
+        err.status = r.status; throw err;
+      }
+      if (ep.kind === 'responses') {
+        const items = (json && json.output) || [];
+        let out = (json && json.output_text) || '';
+        if (!out) out = items.map((it) => ((it && it.content) || [])
+          .map((p) => (p && p.text) || '').join('')).join('');
+        return { text: String(out).trim(), assistant: items, usage: usageOf(json),
+          toolCalls: items.filter((it) => it && it.type === 'function_call')
+            .map((it) => { let args = {}; try { args = JSON.parse(it.arguments || '{}'); } catch (_) {}
+              return { id: it.call_id || it.id, name: it.name, args }; }) };
+      }
+      if (ep.kind === 'anthropic') {
+        const blocks = (json && json.content) || [];
+        return { text: blocks.map((b) => b && b.type === 'text' ? b.text : '').join('').trim(),
+          assistant: { role: 'assistant', content: blocks }, usage: usageOf(json),
+          toolCalls: blocks.filter((b) => b && b.type === 'tool_use')
+            .map((b) => ({ id: b.id, name: b.name, args: b.input || {} })) };
+      }
+      const msg = (json && json.choices && json.choices[0] && json.choices[0].message) || {};
+      const c = msg.content;
+      return { text: (Array.isArray(c)
+          ? c.map((x) => x && (x.text || x.content) || '').join('')
+          : String(c || '')).trim(),
+        assistant: msg, usage: usageOf(json),
+        toolCalls: (msg.tool_calls || []).map((t) => {
+          let args = {}; try { args = JSON.parse(t.function.arguments || '{}'); } catch (_) {}
+          return { id: t.id, name: t.function && t.function.name, args }; }) };
+    } finally { clearTimeout(timer); }
+  }
+  try { return await attempt(); } catch (err) {
+    /* effort step-down on 400/422, same as web; no other retry/fallback */
+    if ((err.status === 400 || err.status === 422)) {
+      if (body.reasoning_effort && body.reasoning_effort !== 'low') {
+        body.reasoning_effort = 'low'; return attempt();
+      }
+      if (body.reasoning_effort) { delete body.reasoning_effort; return attempt(); }
+      if (body.thinking) { delete body.thinking; return attempt(); }
+      if (body.reasoning && body.reasoning.effort !== 'low') {
+        body.reasoning.effort = 'low'; return attempt();
+      }
+      if (body.reasoning) { delete body.reasoning; return attempt(); }
+    }
+    throw err;
+  }
+}
+
+/* tool definitions (same names/shapes as web harness) */
+const WS_TOOLS = [
+  { name: 'workspace_info', description: 'Workspace server/VM information: connection, CPU/RAM/disk, projects.',
+    params: { type: 'object', properties: {}, required: [] } },
+  { name: 'workspace_metrics', description: 'Live VM metrics: CPU per core, load, RAM, disk, containers, projects, top processes, log summary.',
+    params: { type: 'object', properties: {}, required: [] } },
+  { name: 'workspace_project', description: 'Projects on the workspace server: action create/list/open. A project is a folder for a piece of work; projectId scopes exec/files/git.',
+    params: { type: 'object', properties: { action: { type: 'string', enum: ['create', 'list', 'open'] },
+      projectId: { type: 'string' }, name: { type: 'string' } }, required: ['action'] } },
+  { name: 'workspace_exec', description: 'Run a command in a project on the VM and get the real result. employeeId optionally scopes to a subdir inside the project.',
+    params: { type: 'object', properties: { projectId: { type: 'string' }, employeeId: { type: 'string' },
+      command: { type: 'string' }, timeoutMs: { type: 'number' } }, required: ['projectId', 'command'] } },
+  { name: 'workspace_files', description: 'Files inside a project: action list/read/write with path (write also content).',
+    params: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'read', 'write'] },
+      projectId: { type: 'string' }, employeeId: { type: 'string' }, path: { type: 'string' },
+      content: { type: 'string' } }, required: ['action', 'projectId'] } },
+  { name: 'workspace_git', description: 'Git inside a project: clone (url), status, diff, commit (message).',
+    params: { type: 'object', properties: { action: { type: 'string', enum: ['clone', 'status', 'diff', 'commit'] },
+      projectId: { type: 'string' }, employeeId: { type: 'string' }, url: { type: 'string' },
+      message: { type: 'string' } }, required: ['action', 'projectId'] } },
+];
+const SHARED_TOOLS = WS_TOOLS.concat([
+  { name: 'blackboard_post', description: 'Post to the shared blackboard every agent in this run can read.',
+    params: { type: 'object', properties: { topic: { type: 'string' }, text: { type: 'string' } }, required: ['text'] } },
+  { name: 'blackboard_read', description: 'Read shared blackboard posts (optional topic filter).',
+    params: { type: 'object', properties: { topic: { type: 'string' } }, required: [] } },
+  { name: 'peer_message', description: 'Send a message to another agent in this run (recorded; they see it in the run log/blackboard).',
+    params: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'] } },
+  { name: 'show_output', description: 'Show output to the user in chat: kind diagram/chart/table/code/html/text with title and content. Stored as a run artifact and delivered to the chat.',
+    params: { type: 'object', properties: { kind: { type: 'string' }, title: { type: 'string' },
+      content: { type: 'string' } }, required: ['content'] } },
+]);
+const MAIN_RUN_TOOLS = SHARED_TOOLS.concat([
+  { name: 'give_task_to_agent', description: 'Give a task to one of your employees and get its result back.',
+    params: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' },
+      priority: { type: 'string', enum: ['background', 'normal', 'high'] } }, required: ['agent', 'task'] } },
+  { name: 'create_employee', description: 'Create a new employee reusing a configured API key (source_agent, default you) with name/role/model/effort; persona/context yours to set or leave default.',
+    params: { type: 'object', properties: { name: { type: 'string' }, role: { type: 'string' },
+      persona: { type: 'string' }, context: { type: 'string' }, model: { type: 'string' },
+      effort: { type: 'string', enum: ['Low', 'Medium', 'High', 'Max'] },
+      source_agent: { type: 'string' }, chat_link: { type: 'string' } }, required: ['name'] } },
+  { name: 'update_employee', description: 'Update an employee: name/role/persona/context/model/effort/key source/chatbot link. Only fields passed change.',
+    params: { type: 'object', properties: { agent: { type: 'string' }, name: { type: 'string' },
+      role: { type: 'string' }, persona: { type: 'string' }, context: { type: 'string' },
+      model: { type: 'string' }, effort: { type: 'string', enum: ['Low', 'Medium', 'High', 'Max'] },
+      source_agent: { type: 'string' }, chat_link: { type: 'string' } }, required: ['agent'] } },
+  { name: 'delete_employee', description: 'Delete an employee by name.',
+    params: { type: 'object', properties: { agent: { type: 'string' } }, required: ['agent'] } },
+  { name: 'plan_pipeline', description: 'Plan work as cards (DAG): cards [{id,title,agent,task,dependsOn[]}]. Returns the plan; run_pipeline executes it.',
+    params: { type: 'object', properties: { cards: { type: 'array', items: { type: 'object' } } }, required: ['cards'] } },
+  { name: 'run_pipeline', description: 'Run pipeline cards: independent cards run in parallel waves (capacity-limited), dependents after. Each card delegates to its agent (or you).',
+    params: { type: 'object', properties: { cards: { type: 'array', items: { type: 'object' } } }, required: ['cards'] } },
+  { name: 'site_access', description: 'Run/site state information (agents masked, run status, blackboard, artifacts). Browser-only actions (chats UI, model testing, chatbot bridge) are honestly unavailable in backend runs.',
+    params: { type: 'object', properties: { action: { type: 'string' } }, required: ['action'] } },
+]);
+const EMP_RUN_TOOLS = SHARED_TOOLS.concat([
+  { name: 'use_chatbot', description: 'Send a prompt to your own chatbot and get its reply.',
+    params: { type: 'object', properties: { prompt: { type: 'string' } }, required: ['prompt'] } },
+  { name: 'draw_diagram', description: 'Show a diagram to the user (stored as artifact, delivered to chat).',
+    params: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string' } }, required: ['content'] } },
+  { name: 'draw_chart', description: 'Show a chart to the user (stored as artifact, delivered to chat).',
+    params: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string' } }, required: ['content'] } },
+]);
+
+function findRunEmployee(run, name) {
+  const wanted = String(name || '').trim().toLowerCase();
+  const workers = run.agents.filter((a) => !a.leader);
+  return workers.find((a) => a.name.toLowerCase() === wanted)
+    || workers.find((a) => wanted && a.name.toLowerCase().includes(wanted)) || null;
+}
+function employeeSystem(run, a) {
+  const lines = ['You are ' + a.name + (a.role ? ' (' + a.role + ')' : '') + '.',
+    'Your leader is the Main Agent. This run executes on the workspace VM backend; ' +
+    'the user may close the browser — work continues here. Tools: workspace_info, ' +
+    'workspace_metrics, workspace_project (create/list/open; a project folder scopes ' +
+    'the work), workspace_exec, workspace_files, workspace_git (projectId scopes; ' +
+    'employeeId optional subdir), blackboard_post/read, peer_message, show_output, ' +
+    'draw_diagram, draw_chart, use_chatbot.'];
+  if (a.persona && a.persona.trim()) lines.push(a.persona.trim());
+  if (a.context && a.context.trim()) lines.push(a.context.trim());
+  return lines.join('\n');
+}
+/* capacity: parallel delegations limited by machine cores (waves) */
+const MAX_PARALLEL = Math.max(1, Math.min(8,
+  intEnv('WORKSPACE_MAX_PARALLEL_AGENTS', os.cpus().length || 4)));
+let delegActive = 0; const delegQueue = [];
+function delegSlot(priority) {
+  return new Promise((resolve) => {
+    const item = { priority: priority === 'high' ? 0 : priority === 'background' ? 2 : 1, resolve };
+    delegQueue.push(item);
+    delegQueue.sort((a, b) => a.priority - b.priority);
+    pumpDeleg();
+  });
+}
+function pumpDeleg() {
+  while (delegActive < MAX_PARALLEL && delegQueue.length) {
+    delegActive++;
+    delegQueue.shift().resolve(() => { delegActive--; pumpDeleg(); });
+  }
+}
+async function gateRun(run) {
+  while (run.paused && !run.cancelled) {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (run.steers && run.steers.length) {
+    const notes = run.steers.splice(0, run.steers.length);
+    persistRun(run);
+    return notes;
+  }
+  return null;
+}
+async function workspaceToolServer(run, agent, name, args) {
+  const j = (o) => JSON.stringify(o, null, 1);
+  if (name === 'workspace_info') {
+    const m = await collectMetrics(false);
+    return j({ ok: true, available: true, state: 'connected (backend run on VM)',
+      cpu: m.cpu, memory: m.memory, disk: m.disk, uptimeSeconds: m.uptimeSeconds,
+      projects: m.projects, root: ROOT });
+  }
+  if (name === 'workspace_metrics') {
+    const m = await collectMetrics(true);
+    const history = readMetricsHistory(360);
+    return j({ ok: true, metrics: m, summary: logSummary(history, readEventsFile(5000)) });
+  }
+  if (name === 'workspace_project') {
+    const act = String(args.action || 'list').toLowerCase();
+    if (act === 'list') {
+      return j({ ok: true, projects: Object.values(registry.projects).map(publicProject) });
+    }
+    const pid = (args.projectId && validId(args.projectId)) ? args.projectId
+      : slugify(args.name || args.projectId || '');
+    if (!pid) return j({ ok: false, error: 'workspace_project ' + act + ' needs projectId or name' });
+    const r = await createProject({ id: pid, name: args.name || pid });
+    if (r.error) return j({ ok: false, error: r.error });
+    return j({ ok: true, created: r.created, project: publicProject(r.project) });
+  }
+  const scope = scopeDir(args.projectId, args.employeeId);
+  if (scope.error) return j({ ok: false, error: scope.error });
+  if (name === 'workspace_exec') {
+    if (!String(args.command || '').trim()) return j({ ok: false, error: 'workspace_exec needs command' });
+    const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(100, Number(args.timeoutMs) || DEFAULT_TIMEOUT_MS));
+    const r = await runCommand(scope.project, scope.dir, String(args.command), timeoutMs);
+    logEvent('exec', scope.project.id, { employeeId: args.employeeId || null,
+      exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, via: 'backend-run' });
+    return j(Object.assign({ ok: true, mode: scope.project.mode }, r));
+  }
+  if (name === 'workspace_files') {
+    const act = String(args.action || 'list').toLowerCase();
+    if (act === 'list') {
+      const target = resolveInside(scope.dir, args.path || '.');
+      if (!target) return j({ ok: false, error: 'path escapes the project directory' });
+      if (!fs.existsSync(target) || !fs.statSync(target).isDirectory()) {
+        return j({ ok: false, error: 'path is not a directory' });
+      }
+      const entries = fs.readdirSync(target, { withFileTypes: true }).map((e) => {
+        let size = null; try { size = fs.statSync(path.join(target, e.name)).size; } catch (_) {}
+        return { name: e.name, type: e.isDirectory() ? 'dir' : 'file', size };
+      }).sort((a, b) => a.name.localeCompare(b.name));
+      return j({ ok: true, path: args.path || '.', entries });
+    }
+    if (act === 'read') {
+      const target = resolveInside(scope.dir, args.path || '');
+      if (!target) return j({ ok: false, error: 'path escapes the project directory' });
+      if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return j({ ok: false, error: 'file not found' });
+      const size = fs.statSync(target).size;
+      if (size > MAX_FILE_BYTES) return j({ ok: false, error: 'file too large (' + size + ' bytes)' });
+      return j({ ok: true, path: args.path, size, content: fs.readFileSync(target, 'utf8') });
+    }
+    if (act === 'write') {
+      if (typeof args.content !== 'string') return j({ ok: false, error: 'content (string) is required' });
+      if (!args.path || args.path === '.') return j({ ok: false, error: 'path is required' });
+      const target = resolveInside(scope.dir, args.path);
+      if (!target) return j({ ok: false, error: 'path escapes the project directory' });
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const verified = resolveInside(scope.dir, args.path);
+      if (!verified) return j({ ok: false, error: 'path escapes the project directory' });
+      fs.writeFileSync(verified, args.content);
+      logEvent('file.write', scope.project.id,
+        { employeeId: args.employeeId || null, path: args.path, via: 'backend-run' });
+      return j({ ok: true, path: args.path, size: Buffer.byteLength(args.content) });
+    }
+    return j({ ok: false, error: 'action must be list|read|write' });
+  }
+  if (name === 'workspace_git') {
+    const r = await gitAction(scope.dir, args);
+    if (r.error) return j({ ok: false, error: r.error });
+    logEvent('git', scope.project.id, { employeeId: args.employeeId || null,
+      action: args.action, exitCode: r.result.exitCode, via: 'backend-run' });
+    return j(Object.assign({ ok: true, action: args.action }, r.result));
+  }
+  return j({ ok: false, error: 'unknown workspace tool ' + name });
+}
+async function runTool(run, agent, t) {
+  const args = t.args || {};
+  runEvent(run, 'tool_call', agent.name, t.name +
+    (args.projectId ? ' project ' + args.projectId : '') +
+    (args.agent ? ' -> ' + args.agent : ''));
+  if (t.name.indexOf('workspace_') === 0) return workspaceToolServer(run, agent, t.name, args);
+  if (t.name === 'blackboard_post') {
+    const post = { topic: String(args.topic || 'general'), author: agent.name,
+      text: String(args.text || ''), ts: new Date().toISOString() };
+    run.blackboard.push(post);
+    runEvent(run, 'blackboard', agent.name, '[' + post.topic + '] ' + post.text.slice(0, 300));
+    return 'Posted to blackboard [' + post.topic + '].';
+  }
+  if (t.name === 'blackboard_read') {
+    const posts = run.blackboard.filter((p) => !args.topic || p.topic === args.topic);
+    return posts.length ? posts.map((p) => '[' + p.topic + '] ' + p.author + ': ' + p.text).join('\n')
+      : 'Blackboard is empty.';
+  }
+  if (t.name === 'peer_message') {
+    const post = { topic: 'peer:' + String(args.to || ''), author: agent.name,
+      text: String(args.text || ''), ts: new Date().toISOString() };
+    run.blackboard.push(post);
+    runEvent(run, 'peer_message', agent.name, 'to ' + args.to + ': ' + post.text.slice(0, 300));
+    return 'Message recorded for ' + args.to + ' (visible in run log/blackboard).';
+  }
+  if (t.name === 'show_output' || t.name === 'draw_diagram' || t.name === 'draw_chart') {
+    const art = { id: 'art-' + (++run.artifactSeq), kind: args.kind ||
+        (t.name === 'draw_diagram' ? 'diagram' : t.name === 'draw_chart' ? 'chart' : 'text'),
+      title: String(args.title || ''), content: String(args.content || ''),
+      author: agent.name, ts: new Date().toISOString() };
+    run.artifacts.push(art);
+    runEvent(run, 'show_output', agent.name, art.kind + (art.title ? ': ' + art.title : ''),
+      { artifactId: art.id });
+    persistRun(run);
+    return 'Shown to user as ' + art.kind + ' artifact ' + art.id + ' (delivered to chat).';
+  }
+  if (t.name === 'use_chatbot') {
+    return 'Chatbot bridge is not connected to the VM backend run, so use_chatbot ' +
+      'did nothing. No chatbot work was done. Do the work yourself with your tools.';
+  }
+  if (t.name === 'create_employee') {
+    const src = args.source_agent
+      ? (run.agents.find((a) => a.name.toLowerCase() === String(args.source_agent).toLowerCase())
+        || findRunEmployee(run, args.source_agent))
+      : run.agents[0];
+    if (!src || !src.apiKey) return 'No configured key source for new employee. Nothing created.';
+    let name = String(args.name || '').trim() || ('Employee ' + run.agents.length);
+    let k = 2; const base = name;
+    while (run.agents.some((a) => a.name.toLowerCase() === name.toLowerCase())) name = base + ' ' + (k++);
+    const n = { id: ++run.nextAgentId, name, leader: false,
+      role: String(args.role || 'Employee'), persona: String(args.persona || ''),
+      context: String(args.context || ''), provider: src.provider, baseUrl: src.baseUrl,
+      apiKey: src.apiKey, kind: src.kind, gemini: src.gemini,
+      model: String(args.model || src.model),
+      effort: ['Low', 'Medium', 'High', 'Max'].includes(args.effort) ? args.effort : 'Low',
+      chatLink: String(args.chat_link || ''), sourceName: src.name };
+    run.agents.push(n);
+    runEvent(run, 'employee_created', agent.name, name + ' · ' + n.role + ' · ' + n.model,
+      { employee: { name: n.name, role: n.role, persona: n.persona, context: n.context,
+        model: n.model, effort: n.effort, provider: n.provider, sourceName: src.name,
+        chatLink: n.chatLink } });
+    persistRun(run);
+    return 'Created employee ' + name + ' (' + n.role + ') on ' + n.model +
+      ' effort ' + n.effort + ', reusing ' + src.name + "'s configured API key.";
+  }
+  if (t.name === 'update_employee') {
+    const a = findRunEmployee(run, args.agent);
+    if (!a) return 'There is no employee named "' + args.agent + '". Nothing changed.';
+    if (args.source_agent) {
+      const src = run.agents.find((x) => x.name.toLowerCase() === String(args.source_agent).toLowerCase())
+        || findRunEmployee(run, args.source_agent);
+      if (src && src.apiKey) { a.provider = src.provider; a.baseUrl = src.baseUrl;
+        a.apiKey = src.apiKey; a.kind = src.kind; a.gemini = src.gemini; a.sourceName = src.name; }
+    }
+    ['name', 'role', 'model'].forEach((f) => { if (args[f] != null && String(args[f]) !== '') a[f] = String(args[f]); });
+    ['persona', 'context'].forEach((f) => { if (args[f] != null) a[f] = String(args[f]); });
+    if (['Low', 'Medium', 'High', 'Max'].includes(args.effort)) a.effort = args.effort;
+    if (args.chat_link != null) a.chatLink = String(args.chat_link);
+    runEvent(run, 'employee_updated', agent.name, a.name + ' · ' + a.model,
+      { employee: { name: a.name, role: a.role, persona: a.persona, context: a.context,
+        model: a.model, effort: a.effort, provider: a.provider, sourceName: a.sourceName,
+        chatLink: a.chatLink } });
+    persistRun(run);
+    return 'Updated employee ' + a.name + ' (' + a.role + ') on ' + a.model + ' effort ' + a.effort + '.';
+  }
+  if (t.name === 'delete_employee') {
+    const a = findRunEmployee(run, args.agent);
+    if (!a) return 'There is no employee named "' + args.agent + '".';
+    run.agents = run.agents.filter((x) => x !== a);
+    runEvent(run, 'employee_deleted', agent.name, a.name, { employee: { name: a.name } });
+    persistRun(run);
+    return 'Deleted employee ' + a.name + '.';
+  }
+  if (t.name === 'give_task_to_agent') {
+    const worker = findRunEmployee(run, args.agent);
+    if (!worker) return 'There is no agent named "' + args.agent + '".';
+    if (!worker.apiKey || !worker.model) return worker.name + ' is not connected — no API set up.';
+    runEvent(run, 'delegation', agent.name,
+      'to ' + worker.name + ': ' + String(args.task || '').slice(0, 500));
+    const release = await delegSlot(args.priority);
+    try {
+      const text = await agentLoop(run, worker, employeeSystem(run, worker),
+        [{ role: 'user', content: String(args.task || '') }], EMP_RUN_TOOLS, 25);
+      runEvent(run, 'delegation_done', worker.name,
+        String(text || '').slice(0, 500));
+      return text || worker.name + ' returned an empty result.';
+    } catch (e) {
+      runEvent(run, 'delegation_failed', worker.name, String(e.message || e).slice(0, 500));
+      return worker.name + ' could not do it: ' + (e.message || 'error');
+    } finally { release(); }
+  }
+  if (t.name === 'plan_pipeline') {
+    const cards = Array.isArray(args.cards) ? args.cards : [];
+    runEvent(run, 'pipeline_planned', agent.name, cards.length + ' cards');
+    return 'Plan recorded: ' + cards.map((c) => (c.id || '?') + ' ' + (c.title || '') +
+      ' -> ' + (c.agent || 'Main')).join('; ') + '. Call run_pipeline with these cards to execute.';
+  }
+  if (t.name === 'run_pipeline') {
+    const cards = (Array.isArray(args.cards) ? args.cards : []).map((c, i) => ({
+      id: String(c.id || 'card-' + (i + 1)), title: String(c.title || ''),
+      agent: c.agent, task: String(c.task || c.title || ''),
+      dependsOn: Array.isArray(c.dependsOn) ? c.dependsOn.map(String) : [] }));
+    const done = {}, results = {};
+    let remaining = cards.slice();
+    while (remaining.length) {
+      if (run.cancelled) return 'Pipeline cancelled by user.';
+      const ready = remaining.filter((c) => c.dependsOn.every((d) => done[d]));
+      if (!ready.length) return 'Pipeline stuck: dependency cycle or missing card among ' +
+        remaining.map((c) => c.id).join(', ') + '. Results so far: ' + JSON.stringify(results).slice(0, 2000);
+      await Promise.all(ready.map(async (c) => {
+        const worker = c.agent ? findRunEmployee(run, c.agent) : null;
+        runEvent(run, 'pipeline_card', agent.name, c.id + ' ' + c.title + ' -> ' + (worker ? worker.name : 'Main'));
+        try {
+          results[c.id] = worker
+            ? await runTool(run, agent, { id: 'pipe-' + c.id, name: 'give_task_to_agent',
+                args: { agent: worker.name, task: c.task } })
+            : await agentLoop(run, run.agents[0], run.system,
+                [{ role: 'user', content: c.task }], MAIN_RUN_TOOLS, 25);
+        } catch (e) { results[c.id] = 'Card failed: ' + (e.message || e); }
+        done[c.id] = true;
+      }));
+      remaining = remaining.filter((c) => !done[c.id]);
+    }
+    return 'Pipeline finished. Results:\n' + cards.map((c) =>
+      '## ' + c.id + ' ' + c.title + '\n' + String(results[c.id] || '').slice(0, 3000)).join('\n\n');
+  }
+  if (t.name === 'site_access') {
+    if (args.action === 'state' || args.action === 'manifest') {
+      return JSON.stringify({ ok: true, backendRun: publicRun(run, run.seq),
+        note: 'Backend run on VM. Browser UI actions (chats, sections, model ' +
+          'testing, chatbot bridge) are not available here; agents, workspace, ' +
+          'blackboard, artifacts and run state above are real. Keys masked.' }, null, 1);
+    }
+    return 'site_access action "' + args.action + '" needs the browser and is ' +
+      'unavailable in a backend VM run. Nothing was done.';
+  }
+  return 'Unknown tool ' + t.name + '.';
+}
+async function agentLoop(run, agent, system, messages, tools, maxRounds) {
+  const kind = providerEndpoint(agent).kind;
+  for (let round = 0; ; round++) {
+    const steers = await gateRun(run);
+    if (run.cancelled) return 'Run cancelled by user intervention.';
+    if (steers) steers.forEach((s) =>
+      messages.push({ role: 'user', content: '[User steer during run] ' + s }));
+    const withTools = round < maxRounds;
+    const out = await callProvider(agent, system, messages, withTools ? tools : []);
+    run.usage[agent.name] = run.usage[agent.name] || { calls: 0, tokIn: 0, tokOut: 0 };
+    run.usage[agent.name].calls++;
+    run.usage[agent.name].tokIn += out.usage.tokIn || 0;
+    run.usage[agent.name].tokOut += out.usage.tokOut || 0;
+    if (!out.toolCalls.length || !withTools) {
+      if (agent.leader) { run.messages = messages; persistRun(run); }
+      return out.text;
+    }
+    if (Array.isArray(out.assistant)) out.assistant.forEach((it) => messages.push(it));
+    else messages.push(out.assistant);
+    if (agent.leader) { run.messages = messages; persistRun(run); }
+    const results = await Promise.all(out.toolCalls.map(async (t) => {
+      if (agent.leader) { run.inFlight = { id: t.id, name: t.name }; persistRun(run); }
+      try {
+        const content = await runTool(run, agent, t);
+        return { id: t.id, content: String(content == null ? '' : content) };
+      } catch (e) {
+        return { id: t.id, content: 'Tool ' + t.name + ' failed: ' + (e.message || 'error') };
+      } finally {
+        if (agent.leader) { run.inFlight = null; persistRun(run); }
+      }
+    }));
+    if (kind === 'anthropic') messages.push({ role: 'user', content: results.map((r) =>
+      ({ type: 'tool_result', tool_use_id: r.id, content: r.content })) });
+    else if (kind === 'responses') results.forEach((r) =>
+      messages.push({ type: 'function_call_output', call_id: r.id, output: r.content }));
+    else results.forEach((r) =>
+      messages.push({ role: 'tool', tool_call_id: r.id, content: r.content }));
+    if (agent.leader) { run.messages = messages; persistRun(run); }
+  }
+}
+async function executeRun(run, resumeNote) {
+  run.status = 'running'; run.paused = false;
+  runEvent(run, resumeNote ? 'run_resumed' : 'run_started', run.agentName,
+    (resumeNote || run.userText || '').slice(0, 500));
+  try {
+    const leader = run.agents.find((a) => a.id === run.agentId) || run.agents[0];
+    const tools = leader.leader ? MAIN_RUN_TOOLS : EMP_RUN_TOOLS;
+    const text = await agentLoop(run, leader, run.system, run.messages, tools, 60);
+    if (run.cancelled) {
+      run.status = 'cancelled'; run.result = text || 'Run cancelled.';
+      runEvent(run, 'run_cancelled', leader.name, run.result.slice(0, 300));
+    } else {
+      if (!text) throw new Error('the model returned an empty reply');
+      run.status = 'done'; run.result = text;
+      runEvent(run, 'run_finished', leader.name, text.slice(0, 500));
+    }
+  } catch (e) {
+    run.status = 'failed'; run.error = String(e.message || e).slice(0, 1000);
+    runEvent(run, 'run_failed', run.agentName, run.error);
+  }
+  persistRun(run);
+}
+function loadRunsFromDisk() {
+  let files = [];
+  try { files = fs.readdirSync(RUNS_DIR).filter((f) => f.endsWith('.json')); } catch (_) {}
+  for (const f of files) {
+    try {
+      const run = JSON.parse(fs.readFileSync(path.join(RUNS_DIR, f), 'utf8'));
+      run.agents.forEach((a) => { a.apiKey = decryptSecret(a.apiKeyEnc); delete a.apiKeyEnc; });
+      runs.set(run.id, run);
+      if (run.status === 'running' || run.status === 'queued') {
+        /* server restarted mid-run: resume from checkpoint, in-flight unknown */
+        const leader = run.agents[0];
+        const kind = leader ? providerEndpoint(leader).kind : 'openai';
+        if (run.inFlight) {
+          const note = '[Workspace server restarted while tool "' + run.inFlight.name +
+            '" was running. Its result is UNKNOWN — verify current state ' +
+            '(workspace files/events) before repeating anything; do not redo ' +
+            'work already done. Continue the original task.]';
+          if (kind === 'anthropic') run.messages.push({ role: 'user', content: [
+            { type: 'tool_result', tool_use_id: run.inFlight.id, content: note }] });
+          else if (kind === 'responses') run.messages.push(
+            { type: 'function_call_output', call_id: run.inFlight.id, output: note });
+          else run.messages.push({ role: 'tool', tool_call_id: run.inFlight.id, content: note });
+          run.inFlight = null;
+        } else {
+          run.messages.push({ role: 'user', content: '[Workspace server restarted ' +
+            'during this work; run auto-resumed from checkpoint. Check work already ' +
+            'done, do not redo blindly. Continue the original task.]' });
+        }
+        run.status = 'interrupted';
+        setTimeout(() => executeRun(run, 'auto-resumed after server restart'), 1000).unref?.();
+      }
+    } catch (_) {}
+  }
+}
+
 /* ---------------- http ---------------- */
 const server = http.createServer(async (req, res) => {
   try {
@@ -522,6 +1415,267 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, Object.assign({ ok: true, action: body.action }, r.result));
     }
 
+
+
+
+    if (req.method === 'GET' && pathname === '/export') {
+      /* Portable export: runs/agents/logs WITHOUT any raw keys, so the
+         backend can move to a permanent server and this VM can be deleted. */
+      const history = readMetricsHistory(100000);
+      const evts = readEventsFile(100000);
+      const bundle = {
+        format: 'multi-agent-backend-export-v1',
+        exportedAt: new Date().toISOString(),
+        note: 'No raw API keys are included. Re-enter provider keys on the new server.',
+        summary: logSummary(history, evts),
+        projects: Object.values(registry.projects).map(publicProject),
+        runs: Array.from(runs.values()).map((r) => Object.assign(publicRun(r, 0),
+          { messages: r.messages })),
+        metricsHistory: history,
+        events: evts,
+      };
+      const body = JSON.stringify(bundle, null, 1);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        'Content-Disposition': 'attachment; filename="multi-agent-backend-export.json"',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Expose-Headers': 'Content-Disposition',
+      });
+      return res.end(body);
+    }
+    if (req.method === 'POST' && pathname === '/import') {
+      const body = await readBody(req);
+      if (body.format !== 'multi-agent-backend-export-v1' || !Array.isArray(body.runs)) {
+        return fail(res, 400, 'not a multi-agent-backend-export-v1 bundle');
+      }
+      let imported = 0;
+      for (const r of body.runs.slice(0, 500)) {
+        if (!r || !r.id || runs.has(r.id)) continue;
+        const run = {
+          id: String(r.id), status: ['done', 'failed', 'cancelled'].includes(r.status)
+            ? r.status : 'interrupted',
+          userText: String(r.userText || ''), agentId: r.agentId,
+          agentName: String(r.agentName || ''), system: '',
+          messages: Array.isArray(r.messages) ? r.messages : [],
+          agents: (r.agents || []).map((a) => Object.assign({}, a, { apiKey: '' })),
+          events: Array.isArray(r.events) ? r.events : [], seq: r.seq || 0,
+          artifacts: r.artifacts || [], artifactSeq: (r.artifacts || []).length,
+          blackboard: r.blackboard || [], usage: r.usage || {}, steers: [],
+          paused: false, cancelled: false, inFlight: null,
+          nextAgentId: 1000, createdAt: r.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(), result: r.result || null,
+          error: r.error || null,
+        };
+        runs.set(run.id, run); persistRun(run); imported++;
+      }
+      logEvent('backend.import', null, { imported });
+      return send(res, 200, { ok: true, imported,
+        note: 'Keys were not in the export; re-enter provider keys before new runs.' });
+    }
+
+    if (req.method === 'POST' && pathname === '/runs') {
+      const body = await readBody(req);
+      if (!Array.isArray(body.agents) || !body.agents.length) {
+        return fail(res, 400, 'agents array is required');
+      }
+      if (!String(body.userText || '').trim()) return fail(res, 400, 'userText is required');
+      const agents = body.agents.slice(0, 200).map((a, i) => ({
+        id: Number(a.id) || i + 1, name: String(a.name || 'Agent ' + (i + 1)).slice(0, 80),
+        leader: !!a.leader, role: String(a.role || ''), persona: String(a.persona || ''),
+        context: String(a.context || ''), provider: String(a.provider || ''),
+        baseUrl: String(a.baseUrl || ''), apiKey: String(a.apiKey || ''),
+        kind: ['responses', 'anthropic', 'openai'].includes(a.kind) ? a.kind : 'openai',
+        gemini: !!a.gemini, model: String(a.model || ''),
+        effort: ['Low', 'Medium', 'High', 'Max'].includes(a.effort) ? a.effort : 'Low',
+        chatLink: String(a.chatLink || ''), sourceName: a.sourceName || null,
+      }));
+      const leader = agents.find((a) => a.id === Number(body.agentId)) || agents[0];
+      if (!leader.apiKey || !leader.model || !leader.baseUrl) {
+        return fail(res, 400, 'selected agent API is not set up (key/model/baseUrl required)');
+      }
+      const history = Array.isArray(body.history) ? body.history.slice(-30)
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant')
+          && typeof m.content === 'string')
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 20000) })) : [];
+      const run = {
+        id: 'run-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex'),
+        status: 'queued', userText: String(body.userText).slice(0, 20000),
+        agentId: leader.id, agentName: leader.name,
+        system: String(body.system || 'You are the main agent, the orchestrator and leader of this team.').slice(0, 60000)
+          + '\n[Backend run: this work executes on the workspace VM. The user may '
+          + 'refresh, close the browser, or switch the phone off — work continues '
+          + 'here and the result is delivered when they reconnect. Tools available '
+          + 'here: give_task_to_agent, create/update/delete_employee, workspace_*, '
+          + 'blackboard, peer_message, show_output, plan/run_pipeline, site_access '
+          + '(state only). Browser-only tools (MCP, board, chatbot bridge, model '
+          + 'testing) are unavailable in this run and will say so honestly.]',
+        messages: history.concat([{ role: 'user', content: String(body.userText) }]),
+        agents, events: [], seq: 0, artifacts: [], artifactSeq: 0, blackboard: [],
+        usage: {}, steers: [], paused: false, cancelled: false, inFlight: null,
+        nextAgentId: Math.max.apply(null, agents.map((a) => a.id).concat([1])),
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        result: null, error: null,
+      };
+      runs.set(run.id, run);
+      persistRun(run);
+      setImmediate(() => executeRun(run));
+      return send(res, 201, { ok: true, run: publicRun(run, 0) });
+    }
+    if (req.method === 'GET' && pathname === '/runs/active') {
+      const active = Array.from(runs.values())
+        .filter((r) => ['running', 'queued', 'interrupted'].includes(r.status))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const recent = Array.from(runs.values())
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+      return send(res, 200, { ok: true,
+        active: active.map((r) => publicRun(r, r.seq)),
+        recent: recent.map((r) => publicRun(r, r.seq)) });
+    }
+    const runMatch = /^\/runs\/([^/]+)(\/control)?$/.exec(pathname);
+    if (runMatch && req.method === 'GET' && !runMatch[2]) {
+      const run = runs.get(decodeURIComponent(runMatch[1]));
+      if (!run) return fail(res, 404, 'run not found');
+      const since = Math.max(0, parseInt(url.searchParams.get('since') || '0', 10) || 0);
+      return send(res, 200, { ok: true, run: publicRun(run, since) });
+    }
+    if (runMatch && req.method === 'POST' && runMatch[2]) {
+      const run = runs.get(decodeURIComponent(runMatch[1]));
+      if (!run) return fail(res, 404, 'run not found');
+      const body = await readBody(req);
+      const act = String(body.action || '');
+      if (act === 'pause') { run.paused = true; runEvent(run, 'intervention', 'user', 'pause'); }
+      else if (act === 'resume') { run.paused = false; runEvent(run, 'intervention', 'user', 'resume'); }
+      else if (act === 'cancel') { run.cancelled = true; run.paused = false;
+        runEvent(run, 'intervention', 'user', 'cancel'); }
+      else if (act === 'steer' && String(body.text || '').trim()) {
+        run.steers.push(String(body.text).slice(0, 4000));
+        runEvent(run, 'intervention', 'user', 'steer: ' + String(body.text).slice(0, 300));
+      } else return fail(res, 400, 'action must be pause|resume|cancel|steer');
+      persistRun(run);
+      return send(res, 200, { ok: true, run: publicRun(run, run.seq) });
+    }
+
+
+    if (req.method === 'POST' && pathname === '/stats/reset') {
+      const resetAt = new Date().toISOString();
+      try { fs.mkdirSync(VM_LOG_DIR, { recursive: true });
+        fs.writeFileSync(STATS_RESET_PATH, JSON.stringify({ resetAt })); } catch (_) {}
+      logEvent('stats.reset', null, { resetAt });
+      return send(res, 200, { ok: true, statsResetAt: resetAt,
+        note: 'New measurement window started; chats/agents/keys/files untouched.' });
+    }
+    if (req.method === 'POST' && pathname === '/speedtest/disk') {
+      const sizeMB = 64, buf = crypto.randomBytes(1024 * 1024);
+      const tmp = path.join(VM_LOG_DIR, '.disk-speedtest.tmp');
+      try {
+        fs.mkdirSync(VM_LOG_DIR, { recursive: true });
+        let t0 = Date.now();
+        const fd = fs.openSync(tmp, 'w');
+        for (let i = 0; i < sizeMB; i++) fs.writeSync(fd, buf);
+        fs.fsyncSync(fd); fs.closeSync(fd);
+        const writeMs = Date.now() - t0;
+        t0 = Date.now();
+        const data = fs.readFileSync(tmp);
+        const readMs = Date.now() - t0;
+        fs.unlinkSync(tmp);
+        const mbps = (ms) => Math.round(sizeMB / (ms / 1000) * 10) / 10;
+        const result = { ok: true, sizeMB, writeMBps: mbps(writeMs),
+          readMBps: mbps(readMs), bytesRead: data.length,
+          at: new Date().toISOString() };
+        logEvent('speedtest.disk', null, result);
+        return send(res, 200, result);
+      } catch (e) {
+        try { fs.unlinkSync(tmp); } catch (_) {}
+        return fail(res, 500, 'disk speed test failed: ' + (e.message || e));
+      }
+    }
+    if (req.method === 'POST' && pathname === '/speedtest/network') {
+      const bytes = 10 * 1024 * 1024;
+      try {
+        let t0 = Date.now();
+        const dl = await fetch('https://speed.cloudflare.com/__down?bytes=' + bytes,
+          { signal: AbortSignal.timeout(30000) });
+        if (!dl.ok) throw new Error('download HTTP ' + dl.status);
+        const buf = await dl.arrayBuffer();
+        const dlMs = Date.now() - t0;
+        t0 = Date.now();
+        const up = await fetch('https://speed.cloudflare.com/__up', {
+          method: 'POST', body: Buffer.alloc(5 * 1024 * 1024, 1),
+          signal: AbortSignal.timeout(30000) });
+        if (!up.ok) throw new Error('upload HTTP ' + up.status);
+        await up.text();
+        const upMs = Date.now() - t0;
+        const mbps = (b, ms) => Math.round(b * 8 / (ms / 1000) / 1e6 * 10) / 10;
+        const result = { ok: true, downloadMbps: mbps(buf.byteLength, dlMs),
+          uploadMbps: mbps(5 * 1024 * 1024, upMs),
+          downloadMB: Math.round(buf.byteLength / 1048576 * 10) / 10,
+          at: new Date().toISOString(), via: 'speed.cloudflare.com' };
+        logEvent('speedtest.network', null, result);
+        return send(res, 200, result);
+      } catch (e) {
+        return fail(res, 502, 'network speed test failed: ' + (e.message || e));
+      }
+    }
+
+    if (req.method === 'GET' && pathname === '/metrics') {
+      const histLimit = Math.min(2000, Math.max(1,
+        parseInt(url.searchParams.get('history') || '360', 10) || 360));
+      const metrics = await collectMetrics(true);
+      const history = readMetricsHistory(histLimit);
+      return send(res, 200, { ok: true, metrics, history,
+        summary: logSummary(history, readEventsFile(5000)) });
+    }
+    if (req.method === 'GET' && pathname === '/logs/summary') {
+      const history = readMetricsHistory(2000);
+      return send(res, 200, { ok: true,
+        summary: logSummary(history, readEventsFile(5000)),
+        logFile: '.vm-log/metrics.jsonl (on this VM)' });
+    }
+    if (req.method === 'GET' && pathname === '/logs/download') {
+      const history = readMetricsHistory(100000);
+      const evts = readEventsFile(100000);
+      const summary = logSummary(history, evts);
+      const now = await collectMetrics(true);
+      const head = [
+        'Multi Agent VM full log',
+        'Generated: ' + new Date().toISOString(),
+        'Host: ' + now.hostname + ' · CPU: ' + (now.cpu.model || '?') +
+          ' · ' + now.cpu.cores + ' cores · uptime ' + now.uptimeSeconds + 's',
+        'Overview: avg CPU ' + summary.cpu.avgPct + '% · peak CPU ' +
+          summary.cpu.peakPct + '% · avg RAM ' + summary.memory.avgUsedPct +
+          '% · peak RAM ' + summary.memory.peakUsedPct + '% · avg load(1m) ' +
+          summary.load.avg1m + ' · peak load(1m) ' + summary.load.peak1m,
+        'Work: ' + summary.events.total + ' events · ' + summary.events.execCount +
+          ' exec · ' + summary.events.eventsPerMinuteLastHour +
+          ' events/min (last hour) · last activity ' +
+          (summary.events.lastActivityAt || 'none') + ' (' +
+          (summary.events.lastActivityType || '-') + ') · projects ' + summary.projects,
+        'Period: ' + (summary.period.from || '-') + ' to ' +
+          (summary.period.to || '-') + ' · ' + summary.period.samples +
+          ' metric samples, one every ~' + summary.period.sampleEverySeconds + 's',
+        'Events by type: ' + JSON.stringify(summary.events.byType),
+        '',
+        '=== METRICS HISTORY (JSON lines, stored on VM in .vm-log/metrics.jsonl) ===',
+      ].join('\n');
+      const body = head + '\n' +
+        history.map((h) => JSON.stringify(h)).join('\n') +
+        '\n\n=== WORKSPACE EVENTS (JSON lines) ===\n' +
+        evts.map((e) => JSON.stringify(e)).join('\n') + '\n';
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        'Content-Disposition': 'attachment; filename="vm-full-log.txt"',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Expose-Headers': 'Content-Disposition',
+      });
+      return res.end(body);
+    }
+
     if (req.method === 'GET' && pathname === '/events') {
       const limit = Math.min(500, Math.max(1, parseInt(url.searchParams.get('limit') || '100', 10) || 100));
       return send(res, 200, { ok: true, events: events.slice(-limit) });
@@ -537,6 +1691,7 @@ server.listen(PORT, HOST, () => {
   console.log(`workspace-server listening on http://${HOST}:${PORT} root=${ROOT} ` +
     `auth=${TOKEN ? 'token' : 'DISABLED (local test only)'} docker=${DOCKER_OFF ? 'off' : 'auto'}`);
   logEvent('server.start', null, { port: PORT });
+  loadRunsFromDisk();
 });
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, () => server.close(() => process.exit(0)));

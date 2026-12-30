@@ -1980,7 +1980,7 @@ html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
   <div class="brand"><div class="name">Multi Agent<small>Prototype</small></div></div>
   <nav class="topnav" id="topNav" aria-label="Sections">
     <span class="tab-thumb" id="tabThumb" aria-hidden="true"></span>
-    <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="agentsBadge" hidden>0</span></a><a href="#monitor" data-view="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>Monitor</a><a href="#mcp" data-view="mcp"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v5"/></svg>MCP</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
+    <a href="#mainAgent" data-view="chat" class="is-on" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5Z"/></svg>Chat</a><a href="#agents" data-view="agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5"/><path d="M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.4c1.6.7 2.7 2.2 3 4.6"/></svg>Employees <span class="badge" id="agentsBadge" hidden>0</span></a><a href="#monitor" data-view="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>Monitor</a><a href="#vm" data-view="vm"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>VM</a><a href="#mcp" data-view="mcp"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v5"/></svg>MCP</a><a href="#howto" data-view="guide"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Guide</a>
   </nav>
   <details class="chats-group" open>
     <summary class="drawer-label">Chats</summary>
@@ -1995,7 +1995,7 @@ html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
 </aside>
 <div class="drawer-scrim" id="drawerScrim"></div>
 <div class="app-main">
-<button type="button" id="menuBtn" class="menu-circle" aria-label="Open menu — Chat, Employees, Monitor, MCP, Guide" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<button type="button" id="menuBtn" class="menu-circle" aria-label="Open menu — Chat, Employees, Monitor, VM, MCP, Guide" aria-expanded="false" aria-controls="drawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 
 <main id="main">
   <div id="reactTop"></div>
@@ -2036,6 +2036,7 @@ html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
   </section>
 
   <div id="reactBottom"></div>
+  <section class="panel" id="vm" aria-label="VM monitoring"></section>
   <section class="panel" id="mcp" aria-label="MCP servers"></section>
   <section class="sheet settings-page" id="sheet" aria-label="Agent settings"></section>
 </main>
@@ -2315,7 +2316,7 @@ function renderDrawer(){
 /* ---------- phone flow: Chat / Agents / Test / Guide ----------
    One view at a time on the phone (CSS hides the rest); on desktop the
    same tabs are plain section links and everything stays visible. */
-var VIEWS={chat:1,agents:1,monitor:1,mcp:1,guide:1,settings:1};
+var VIEWS={chat:1,agents:1,monitor:1,vm:1,mcp:1,guide:1,settings:1};
 function isPhone(){return window.matchMedia('(max-width:899px)').matches;}
 function positionTabThumb(){
   var nav=$('topNav'),thumb=$('tabThumb');
@@ -2337,7 +2338,7 @@ function setView(view,keepScroll){
   document.body.dataset.view=view;
   /* Persist current section: refresh stays on same tab (settings -> Employees) */
   try{localStorage.setItem('multi-agent-view',view==='settings'?'agents':view);
-    var hashFor={chat:'#mainAgent',agents:'#agents',monitor:'#monitor',mcp:'#mcp',guide:'#howto',settings:'#agents'};
+    var hashFor={chat:'#mainAgent',agents:'#agents',monitor:'#monitor',vm:'#vm',mcp:'#mcp',guide:'#howto',settings:'#agents'};
     if(window.history&&history.replaceState)history.replaceState(null,'',hashFor[view]||'#mainAgent');}catch(e){}
   Array.prototype.forEach.call(document.querySelectorAll('.topnav a,.bottom-nav a'),function(a){
     var on=a.dataset.view===view||(view==='settings'&&a.dataset.view==='agents');
@@ -2345,7 +2346,7 @@ function setView(view,keepScroll){
     if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
   });
   positionTabThumb();
-  var titles={chat:'Leader · Active Orchestrator',agents:'FINAL Design 1 · Employees',test:'Read-Only Saved Results',guide:'Instructions-First Guide',mcp:'MCP Servers',settings:'Agent Settings'};var ab=$('topAddBtn');if(ab)ab.hidden=view!=='agents';var ps=$('mainStatusPill');if(ps)ps.hidden=view==='agents';
+  var titles={chat:'Leader · Active Orchestrator',agents:'FINAL Design 1 · Employees',test:'Read-Only Saved Results',guide:'Instructions-First Guide',mcp:'MCP Servers',vm:'VM Monitoring',settings:'Agent Settings'};var ab=$('topAddBtn');if(ab)ab.hidden=view!=='agents';var ps=$('mainStatusPill');if(ps)ps.hidden=view==='agents';
   var vt=$('viewTitle');if(vt)vt.textContent=titles[view]||'Chat';
   if(isPhone())closeDrawer();
   var agentRunning=(typeof chatBusy!=='undefined'&&chatBusy)||(typeof testState!=='undefined'&&testState.running);
@@ -2794,6 +2795,21 @@ function handleAction(act,id,extra){
       baseUrl:'',apiKey:'',model:'',effort:'Low',chatLink:'',leader:false,configVersion:1,toolScope:null,lastTest:null,modelTests:null};
     agents.push(n);renderAgents();renderShelf();openSheet(n,'all',true);
   }
+  else if(act==='reset-stats'){
+    if(!confirm('Reset Monitor stats? Tokens, calls, tasks, efficiency and event counters go to zero for a fresh measurement. Chats, agents, keys and workspace files are NOT deleted.'))return;
+    agents.forEach(function(x){x.stats=blankStats();});
+    try{localStorage.setItem('multi-agent-stats-reset-at',String(Date.now()));
+      localStorage.removeItem('multi-agent-events-v1');
+      localStorage.removeItem('multi-agent-event-payloads-v1');
+      localStorage.removeItem('multi-agent-wakeups-v1');}catch(e){}
+    if(typeof workspaceConfig==='function'&&workspaceConfig()){
+      workspaceFetch('POST','/stats/reset',{},15000)
+        .then(function(){toast('Monitor stats reset (web + VM measurement window).');})
+        .catch(function(){toast('Monitor stats reset on web; VM server reset failed (older server?).');});
+    }else toast('Monitor stats reset.');
+    saveState();renderAgents();
+    setTimeout(function(){location.reload();},350);
+  }
   else if(act==='goto-monitor'){setView('monitor');}
   else if(act==='goto-employees'){setView('agents');}
   else if(act==='goto-chat'){setView('chat',true);ask.focus();}
@@ -2922,8 +2938,12 @@ function monitorHTML(){
       +'<span><b>'+(a.lastTest?(a.lastTest.ok?fmtMs(a.lastTest.ms):'failed'):'—')+'</b>last ping</span>'
       +'</div></article>';
   }).join('');
+  var lastReset=null;try{lastReset=localStorage.getItem('multi-agent-stats-reset-at');}catch(e){}
   return '<section class="panel" id="monitor"><div class="eyebrow">Live overview</div>'
-    +'<div class="panel-h"><h2>Monitor</h2><span class="sub">Real tracked data — nothing faked</span></div>'
+    +'<div class="panel-h"><h2>Monitor</h2><span class="sub">Real tracked data — nothing faked'
+    +(lastReset?' · stats reset '+esc(new Date(Number(lastReset)).toLocaleString()):'')
+    +'</span><span class="sp"></span>'
+    +'<button type="button" class="btn2" data-act="reset-stats">Reset stats</button></div>'
     +'<div class="delegation-strip"><span>Delegation Status</span><span class="delegation-val" id="delegationVal">Leader coordinating '+(agents.length-1)+' employee'+(agents.length===2?'':'s')+'</span></div>'
     +'<div class="mon-tiles">'+tiles.map(function(t){
       return '<div class="mon-tile"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>';}).join('')+'</div>'
@@ -3320,7 +3340,7 @@ var SITE_ACCESS={name:'site_access',
   params:{type:'object',properties:{
     action:{type:'string',enum:['state','manifest','export_events','import_events','read_chat','clear_chat','set_draft','switch_agent','switch_section','open_drawer','close_drawer','open_settings','update_self','remove_employee','test_agent','verify_chatbot','open_chatbot','load_models','test_models','run_e2e_test','clear_saved_data','set_bridge','bridge_health']},
     agent:{type:'string',description:'Agent name the action is about (omit for you / selected agent)'},
-    section:{type:'string',enum:['chat','agents','monitor','mcp','guide','settings']},
+    section:{type:'string',enum:['chat','agents','monitor','vm','mcp','guide','settings']},
     text:{type:'string',description:'Draft text for set_draft'},
     name:{type:'string'},role:{type:'string'},persona:{type:'string'},context:{type:'string'},
     model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
@@ -3805,7 +3825,7 @@ function siteState(){
   var sel=targetAgent();
   return JSON.stringify({
     section:document.body.dataset.view||'chat',
-    sections:['chat','agents (Employees)','monitor','mcp','guide','settings'],
+    sections:['chat','agents (Employees)','monitor','vm (VM monitoring + full log download)','mcp','guide','settings'],
     mcp:(typeof mcpServersMasked==='function'?mcpServersMasked():[]),
     studyBoard:(typeof boardStatusInfo==='function'?boardStatusInfo():'not connected'),
     selectedAgent:sel.name,selectedModel:sel.model,selectedEffort:sel.effort,
@@ -5960,7 +5980,7 @@ function closeSheet(){
 }
 
 (function(){
-  var map={'#mainAgent':'chat','#agents':'agents','#monitor':'monitor','#test':'monitor','#howto':'guide'};
+  var map={'#mainAgent':'chat','#agents':'agents','#monitor':'monitor','#test':'monitor','#vm':'vm','#mcp':'mcp','#howto':'guide'};
   var firstTime=!isConnected(agents[0])&&!histFor(agents[0]).length;
   var savedView=null;try{savedView=localStorage.getItem('multi-agent-view');}catch(e){}
   setView(map[window.location.hash]||(VIEWS[savedView]&&savedView!=='settings'?savedView:null)||(firstTime?'guide':'chat'),true);
@@ -9012,7 +9032,7 @@ var APP_ACTION={name:'app_action',
  params:{type:'object',properties:{
   action:{type:'string',enum:['clear_diagram','delete_diagram','clear_chart','delete_chart','clear_output','delete_output','clear_all_outputs','clear_chat','delete_chat','clear_history','delete_history','new_chat','open_section','open_settings','read_chat','set_own_model','set_own_effort','state','switch_agent','delete_employee','set_bridge','bridge_health','clear_saved_data']},
   agent:{type:'string',description:'Agent whose chat/settings (omit for current chat / yourself)'},
-  section:{type:'string',enum:['chat','agents','monitor','mcp','guide','settings']},
+  section:{type:'string',enum:['chat','agents','monitor','vm','mcp','guide','settings']},
   model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
   url:{type:'string'},token:{type:'string'},limit:{type:'number'},chat_id:{type:'number',description:'Chat id from state to read another chat'}},
   required:['action']}};
@@ -9112,7 +9132,9 @@ function workspaceManifestInfo(){
     token:workspaceTokenInfo(cfg),lastTest:lt||null,
     info:'Project-based workspace server configured at '+workspaceHost(cfg.url)
       +'. Tools: workspace_info, workspace_project (create/list/open), workspace_exec, '
-      +'workspace_files, workspace_git. Exec/files/git are scoped by projectId; '
+      +'workspace_files, workspace_git, workspace_metrics (VM CPU/RAM/disk/load). '
+      +'VM section shows live VM monitoring and full-log download for the user. '
+      +'Exec/files/git are scoped by projectId; '
       +'employeeId is an optional subdir inside the project. Token masked, '
       +'stored on this device only.'};}
 function workspaceAccessInfo(){
@@ -9123,7 +9145,9 @@ function workspaceAccessInfo(){
   return 'Workspace server configured at '+workspaceHost(cfg.url)+' (project-based). '
     +'Tools workspace_info, workspace_project (action create/list/open; a project is '
     +'a folder on the server for a piece of work), workspace_exec, workspace_files, '
-    +'workspace_git. Exec/files/git take projectId, plus optional employeeId for a '
+    +'workspace_git, workspace_metrics (live VM CPU/RAM/disk/load/containers/projects; '
+    +'the user also has a VM section showing the same plus a downloadable full log '
+    +'stored on the VM). Exec/files/git take projectId, plus optional employeeId for a '
     +'subdir inside that project when that helps the work. Token is masked and never shown.';}
 function workspaceStatusLine(){
   var m=workspaceManifestInfo();
@@ -9224,6 +9248,11 @@ function workspaceTool(agent,name,args){
     if(employeeId)b.employeeId=employeeId;
     Object.keys(extra||{}).forEach(function(k){b[k]=extra[k];});
     return b;}
+  if(name==='workspace_metrics'){
+    return workspaceFetch('GET','/metrics?history=60',null,20000)
+      .then(function(r){return workspaceOk(name,{},r);})
+      .catch(function(e){return workspaceError(name,e,{});});
+  }
   if(name==='workspace_project'){
     if(!act||act==='list')
       return workspaceFetch('GET','/projects',null,20000)
@@ -9352,7 +9381,13 @@ var WORKSPACE_TOOLS=[
     action:{type:'string',enum:['clone','status','diff','commit']},
     projectId:{type:'string'},employeeId:{type:'string'},
     url:{type:'string'},message:{type:'string'}},
-    required:['action','projectId']}}];
+    required:['action','projectId']}},
+ {name:'workspace_metrics',
+  description:'Live VM metrics from the workspace server: CPU usage per core, '
+    +'load, RAM, disk, uptime, network, Docker containers, projects, top '
+    +'processes, plus history summary (avg/peak, work speed) from the full '
+    +'log stored on the VM. Honest error when not configured/unreachable.',
+  params:{type:'object',properties:{},required:[]}}];
 if(typeof MAIN_TOOLS!=='undefined')WORKSPACE_TOOLS.forEach(function(t){
   if(!MAIN_TOOLS.some(function(x){return x.name===t.name;}))MAIN_TOOLS.push(t);});
 if(typeof EMPLOYEE_TOOLS!=='undefined')WORKSPACE_TOOLS.forEach(function(t){
@@ -10119,9 +10154,11 @@ window.addEventListener('offline',function(){
   var open=Object.keys(started).filter(function(id){
     return !finished[id]&&!loadInterrupted[id];});
   if(open.length){
+    var hasCp=false;try{hasCp=!!localStorage.getItem('multi-agent-run-checkpoint-v1');}catch(e){}
     archState.notice='Interrupted run(s) found on load: '
       +open.map(function(id){return started[id].detail;}).join('; ')
-      +'. They were not resumed automatically — ask the Leader to continue or fork.';
+      +(hasCp?'. Auto-resuming from checkpoint — work continues without re-prompting.'
+             :'. They were not resumed automatically — ask the Leader to continue or fork.');
     appendEvent('run_interrupted','system',
       'unfinished on load: '+open.map(function(id){return started[id].detail;}).join('; '),open);
     wakeup(archState.notice);
@@ -10218,6 +10255,625 @@ var _archCss=document.createElement('style');_archCss.textContent='body:not([dat
  });
  window.__panelToggle={toggle:function(){btn.click();},
    collapsed:function(){return document.body.classList.contains('sidebar-collapsed');}};
+})();
+</script>
+<style>/* VM_SECTION: separate VM monitoring section (web), same Design 1 cards */
+#vm{order:5}
+body[data-view="vm"] #howto,body[data-view="vm"] #mainStatus,body[data-view="vm"] #mainAgent,
+body[data-view="vm"] #agents,body[data-view="vm"] #monitor,body[data-view="vm"] #mcp{display:none}
+body:not([data-view="vm"]) #vm{display:none}
+body[data-view="vm"] .menu-circle{display:grid}
+html[data-design="1"] body[data-view="vm"] #menuBtn.menu-circle{display:grid}
+.vm-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.vm-head h2{font-size:16px;margin:0}
+.vm-head .sp{flex:1}
+.vm-sub{color:#A1A1AA;font-size:12.5px;margin-top:4px;overflow-wrap:anywhere}
+.vm-bar{height:8px;border-radius:99px;background:#1C1C22;overflow:hidden;margin-top:8px}
+.vm-bar i{display:block;height:100%;background:#fff;border-radius:99px;transition:width .4s ease}
+.vm-cores{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:10px}
+.vm-core{background:#111116;border:1px solid #27272A;border-radius:14px;padding:8px 10px}
+.vm-core small{display:block;font:600 10px/14px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#71717A}
+.vm-core b{font:600 13px/18px Inter,sans-serif;color:#fff}
+.vm-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.vm-table th{text-align:left;color:#71717A;font:600 10px/14px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid #27272A}
+.vm-table td{padding:6px 8px;border-bottom:1px solid #1C1C22;color:#E4E4E7;overflow-wrap:anywhere}
+.vm-card{background:#111116;border:1px solid #27272A;border-radius:14px;padding:12px;margin-top:10px}
+.vm-card h3{margin:0 0 6px;font-size:13.5px;color:#fff}
+.vm-empty{color:#A1A1AA;font-size:13.5px;line-height:1.55}
+.vm-err{color:#FCA5A5;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere}
+.vm-spark{width:100%;height:56px;display:block;margin-top:8px}
+@media(min-width:900px){html[data-design="1"] .vm-cores{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+</style>
+<script>
+/* ---------- VM section + refresh-proof run checkpoint (web) ----------
+   VM: separate section (not inside Monitor) reading GET /metrics from the
+   configured workspace server; full log is stored on the VM itself and
+   downloadable via GET /logs/download. Polls only while VM is open.
+   Checkpoint: active run state is saved on every tool step; on reload an
+   unfinished run auto-resumes from the checkpoint instead of stopping. */
+(function(){
+'use strict';
+var vmTimer=null,vmBusy=false,vmLast=null,vmSpeed={};
+function vmFmtBytes(n){if(n==null||!isFinite(n))return '—';
+  var u=['B','KB','MB','GB','TB'],i=0;n=Number(n);
+  while(n>=1024&&i<u.length-1){n/=1024;i++;}
+  return (i?n.toFixed(n>=100?0:1):String(Math.round(n)))+' '+u[i];}
+function vmFmtUptime(s){s=Math.max(0,Math.round(Number(s)||0));
+  var d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+  return (d?d+'d ':'')+(h?h+'h ':'')+m+'m';}
+function vmPct(v){return v==null||!isFinite(v)?'—':(Math.round(v*10)/10)+'%';}
+function vmTile(label,value,barPct){
+  return '<div class="mon-tile"><small>'+esc(label)+'</small><b>'+esc(value)+'</b>'
+    +(barPct==null?'':'<div class="vm-bar"><i style="width:'
+      +Math.max(0,Math.min(100,barPct))+'%"></i></div>')+'</div>';}
+function vmSpark(history){
+  var pts=(history||[]).filter(function(h){return typeof h.cpuPct==='number';});
+  if(pts.length<2)return '<div class="vm-sub">CPU history chart builds as the VM log samples collect (one every ~10s on the VM).</div>';
+  var w=600,h=56,max=100;
+  var line=pts.map(function(p,i){
+    return (i/(pts.length-1)*w).toFixed(1)+','+(h-3-(p.cpuPct/max)*(h-8)).toFixed(1);
+  }).join(' ');
+  return '<svg class="vm-spark" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" aria-label="CPU usage history">'
+    +'<polyline points="'+line+'" fill="none" stroke="#fff" stroke-width="2"/></svg>'
+    +'<div class="vm-sub">CPU % history · '+pts.length+' samples from the VM log</div>';}
+function vmRender(state){
+  var el=document.getElementById('vm');if(!el)return;
+  var head='<div class="panel-h vm-head"><h2>VM</h2>'
+    +'<span class="sub">Workspace machine monitoring</span><span class="sp"></span>'
+    +'<button type="button" class="btn2" id="vmRefresh">Refresh</button>'
+    +'<button type="button" class="btn2 primary" id="vmDownload">Download full log</button></div>';
+  var body='';
+  if(state.kind==='unconfigured'){
+    body='<div class="vm-card"><p class="vm-empty">No workspace VM is configured on this device yet. '
+      +'Connect it in Leader Settings → Workspace (server URL + token, Save, Test connection), '
+      +'then this section shows live CPU, RAM, disk, load, containers, projects and work speed, '
+      +'and the full log stored on the VM can be downloaded here.</p></div>';
+  }else if(state.kind==='error'){
+    body='<div class="vm-card"><p class="vm-err">'+esc(state.message)+'</p>'
+      +'<p class="vm-sub">No numbers are shown when the VM cannot be reached. '
+      +'If the VM server was just updated, make sure it was restarted after git pull.</p></div>';
+  }else if(state.kind==='loading'&&!vmLast){
+    body='<div class="vm-card"><p class="vm-empty">Reading VM metrics…</p></div>';
+  }else{
+    var d=state.data||vmLast,m=d.metrics,s=d.summary||{},hist=d.history||[];
+    var cpu=m.cpu||{},mem=m.memory||{},disk=(m.disk&&m.disk.workspace)||{},
+      rootDisk=(m.disk&&m.disk.root)||{},net=m.network||{},docker=m.docker||{};
+    body='<div class="vm-sub">'+esc(m.hostname||'VM')+' · '+esc(cpu.model||'')
+      +' · '+esc(String(cpu.cores||'?'))+' cores · uptime '+vmFmtUptime(m.uptimeSeconds)
+      +' · updated '+esc(new Date(m.ts).toLocaleTimeString())+' · auto-refresh 5s while open</div>'
+      +'<div class="mon-tiles">'
+      +vmTile('CPU usage',vmPct(cpu.usagePct),cpu.usagePct)
+      +vmTile('RAM used',vmFmtBytes(mem.usedBytes)+' / '+vmFmtBytes(mem.totalBytes)+' · '+vmPct(mem.usedPct),mem.usedPct)
+      +vmTile('Disk (workspace)',vmFmtBytes(disk.usedBytes)+' / '+vmFmtBytes(disk.totalBytes)
+        +(disk.totalBytes?' · '+vmPct(disk.usedBytes/disk.totalBytes*100):''),
+        disk.totalBytes?disk.usedBytes/disk.totalBytes*100:null)
+      +vmTile('Disk (root)',vmFmtBytes(rootDisk.usedBytes)+' / '+vmFmtBytes(rootDisk.totalBytes),
+        rootDisk.totalBytes?rootDisk.usedBytes/rootDisk.totalBytes*100:null)
+      +vmTile('Load avg 1/5/15',(cpu.loadavg||[]).map(function(v){return Math.round(v*100)/100;}).join(' / '))
+      +vmTile('Swap used',vmFmtBytes(mem.swapUsedBytes)+' / '+vmFmtBytes(mem.swapTotalBytes))
+      +vmTile('Network rx / tx',vmFmtBytes(net.rxBytes)+' / '+vmFmtBytes(net.txBytes))
+      +vmTile('Docker containers',docker.available?String(docker.running||0)+' running':'not available')
+      +vmTile('Projects',String((m.projects||[]).length))
+      +vmTile('Avg / peak CPU (log)',vmPct(s.cpu&&s.cpu.avgPct)+' / '+vmPct(s.cpu&&s.cpu.peakPct))
+      +vmTile('Avg / peak RAM (log)',vmPct(s.memory&&s.memory.avgUsedPct)+' / '+vmPct(s.memory&&s.memory.peakUsedPct))
+      +vmTile('Work speed',(s.events?s.events.eventsPerMinuteLastHour:0)+' events/min · '
+        +(s.events?s.events.execCount:0)+' exec total')
+      +'</div>'
+      +'<div class="vm-card"><h3>CPU history</h3>'+vmSpark(hist)+'</div>'
+      +'<div class="vm-card"><h3>Per-core CPU</h3><div class="vm-cores">'
+      +((cpu.perCorePct||[]).map(function(v,i){
+          return '<div class="vm-core"><small>Core '+(i+1)+'</small><b>'+vmPct(v)+'</b>'
+            +'<div class="vm-bar"><i style="width:'+Math.max(0,Math.min(100,v||0))+'%"></i></div></div>';
+        }).join('')||'<p class="vm-empty">Per-core data unavailable.</p>')
+      +'</div></div>'
+      +'<div class="vm-card"><h3>GPU</h3>'
+      +((m.gpu&&m.gpu.available)
+        ?(m.gpu.gpus||[]).map(function(g){return '<div class="vm-sub"><b>'+esc(g.name)
+            +'</b> · usage '+vmPct(g.usagePct)+' · VRAM '+esc(String(g.vramUsedMB))
+            +' / '+esc(String(g.vramTotalMB))+' MB · '+esc(String(g.tempC))+'°C</div>'
+            +'<div class="vm-bar"><i style="width:'+Math.max(0,Math.min(100,g.usagePct||0))+'%"></i></div>';}).join('')
+        :'<p class="vm-empty">No GPU detected on this VM.</p>')
+      +'</div>'
+      +'<div class="vm-card"><h3>Network</h3>'
+      +'<div class="mon-tiles">'
+      +vmTile('Download rate',net.rxBps==null?'—':vmFmtBytes(net.rxBps)+'/s')
+      +vmTile('Upload rate',net.txBps==null?'—':vmFmtBytes(net.txBps)+'/s')
+      +vmTile('Total received',vmFmtBytes(net.rxBytes))
+      +vmTile('Total sent',vmFmtBytes(net.txBytes))
+      +'</div>'
+      +((net.interfaces||[]).map(function(i){return '<div class="vm-sub">'
+          +esc(i.name)+' · rx '+vmFmtBytes(i.rxBytes)+' · tx '+vmFmtBytes(i.txBytes)+'</div>';}).join(''))
+      +'<div style="margin-top:10px"><button type="button" class="btn2" id="vmNetSpeed"'
+      +(vmSpeed.network&&vmSpeed.network.running?' disabled':'')+'>'
+      +(vmSpeed.network&&vmSpeed.network.running?'Testing network…':'Network speed test')+'</button> '
+      +'<span class="vm-sub">'
+      +(vmSpeed.network&&vmSpeed.network.result
+        ?'↓ '+vmSpeed.network.result.downloadMbps+' Mbps · ↑ '
+          +vmSpeed.network.result.uploadMbps+' Mbps · '
+          +esc(new Date(vmSpeed.network.result.at).toLocaleTimeString())
+        :vmSpeed.network&&vmSpeed.network.error?esc(vmSpeed.network.error)
+        :'Runs only when tapped (10 MB down / 5 MB up from the VM).')
+      +'</span></div></div>'
+      +'<div class="vm-card"><h3>Disk</h3>'
+      +'<div class="mon-tiles">'
+      +vmTile('Workspace free',vmFmtBytes(disk.availableBytes)+' free of '+vmFmtBytes(disk.totalBytes),
+          disk.totalBytes?disk.usedBytes/disk.totalBytes*100:null)
+      +vmTile('Root free',vmFmtBytes(rootDisk.availableBytes)+' free of '+vmFmtBytes(rootDisk.totalBytes),
+          rootDisk.totalBytes?rootDisk.usedBytes/rootDisk.totalBytes*100:null)
+      +'</div>'
+      +'<div style="margin-top:10px"><button type="button" class="btn2" id="vmDiskSpeed"'
+      +(vmSpeed.disk&&vmSpeed.disk.running?' disabled':'')+'>'
+      +(vmSpeed.disk&&vmSpeed.disk.running?'Testing disk…':'Disk speed test')+'</button> '
+      +'<span class="vm-sub">'
+      +(vmSpeed.disk&&vmSpeed.disk.result
+        ?'write '+vmSpeed.disk.result.writeMBps+' MB/s · read '
+          +vmSpeed.disk.result.readMBps+' MB/s · '
+          +esc(new Date(vmSpeed.disk.result.at).toLocaleTimeString())
+        :vmSpeed.disk&&vmSpeed.disk.error?esc(vmSpeed.disk.error)
+        :'64 MB temp file on the VM, cleaned up after.')
+      +'</span></div></div>'
+      +'<div class="vm-card"><h3>Projects on VM</h3>'
+      +(((m.projects||[]).length)
+        ?'<table class="vm-table"><tr><th>Project</th><th>Mode</th><th>Size</th><th>Files</th></tr>'
+          +m.projects.map(function(p){return '<tr><td>'+esc(p.id)+'</td><td>'+esc(p.mode||'')
+            +'</td><td>'+vmFmtBytes(p.sizeBytes)+'</td><td>'+esc(String(p.files==null?'—':p.files))
+            +'</td></tr>';}).join('')+'</table>'
+        :'<p class="vm-empty">No projects yet.</p>')
+      +'</div>'
+      +'<div class="vm-card"><h3>Top processes</h3>'
+      +(((m.topProcesses||[]).length)
+        ?'<table class="vm-table"><tr><th>PID</th><th>Name</th><th>CPU %</th><th>RAM %</th></tr>'
+          +m.topProcesses.map(function(p){return '<tr><td>'+esc(String(p.pid))+'</td><td>'
+            +esc(p.name)+'</td><td>'+esc(String(p.cpuPct))+'</td><td>'+esc(String(p.memPct))
+            +'</td></tr>';}).join('')+'</table>'
+        :'<p class="vm-empty">Process list unavailable.</p>')
+      +'</div>'
+      +'<div class="vm-card"><h3>Full log (stored on the VM)</h3>'
+      +'<p class="vm-empty">The VM keeps sampling its own metrics into '
+      +'<b>.vm-log/metrics.jsonl</b> inside the workspace root (rotated, 7 days kept), '
+      +'together with every workspace event. Download gives one file: overview '
+      +'(avg/peak CPU &amp; RAM, load, work speed, last activity) + full metrics history + all events. '
+      +'</p><div style="margin-top:10px"><button type="button" class="btn2" id="vmExport">'
+      +'Export backend data (no keys)</button> <span class="vm-sub">'
+      +'Runs/agents/logs bundle to move to a permanent server; this VM can then be deleted.</span></div>'
+      +'<p class="vm-empty">Last activity: '+esc((s.events&&s.events.lastActivityAt)||'none')
+      +' ('+esc((s.events&&s.events.lastActivityType)||'-')+') · samples in log: '
+      +esc(String((s.period&&s.period.samples)||0))+'</p></div>';
+  }
+  el.innerHTML=head+body;
+  var r=document.getElementById('vmRefresh');
+  if(r)r.onclick=function(){vmFetch(true);};
+  var dl=document.getElementById('vmDownload');
+  if(dl)dl.onclick=vmDownloadLog;
+  var nb=document.getElementById('vmNetSpeed');
+  if(nb)nb.onclick=function(){vmSpeedTest('network');};
+  var db=document.getElementById('vmDiskSpeed');
+  if(db)db.onclick=function(){vmSpeedTest('disk');};
+  var ex=document.getElementById('vmExport');
+  if(ex)ex.onclick=vmExport;
+}
+function vmFetch(manual){
+  if(vmBusy)return;
+  var cfg=(typeof workspaceConfig==='function')?workspaceConfig():null;
+  if(!cfg){vmRender({kind:'unconfigured'});return;}
+  vmBusy=true;
+  if(!vmLast)vmRender({kind:'loading'});
+  workspaceFetch('GET','/metrics?history=360',null,20000).then(function(d){
+    vmLast=d;vmRender({kind:'ok',data:d});
+  }).catch(function(e){
+    vmRender({kind:'error',message:'VM metrics unavailable: '
+      +workspaceScrub(e&&e.message?e.message:String(e))
+      +(/404/.test(String(e&&e.message))
+        ?' — the VM server is running an older version without /metrics. Update it on the VM (git pull + restart workspace-server), then refresh this section.':'')});
+  }).then(function(){vmBusy=false;});
+}
+function vmSpeedTest(kind){
+  vmSpeed[kind]={running:true};vmRender({kind:'ok',data:vmLast});
+  workspaceFetch('POST','/speedtest/'+kind,{},60000).then(function(r){
+    vmSpeed[kind]={result:r};vmRender({kind:'ok',data:vmLast});
+  }).catch(function(e){
+    vmSpeed[kind]={error:workspaceScrub(e.message||String(e))};
+    vmRender({kind:'ok',data:vmLast});});}
+function vmExport(){
+  var cfg=workspaceConfig();if(!cfg)return;
+  var headers={};if(cfg.token)headers['Authorization']='Bearer '+cfg.token;
+  fetchWithTimeout(cfg.url+'/export',{method:'GET',headers:headers},60000)
+    .then(function(r){if(!r.ok)throw new Error('Export HTTP '+r.status);return r.blob();})
+    .then(function(blob){var a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);a.download='multi-agent-backend-export.json';
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+      toast('Backend export downloaded (no raw keys inside).');})
+    .catch(function(e){toast(workspaceScrub(e.message||String(e)));});}
+function vmDownloadLog(){
+  var cfg=(typeof workspaceConfig==='function')?workspaceConfig():null;
+  if(!cfg){toast('Configure the workspace VM first (Leader Settings → Workspace).');return;}
+  var headers={};if(cfg.token)headers['Authorization']='Bearer '+cfg.token;
+  fetchWithTimeout(cfg.url+'/logs/download',{method:'GET',headers:headers},60000)
+    .then(function(r){
+      if(!r.ok)throw new Error('VM log download HTTP '+r.status
+        +(r.status===404?' — update the VM server first (git pull + restart).':''));
+      return r.blob();})
+    .then(function(blob){
+      var a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);a.download='vm-full-log.txt';
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(function(){URL.revokeObjectURL(a.href);},4000);
+      toast('Full VM log downloaded.');})
+    .catch(function(e){toast(workspaceScrub(e.message||String(e)));});
+}
+function vmPollStart(){
+  vmFetch(false);
+  if(vmTimer)clearInterval(vmTimer);
+  vmTimer=setInterval(function(){
+    if(document.body.dataset.view==='vm')vmFetch(false);
+    else{clearInterval(vmTimer);vmTimer=null;}
+  },5000);
+}
+if(typeof setView==='function'){
+  var prevVmSetView=setView;
+  setView=function(view,keepScroll){
+    var out=prevVmSetView(view,keepScroll);
+    if(document.body.dataset.view==='vm')vmPollStart();
+    else if(vmTimer){clearInterval(vmTimer);vmTimer=null;}
+    return out;};}
+if(document.body.dataset.view==='vm')vmPollStart();
+window.__vmSection={refresh:vmFetch,download:vmDownloadLog,
+  polling:function(){return !!vmTimer;}};
+
+/* ----- refresh-proof runs: checkpoint + auto-resume ----- */
+var CP_KEY='multi-agent-run-checkpoint-v1';
+var cpStack=[];
+function cpSave(cp){
+  try{
+    var s=JSON.stringify(cp);
+    if(s.length>900000){ /* keep newest messages only if huge */
+      cp.messages=(cp.messages||[]).slice(-40);s=JSON.stringify(cp);}
+    localStorage.setItem(CP_KEY,s);
+  }catch(e){try{localStorage.removeItem(CP_KEY);}catch(_){}}}
+function cpLoad(){
+  try{return JSON.parse(localStorage.getItem(CP_KEY)||'null');}catch(e){return null;}}
+function cpClear(){try{localStorage.removeItem(CP_KEY);}catch(e){}}
+function cpSnapshot(){
+  var top=cpStack[cpStack.length-1];if(!top)return;
+  cpSave({v:1,agentId:top.agentId,agentName:top.agentName,
+    userText:top.userText,messages:top.messages,
+    toolsDone:top.toolsDone,inFlight:top.inFlight,
+    nested:cpStack.slice(1).map(function(c){
+      return {agentName:c.agentName,userText:c.userText,toolsDone:c.toolsDone,
+        inFlight:c.inFlight};}),
+    startedAt:top.startedAt,updatedAt:Date.now(),
+    resumeCount:top.resumeCount||0});}
+var resumePending=null;
+if(typeof callWithTools==='function'){
+  var prevCpCall=callWithTools;
+  callWithTools=function(agent,system,messages,tools,handler,maxRounds){
+    var isTop=cpStack.length===0;
+    var ctx={agentId:agent&&agent.id,agentName:agent&&agent.name,
+      userText:'',messages:messages,toolsDone:[],inFlight:null,
+      startedAt:Date.now(),resumeCount:0};
+    /* last user text = the work being done */
+    for(var i=messages.length-1;i>=0;i--){
+      if(messages[i]&&messages[i].role==='user'
+        &&typeof messages[i].content==='string'){
+        ctx.userText=messages[i].content.slice(0,4000);break;}}
+    if(isTop&&resumePending){
+      var rp=resumePending;resumePending=null;
+      ctx.resumeCount=(rp.resumeCount||0)+1;
+      ctx.userText=rp.userText||ctx.userText;
+      ctx.toolsDone=rp.toolsDone||[];
+      /* restore exact tool-round state; unknown in-flight tool gets an
+         honest unknown result so nothing is redone blindly */
+      messages.length=0;
+      (rp.messages||[]).forEach(function(m){messages.push(m);});
+      if(rp.inFlight){
+        var note='[Page refreshed while tool "'+rp.inFlight.name
+          +'" was running. Its result is UNKNOWN — it may or may not have '
+          +'completed. Verify the current state first (workspace files/'
+          +'events, employees, chats) before repeating anything; do not '
+          +'redo work that is already done. Continue the original task.]'
+          +((rp.nested&&rp.nested.length)
+            ?' Nested work in progress at refresh: '+JSON.stringify(rp.nested)
+            :'');
+        var kind='chat';
+        try{kind=chatEndpoint(agent).kind;}catch(e){}
+        if(kind==='anthropic')messages.push({role:'user',content:[
+          {type:'tool_result',tool_use_id:rp.inFlight.id,content:note}]});
+        else if(kind==='responses')messages.push(
+          {type:'function_call_output',call_id:rp.inFlight.id,output:note});
+        else messages.push({role:'tool',tool_call_id:rp.inFlight.id,content:note});
+      }else{
+        messages.push({role:'user',content:'[Page refreshed during this '
+          +'work; the run auto-resumed from checkpoint. Work already done '
+          +'(tools completed: '
+          +(ctx.toolsDone.map(function(t){return t.name;}).join(', ')||'none')
+          +') must be checked, not redone blindly. Continue the original task.]'});
+      }
+      if(typeof appendEvent==='function')
+        appendEvent('run_resumed',agent.name,
+          'auto-resumed after page refresh from checkpoint (resume #'
+          +ctx.resumeCount+')');
+    }
+    cpStack.push(ctx);cpSnapshot();
+    var wrapped=function(t){
+      ctx.inFlight={id:t.id,name:t.name,args:t.args,at:Date.now()};
+      cpSnapshot();
+      return Promise.resolve().then(function(){return handler(t);})
+        .then(function(content){
+          ctx.inFlight=null;
+          ctx.toolsDone.push({name:t.name,at:Date.now(),
+            result:String(content==null?'':content).slice(0,500)});
+          cpSnapshot();return content;},
+        function(err){ctx.inFlight=null;cpSnapshot();throw err;});};
+    var done=function(){
+      var idx=cpStack.indexOf(ctx);
+      if(idx>=0)cpStack.splice(idx,1);
+      if(isTop)cpClear();else cpSnapshot();};
+    return prevCpCall(agent,system,messages,tools,wrapped,maxRounds)
+      .then(function(r){done();return r;},
+            function(e){done();throw e;});};}
+/* auto-resume on load: refresh pauses work only for the reload seconds */
+setTimeout(function(){
+  var cp=cpLoad();
+  if(!cp||!cp.userText)return;
+  if(typeof chatBusy!=='undefined'&&chatBusy)return;
+  var agent=(typeof agents!=='undefined')
+    ?(agents.filter(function(a){return a.id===cp.agentId;})[0]||agents[0]):null;
+  if(!agent)return;
+  if(!(agent.apiKey&&agent.model&&agent.baseUrl)){
+    if(typeof toast==='function')
+      toast('Unfinished work checkpoint found, but '+agent.name
+        +' API is not set up — set it up and send any message to continue.');
+    return;}
+  resumePending=cp;
+  if(typeof toast==='function')
+    toast('Resuming unfinished work from before the refresh…');
+  if(typeof setView==='function')setView('chat',true);
+  askMainAgent(cp.userText,true,agent);
+},900);
+window.__runCheckpoint={load:cpLoad,clear:cpClear,
+  pending:function(){return !!resumePending;}};
+})();
+</script>
+<script>
+/* ---------- backend runs: work executes on the VM, browser is viewer ----
+   When a workspace/backend is configured, submitting work starts the run
+   ON that server (POST /runs). Refresh, browser close, or phone off do
+   not stop it; reopening reconnects (GET /runs/active) and shows live
+   progress + final result. Provider keys go only to the user's own
+   configured server over its HTTPS URL + Bearer token and are stored
+   there encrypted; they are never shown in chat/Monitor/logs.
+   No workspace configured = existing browser run + checkpoint resume,
+   with an honest note. Voice turns stay in-browser (live call). */
+(function(){
+'use strict';
+var DELIVERED_KEY='multi-agent-backend-delivered-v1';
+var activeBackendRun=null; /* {id,seq,thinking,agent,hist,timer} */
+function delivered(){try{return JSON.parse(localStorage.getItem(DELIVERED_KEY)||'[]');}catch(e){return[];}}
+function markDelivered(id){try{var d=delivered();if(d.indexOf(id)<0)d.push(id);
+  localStorage.setItem(DELIVERED_KEY,JSON.stringify(d.slice(-50)));}catch(e){}}
+function agentSnapshot(a){
+  var ep={kind:'openai',gemini:false};
+  try{ep=chatEndpoint(a);}catch(e){}
+  return {id:a.id,name:a.name,leader:!!a.leader,role:a.role||'',
+    persona:a.persona||'',context:a.context||'',provider:a.provider||'',
+    baseUrl:a.baseUrl||'',apiKey:a.apiKey||'',kind:ep.kind,gemini:!!ep.gemini,
+    model:a.model||'',effort:a.effort||'Low',chatLink:a.chatLink||''};}
+function syncEmployeeFromBackend(ev){
+  if(!ev.data||!ev.data.employee)return;
+  var e=ev.data.employee;
+  if(ev.type==='employee_deleted'){
+    var before=agents.length;
+    agents=agents.filter(function(a){return a.leader||a.name!==e.name;});
+    if(agents.length!==before){renderAgents();renderShelf();saveState();}
+    return;}
+  var existing=agents.filter(function(a){return !a.leader&&a.name===e.name;})[0];
+  var src=agents.filter(function(a){return a.name===e.sourceName;})[0]||agents[0];
+  if(existing){
+    existing.role=e.role||existing.role;existing.persona=e.persona||'';
+    existing.context=e.context||'';existing.model=e.model||existing.model;
+    existing.effort=e.effort||existing.effort;
+    if(e.chatLink!=null)existing.chatLink=e.chatLink;
+  }else{
+    var n={id:nextId++,name:e.name,role:e.role||'Employee',
+      persona:e.persona||'',context:e.context||'',provider:src.provider,
+      baseUrl:src.baseUrl,apiKey:src.apiKey,model:e.model||src.model,
+      effort:e.effort||'Low',chatLink:e.chatLink||'',leader:false,
+      configVersion:1,toolScope:null,lastTest:null,botTest:null,
+      modelTests:src.modelTests?JSON.parse(JSON.stringify(src.modelTests)):null,
+      stats:blankStats()};
+    agents.push(n);histFor(n);
+  }
+  renderAgents();renderShelf();renderDrawer();saveState();}
+function backendEventLine(ev,thinking){
+  if(ev.type==='employee_created'||ev.type==='employee_updated'
+    ||ev.type==='employee_deleted')syncEmployeeFromBackend(ev);
+  if(typeof appendEvent==='function'
+    &&['tool_call','delegation','delegation_done','delegation_failed',
+       'employee_created','blackboard','show_output','run_started',
+       'run_resumed','run_finished','run_failed'].indexOf(ev.type)>=0)
+    appendEvent('backend_'+ev.type,ev.actor,ev.detail);
+  if(!thinking)return;
+  if(ev.type==='delegation'||ev.type==='employee_created'
+    ||ev.type==='tool_call'){
+    var label=ev.type==='tool_call'?ev.detail
+      :(ev.type==='employee_created'?'created '+ev.detail:ev.detail);
+    var line=addActivity(ev.actor,label,thinking);
+    if(ev.type!=='delegation')line.classList.add('is-done');
+  }
+  if(ev.type==='delegation_done'||ev.type==='delegation_failed'){
+    var lines=chatBoxEl.querySelectorAll('.activity:not(.is-done)');
+    if(lines.length){var last=lines[lines.length-1];
+      last.classList.add('is-done');
+      var arr=last.querySelector('.arr');
+      if(arr)arr.textContent=ev.type==='delegation_done'?'✓':'✕';}
+  }}
+function finishBackendRun(state,run){
+  if(state.timer)clearInterval(state.timer);
+  activeBackendRun=null;chatBusy=false;currentAttachments=[];syncComposer();
+  if(state.thinking)state.thinking.remove();
+  markDelivered(run.id);
+  var agent=state.agent,hist=state.hist;
+  (run.artifacts||[]).forEach(function(art){
+    if(state.shownArtifacts&&state.shownArtifacts[art.id])return;
+    var fence='```'+(art.kind==='html'?'html':art.kind==='code'?'':'')
+      +'\n'+art.content+'\n```';
+    hist.push({role:'assistant',content:(art.title?'**'+art.title+'**\n':'')+fence,
+      model:agent.model});
+    if(targetAgent()===agent)
+      addAgentMsg((art.title?'**'+art.title+'**\n':'')+fence,{model:agent.model},agent);
+  });
+  if(run.status==='done'||run.status==='cancelled'){
+    var reply=run.result||'';
+    hist.push({role:'assistant',content:reply,model:agent.model});saveState();
+    if(targetAgent()===agent)addAgentMsg(reply,{model:agent.model},agent);
+    if(state.onReply)state.onReply(reply,null);
+  }else{
+    saveState();
+    var detail=run.error||'backend run failed';
+    if(targetAgent()===agent)addAgentMsg(
+      'Backend run on the VM could not finish — '+detail
+      +'. The run log is in the VM section (Download full log).',
+      {error:true},agent);
+    if(state.onReply)state.onReply(null,new Error(detail));
+  }
+  renderAgents();renderDrawer();}
+function pollBackendRun(state){
+  workspaceFetch('GET','/runs/'+encodeURIComponent(state.id)
+      +'?since='+state.seq,null,20000)
+    .then(function(r){
+      var run=r.run;
+      (run.events||[]).forEach(function(ev){
+        state.seq=Math.max(state.seq,ev.seq);
+        backendEventLine(ev,state.thinking);});
+      (run.artifacts||[]).forEach(function(art){
+        if(!state.shownArtifacts[art.id]&&run.status!=='done'
+          &&run.status!=='failed'&&run.status!=='cancelled'){
+          /* show live, remember so finish does not duplicate */
+          state.shownArtifacts[art.id]=1;
+          var fence='```'+(art.kind==='html'?'html':'')+'\n'+art.content+'\n```';
+          state.hist.push({role:'assistant',
+            content:(art.title?'**'+art.title+'**\n':'')+fence,model:state.agent.model});
+          saveState();
+          if(targetAgent()===state.agent)
+            addAgentMsg((art.title?'**'+art.title+'**\n':'')+fence,
+              {model:state.agent.model},state.agent);
+        }});
+      if(['done','failed','cancelled'].indexOf(run.status)>=0)
+        finishBackendRun(state,run);
+    })
+    .catch(function(e){
+      /* viewer offline/refreshing never stops the backend run */
+      if(state.thinking){
+        var t=state.thinking.querySelector('.text');
+        if(t)t.innerHTML='<span class="thinking"><i></i><i></i><i></i></span>'
+          +' <span class="vm-sub">Backend run continues on the VM; reconnecting…</span>';}
+    });}
+function attachBackendRun(id,agent,hist,onReply,thinking){
+  var state={id:id,seq:0,agent:agent,hist:hist,onReply:onReply||null,
+    thinking:thinking||addAgentMsg('',{thinking:true},agent),
+    shownArtifacts:{},timer:null};
+  activeBackendRun=state;chatBusy=true;syncComposer();
+  var t=state.thinking.querySelector('.text');
+  if(t)t.innerHTML='<span class="thinking"><i></i><i></i><i></i></span>'
+    +' <span class="vm-sub">Running on VM backend — you can refresh, close '
+    +'the browser, or switch the phone off; work continues there.</span>';
+  pollBackendRun(state);
+  state.timer=setInterval(function(){pollBackendRun(state);},2000);
+  return state;}
+function startBackendRun(userText,isRetry,agent,onReply,attachments){
+  var leader=agent,hist=histFor(leader);
+  if(!isRetry){
+    var atts=attachments||[];currentAttachments=atts;
+    addUserMsg(userText+(atts.length?'\n📎 '+atts.map(function(a){return a.name;}).join(', '):''));
+    hist.push({role:'user',content:userText+attachmentContext(atts)});
+    saveState();renderDrawer();}
+  var thinking=addAgentMsg('',{thinking:true},leader);
+  chatBusy=true;syncComposer();
+  var history=hist.slice(0,-1).slice(-20).map(function(m){
+    return {role:m.role,content:String(m.content||'')};});
+  var system=leader.leader?mainSystemPrompt(false):agentSystemPrompt(leader);
+  workspaceFetch('POST','/runs',{
+      userText:userText,agentId:leader.id,history:history,system:system,
+      agents:agents.map(agentSnapshot)},30000)
+    .then(function(r){
+      thinking.remove();
+      attachBackendRun(r.run.id,leader,hist,onReply,null);
+      if(typeof appendEvent==='function')
+        appendEvent('backend_run_started',leader.name,
+          'run '+r.run.id+' executing on VM backend');})
+    .catch(function(e){
+      thinking.remove();chatBusy=false;syncComposer();
+      var msg=workspaceScrub(e&&e.message?e.message:String(e));
+      if(/404/.test(msg)){
+        addAgentMsg('The configured workspace server is an older version '
+          +'without the backend runner (/runs), so this work was NOT started '
+          +'on the VM. Update the server on the VM (git pull + restart), then '
+          +'send again. Until then work runs in this browser and stops if '
+          +'the browser closes.',{error:true},leader);
+      }else{
+        addAgentMsg('Could not start the backend run on the VM — '+msg
+          +'. Nothing was started; check the VM section / workspace settings.',
+          {error:true},leader);}
+      if(onReply)onReply(null,e);});}
+if(typeof askMainAgent==='function'){
+  var prevAskMainAgent=askMainAgent;
+  askMainAgent=function(userText,isRetry,agent,onReply,attachments){
+    var leader=agent||targetAgent();
+    var cfg=(typeof workspaceConfig==='function')?workspaceConfig():null;
+    var voice=!!onReply;
+    if(cfg&&!voice&&leader.apiKey&&leader.model&&leader.baseUrl
+      &&!chatBusy){
+      startBackendRun(userText,isRetry,leader,onReply,attachments);
+      return;}
+    if(!cfg&&!voice&&!isRetry&&typeof toast==='function')
+      toast('No workspace backend connected: work runs in this browser '
+        +'(refresh auto-resumes; closing the browser pauses it).');
+    return prevAskMainAgent(userText,isRetry,agent,onReply,attachments);};}
+/* Monitor pause/cancel/steer also control the backend run */
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-arch-act]');
+  if(!b||!activeBackendRun)return;
+  var act=b.dataset.archAct;
+  if(['pause','resume','cancel'].indexOf(act)<0)return;
+  workspaceFetch('POST','/runs/'+encodeURIComponent(activeBackendRun.id)
+    +'/control',{action:act},15000).catch(function(){});},true);
+/* reconnect on load: active run continues; finished-while-away delivered */
+setTimeout(function(){
+  var cfg=(typeof workspaceConfig==='function')?workspaceConfig():null;
+  if(!cfg||activeBackendRun||chatBusy)return;
+  workspaceFetch('GET','/runs/active',null,15000).then(function(r){
+    if(activeBackendRun||chatBusy)return;
+    var active=(r.active||[])[0];
+    if(active){
+      var agent=agents.filter(function(a){return a.name===active.agentName;})[0]
+        ||agents[0];
+      toast('Reconnected to work running on the VM backend.');
+      attachBackendRun(active.id,agent,histFor(agent),null,null);
+      return;}
+    var done=(r.recent||[]).filter(function(run){
+      return ['done','failed','cancelled'].indexOf(run.status)>=0
+        &&delivered().indexOf(run.id)<0;})[0];
+    if(done){
+      var agent2=agents.filter(function(a){return a.name===done.agentName;})[0]
+        ||agents[0];
+      var hist=histFor(agent2);
+      /* only deliver if this chat does not already end with that result */
+      var last=hist[hist.length-1];
+      if(!(last&&last.role==='assistant'&&last.content===done.result)){
+        hist.push({role:'user',content:done.userText});
+        var state={id:done.id,seq:0,agent:agent2,hist:hist,onReply:null,
+          thinking:null,shownArtifacts:{},timer:null};
+        workspaceFetch('GET','/runs/'+encodeURIComponent(done.id)+'?since=0',
+          null,20000).then(function(rr){finishBackendRun(state,rr.run);})
+          .catch(function(){markDelivered(done.id);});
+        toast('Work finished on the VM while you were away — result added to chat.');
+      }else markDelivered(done.id);
+    }
+  }).catch(function(){});
+},1200);
+window.__backendRuns={active:function(){return activeBackendRun?activeBackendRun.id:null;},
+  start:startBackendRun};
 })();
 </script>
 </body>
