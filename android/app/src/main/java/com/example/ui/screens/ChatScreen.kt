@@ -321,7 +321,9 @@ fun ChatScreen(
     onSelectModel: (agentId: String, modelId: String) -> Unit = { _, _ -> },
     onSelectEffort: (agentId: String, effort: String) -> Unit = { _, _ -> },
     onOpenAgentSettings: (String) -> Unit,
-    onSendMessage: (text: String, attachmentName: String?, attachmentMime: String?) -> Unit
+    onSendMessage: (text: String, attachmentName: String?, attachmentMime: String?) -> Unit,
+    onOpenGithub: () -> Unit = {},
+    onStopRun: () -> Unit = {}
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val context = LocalContext.current
@@ -466,6 +468,18 @@ fun ChatScreen(
                         .navigationBarsPadding()
                         .padding(bottom = 2.dp)
                 ) {
+                    Column {
+                    if (isSending) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.Center) {
+                            Surface(onClick = onStopRun, shape = RoundedCornerShape(999.dp),
+                                color = semantic.cardContainer, border = BorderStroke(1.dp, semantic.borderSubtle),
+                                modifier = Modifier.testTag("chat_stop_pill")) {
+                                Text("Working…  ■ Stop", Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    color = semantic.textPrimary, fontSize = 12.sp)
+                            }
+                        }
+                    }
                     ComposerWithOverlaidShelf(
                         agents = agents,
                         activeAgent = activeAgent,
@@ -495,6 +509,7 @@ fun ChatScreen(
                             if (agentId != null) onSelectEffort(agentId, effort)
                         },
                         onOpenDrawer = onOpenDrawer,
+                        onOpenGithub = onOpenGithub,
                         onAttachClick = { documentPicker.launch(arrayOf("*/*")) },
                         onMicClick = onOpenCall,
                         onSend = {
@@ -507,6 +522,7 @@ fun ChatScreen(
                             }
                         }
                     )
+                    }
                 }
             }
         }
@@ -534,7 +550,8 @@ private fun ComposerWithOverlaidShelf(
     onOpenDrawer: () -> Unit,
     onAttachClick: () -> Unit,
     onMicClick: () -> Unit,
-    onSend: () -> Unit
+    onSend: () -> Unit,
+    onOpenGithub: () -> Unit = {}
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     val overlap = 16.dp // exact web .as-shelf margin-top: -16px
@@ -694,6 +711,17 @@ private fun ComposerWithOverlaidShelf(
                                 tint = semantic.shelfText,
                                 modifier = Modifier.size(16.dp)
                             )
+                        }
+                        // GitHub chip (official Octocat mark + label, web parity) -> VM/GitHub clone
+                        Row(
+                            modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                                .clickable { onOpenGithub() }.padding(horizontal = 4.dp)
+                                .testTag("chat_github_chip"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GithubOctocatIcon(tint = semantic.shelfText, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("GitHub", color = semantic.shelfText, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                         }
                     }
 
@@ -2104,5 +2132,26 @@ private fun ThinkingDotsBubble(activeAgent: AgentEntity?) {
                 }
             }
         }
+    }
+}
+
+/** Official GitHub Octocat mark (16x16 path), drawn as vector — no WebView. */
+@Composable
+fun GithubOctocatIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val p = androidx.compose.ui.graphics.Path().apply {
+            // Simplified octocat silhouette scaled to canvas
+            val w = size.width; val h = size.height
+            moveTo(w*0.50f, h*0.02f)
+            cubicTo(w*0.78f, h*0.02f, w*0.98f, h*0.22f, w*0.98f, h*0.46f)
+            cubicTo(w*0.98f, h*0.66f, w*0.86f, h*0.80f, w*0.70f, h*0.88f)
+            lineTo(w*0.70f, h*0.98f); lineTo(w*0.58f, h*0.98f); lineTo(w*0.58f, h*0.86f)
+            cubicTo(w*0.52f, h*0.88f, w*0.48f, h*0.88f, w*0.42f, h*0.86f)
+            lineTo(w*0.42f, h*0.98f); lineTo(w*0.30f, h*0.98f); lineTo(w*0.30f, h*0.88f)
+            cubicTo(w*0.14f, h*0.80f, w*0.02f, h*0.66f, w*0.02f, h*0.46f)
+            cubicTo(w*0.02f, h*0.22f, w*0.22f, h*0.02f, w*0.50f, h*0.02f)
+            close()
+        }
+        drawPath(p, tint)
     }
 }

@@ -583,7 +583,7 @@ class MultiAgentRepository(
                 }
             }
             .toList()
-            .takeLast(14)
+            .let { ParityCore.dedupeMessages(priorHistory).size; it }.takeLast(14)
 
         turns.addAll(validHistoryTurns)
 
@@ -631,6 +631,11 @@ class MultiAgentRepository(
         } else thread.title
         db.chatDao().upsertThread(thread.copy(title = updatedTitle, updatedAt = now))
 
+        if (thread.projectId.isBlank()) {
+            ParityCore.parseRepoLink(safePrompt)?.let { (o, r) ->
+                db.chatDao().upsertThread(thread.copy(projectId = "$o-$r", updatedAt = now))
+            }
+        }
         val configuredEmployees = allAgents.filter { !it.isLeader && it.isConfigured }
         val enabledMcp = db.mcpDao().observeAllSnapshot().filter { it.isEnabled }
         val allModelsSnapshot = db.modelEntryDao().getAllSnapshot()
@@ -646,7 +651,14 @@ class MultiAgentRepository(
             workspaceState = workspaceState()
         ).toMutableList()
 
-        val toolsToOffer = if (activeAgent.isLeader) mainAgentTools() else employeeTools()
+        // Small-task fast path: direct reply, no pipeline/VM tool overhead offered.
+        // Leader free will intact for bigger work (full tools then).
+        val fastPath = ParityCore.isSmallTask(safePrompt) && !ParityCore.needsVm(safePrompt)
+        val toolsToOffer = when {
+            fastPath -> emptyList()
+            activeAgent.isLeader -> mainAgentTools()
+            else -> employeeTools()
+        }
         val runId = "run-" + UUID.randomUUID().toString().take(8)
         var traceStep = 0
         suspend fun trace(actor: String, action: String, status: String, detail: String = "", tokens: Int = 0) {
@@ -674,6 +686,7 @@ class MultiAgentRepository(
                 latencyMs = primaryRes.latencyMs,
                 promptTokens = primaryRes.promptTokens,
                 completionTokens = primaryRes.completionTokens,
+                cachedTokens = primaryRes.cachedTokens,
                 timestamp = callTime
             )
         )

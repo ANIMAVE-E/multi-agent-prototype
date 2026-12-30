@@ -335,6 +335,33 @@ fun MonitorScreen(
                 }
             }
 
+            // Detailed Log + token cache (web parity)
+            item(key = "detailed_log") {
+                val cached = apiCalls.sumOf { it.cachedTokens }
+                val uncached = (totalInTok - cached).coerceAtLeast(0)
+                DarkSurfaceCard(cornerRadius = 16.dp, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.testTag("monitor_detailed_log")) {
+                    Text("Detailed Log", style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = semantic.textPrimary)
+                    Text("Cached tokens: $cached · Uncached tokens: $uncached" +
+                        if (totalInTok > 0) " · ${cached * 100 / totalInTok}% cached" else "",
+                        style = MaterialTheme.typography.bodySmall, color = semantic.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    // repeated-check flags
+                    val repeats = eventLog.groupBy { it.actor + "|" + it.type + "|" + it.detail.take(60) }
+                        .filter { it.value.size >= 3 }
+                    repeats.forEach { (k, v) ->
+                        Text("⚠ repeated check ×${v.size}: $k", style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily, fontSize = 10.5.sp), color = semantic.amber)
+                    }
+                    eventLog.take(120).forEach { ev ->
+                        val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(ev.createdAt))
+                        Text("$time #${ev.seq} ${ev.actor} · ${ev.type} · ${ev.detail}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily, fontSize = 10.5.sp),
+                            color = semantic.textSecondary, modifier = Modifier.padding(vertical = 1.dp))
+                    }
+                    if (eventLog.isEmpty()) Text("No steps yet — every agent/tool/decision step will appear here, nothing hidden.",
+                        style = MaterialTheme.typography.bodySmall, color = semantic.textSecondary)
+                }
+            }
             item { Spacer(modifier = Modifier.height(18.dp)) }
         }
 

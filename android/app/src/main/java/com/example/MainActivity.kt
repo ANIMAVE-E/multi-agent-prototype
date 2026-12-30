@@ -45,6 +45,7 @@ import com.example.ui.screens.EmployeesScreen
 import com.example.ui.screens.GuideScreen
 import com.example.ui.screens.McpScreen
 import com.example.ui.screens.MonitorScreen
+import com.example.ui.screens.VmScreen
 import com.example.ui.theme.MultiAgentTheme
 import com.example.ui.theme.MultiAgentThemeTokens
 import kotlinx.coroutines.launch
@@ -216,7 +217,9 @@ private fun MultiAgentRootApp(
                             onSelectModel = { agentId, modelId -> vm.selectModelForAgent(agentId, modelId) },
                             onSelectEffort = { agentId, effort -> vm.selectEffortForAgent(agentId, effort) },
                             onOpenAgentSettings = { id -> navController.navigate("agent_settings/$id") },
-                            onSendMessage = { text, name, mime -> vm.sendChatMessage(text, name, mime) }
+                            onSendMessage = { text, name, mime -> vm.sendChatMessage(text, name, mime) },
+                            onOpenGithub = { navigateTopLevel(DrawerDestination.VM.route) },
+                            onStopRun = { vm.stopCurrentRun() }
                         )
                     }
 
@@ -252,6 +255,11 @@ private fun MultiAgentRootApp(
                             onOpenDrawer = openDrawer,
                             onOpenCall = { showVoiceSheet = true }
                         )
+                    }
+
+                    composable(DrawerDestination.VM.route) {
+                        VmScreen(workspaceUrl = workspaceUrl, workspaceToken = workspaceToken,
+                            onOpenDrawer = openDrawer, onOpenCall = { showVoiceSheet = true })
                     }
 
                     composable(DrawerDestination.MCP.route) {

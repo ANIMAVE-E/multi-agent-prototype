@@ -69,7 +69,8 @@ data class ChatThreadEntity(
     val title: String,
     val targetAgentId: String,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val projectId: String = "" // chat<->project binding (no silent rebind / project mixing)
 )
 
 @Entity(
@@ -98,6 +99,7 @@ data class ChatMessageEntity(
     val diagramJson: String? = null,
     val promptTokens: Int = 0,
     val completionTokens: Int = 0,
+    val cachedTokens: Int = 0,
     val latencyMs: Long = 0,
     val createdAt: Long
 )
@@ -121,6 +123,7 @@ data class TelemetryEventEntity(
     val retryCount: Int = 0,
     val escalated: Boolean = false,
     val cacheHit: Boolean = false,
+    val cachedTokens: Int = 0,
     val tierUsed: String = "",
     val timestamp: Long
 )

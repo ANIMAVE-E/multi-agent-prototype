@@ -72,6 +72,7 @@ enum class DrawerDestination(
     CHAT("chat", "Chat"),
     EMPLOYEES("employees", "Employees"),
     MONITOR("monitor", "Monitor"),
+    VM("vm", "VM"),
     MCP("mcp", "MCP"),
     GUIDE("guide", "Guide")
 }
@@ -145,6 +146,7 @@ fun MultiAgentDrawerContent(
                     DrawerDestination.CHAT -> if (selected) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline
                     DrawerDestination.EMPLOYEES -> if (selected) Icons.Rounded.Group else Icons.Outlined.Group
                     DrawerDestination.MONITOR -> Icons.Rounded.MonitorHeart
+                    DrawerDestination.VM -> Icons.Rounded.MonitorHeart
                     DrawerDestination.MCP -> if (selected) Icons.Rounded.Power else Icons.Outlined.Power
                     DrawerDestination.GUIDE -> Icons.Outlined.Book
                 }

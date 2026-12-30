@@ -162,6 +162,67 @@ class WorkspaceClient(baseClient: OkHttpClient? = null) {
         return request("PUT", baseUrl, token, "/file", jsonBody = body)
     }
 
+    suspend fun metrics(baseUrl: String, token: String): JSONObject = request("GET", baseUrl, token, "/metrics")
+    suspend fun activeRuns(baseUrl: String, token: String): JSONObject = request("GET", baseUrl, token, "/runs/active")
+    suspend fun controlRun(baseUrl: String, token: String, runId: String, action: String, text: String = ""): JSONObject =
+        request("POST", baseUrl, token, "/runs/$runId/control", jsonBody = JSONObject().put("action", action).put("text", text))
+    suspend fun githubClone(baseUrl: String, token: String, repoLink: String): JSONObject =
+        request("POST", baseUrl, token, "/github/clone", jsonBody = JSONObject().put("url", repoLink), timeoutMs = 300_000L)
+    /** Bridge ping (ms) — latency shown in VM section. */
+    suspend fun pingMs(baseUrl: String, token: String): Long {
+        val t0 = System.currentTimeMillis(); val r = request("GET", baseUrl, token, "/ping")
+        return if (r.optBoolean("success")) System.currentTimeMillis() - t0 else -1L
+    }
+    /**
+     * SSE bridge: persistent stream, heartbeat-tolerant, reconnect with
+     * seq resume (Last-Event-ID / ?since=) so no event is lost or duplicated.
+     * Calls onEvent(seq, json) for each delta; returns when run finishes.
+     */
+    suspend fun streamRun(baseUrl: String, token: String, runId: String, onEvent: (Long, JSONObject) -> Unit): JSONObject =
+        withContext(Dispatchers.IO) {
+            var lastSeq = 0L; var attempts = 0; var lastErr = ""
+            while (attempts < 12) {
+                attempts++
+                try {
+                    val url = "${normalizeBaseUrl(baseUrl)}/runs/$runId/stream?since=$lastSeq"
+                    val req = Request.Builder().url(url)
+                        .header("Authorization", "Bearer $token")
+                        .header("Accept", "text/event-stream")
+                        .header("Last-Event-ID", lastSeq.toString()).build()
+                    val client = base.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS)
+                        .connectTimeout(10, TimeUnit.SECONDS).build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) { lastErr = "stream HTTP ${resp.code}"; return@use }
+                        val src = resp.body?.source() ?: return@use
+                        var data = StringBuilder()
+                        while (!src.exhausted()) {
+                            val line = src.readUtf8Line() ?: break
+                            when {
+                                line.startsWith("data:") -> data.append(line.removePrefix("data:").trim())
+                                line.isEmpty() && data.isNotEmpty() -> {
+                                    val obj = runCatching { JSONObject(data.toString()) }.getOrNull()
+                                    data = StringBuilder()
+                                    if (obj != null) {
+                                        val seq = obj.optLong("seq", lastSeq + 1)
+                                        if (seq > lastSeq) { lastSeq = seq; onEvent(seq, obj) }
+                                        val status = obj.optString("status")
+                                        if (status in listOf("done", "failed", "cancelled")) {
+                                            return@withContext JSONObject().put("success", status == "done")
+                                                .put("lastSeq", lastSeq).put("event", obj)
+                                        }
+                                    }
+                                }
+                                // ":" heartbeat lines ignored — connection stays alive
+                            }
+                        }
+                    }
+                } catch (e: Exception) { lastErr = e.message ?: "stream error" }
+                kotlinx.coroutines.delay((500L * attempts).coerceAtMost(5000L)) // reconnect, resume by seq
+            }
+            JSONObject().put("success", false).put("lastSeq", lastSeq)
+                .put("error", scrub("Bridge stream interrupted after reconnects: $lastErr", token))
+        }
+
     suspend fun git(
         baseUrl: String, token: String, projectId: String, employeeId: String,
         action: String, url: String, message: String

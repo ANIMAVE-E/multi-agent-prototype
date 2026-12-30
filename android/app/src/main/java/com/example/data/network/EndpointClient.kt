@@ -3,6 +3,7 @@ package com.example.data.network
 import com.example.data.local.AgentEntity
 import com.example.data.local.McpServerEntity
 import com.example.data.local.ModelEntryEntity
+import com.example.data.repository.ParityCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -52,7 +53,8 @@ data class ChatCompletionResult(
     val latencyMs: Long = 0,
     val statusCode: Int? = null,
     val error: String? = null,
-    val toolCalls: List<ToolCallRequest> = emptyList()
+    val toolCalls: List<ToolCallRequest> = emptyList(),
+    val cachedTokens: Int = 0
 )
 
 data class McpTestResult(
@@ -297,6 +299,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                         content = replyText.trim(),
                         promptTokens = usage?.optInt("prompt_tokens") ?: 0,
                         completionTokens = usage?.optInt("completion_tokens") ?: 0,
+                        cachedTokens = ParityCore.cachedTokens(usage),
                         latencyMs = latency,
                         statusCode = response.code
                     )
@@ -706,7 +709,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                         success = false,
                         latencyMs = latency,
                         statusCode = response.code,
-                        error = extractErrorMessage(raw, response.code)
+                        error = ParityCore.providerError(response.code, extractErrorMessage(raw, response.code), agent.provider, targetModel)
                     )
                 }
                 val parsed = parseCompletionResponse(raw, format, latency, response.code)
@@ -817,7 +820,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                 }
                 val usage = root.optJSONObject("usage")
                 ChatCompletionResult(true, text.trim(), usage?.optInt("input_tokens") ?: 0,
-                    usage?.optInt("output_tokens") ?: 0, latency, statusCode, null, parsedToolCalls)
+                    usage?.optInt("output_tokens") ?: 0, latency, statusCode, null, parsedToolCalls, ParityCore.cachedTokens(usage))
             }
             ApiFormat.ANTHROPIC -> {
                 val arr = root.optJSONArray("content")
@@ -850,6 +853,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                     content = text.trim(),
                     promptTokens = usage?.optInt("input_tokens") ?: 0,
                     completionTokens = usage?.optInt("output_tokens") ?: 0,
+                    cachedTokens = ParityCore.cachedTokens(usage),
                     latencyMs = latency,
                     statusCode = statusCode,
                     toolCalls = parsedToolCalls
@@ -887,6 +891,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                     content = text.trim(),
                     promptTokens = usage?.optInt("promptTokenCount") ?: 0,
                     completionTokens = usage?.optInt("candidatesTokenCount") ?: 0,
+                    cachedTokens = ParityCore.cachedTokens(usage),
                     latencyMs = latency,
                     statusCode = statusCode,
                     toolCalls = parsedToolCalls
@@ -930,6 +935,7 @@ class EndpointClient(baseClient: OkHttpClient? = null) {
                     content = text.trim(),
                     promptTokens = usage?.optInt("prompt_tokens") ?: 0,
                     completionTokens = usage?.optInt("completion_tokens") ?: 0,
+                        cachedTokens = ParityCore.cachedTokens(usage),
                     latencyMs = latency,
                     statusCode = statusCode,
                     toolCalls = parsedToolCalls

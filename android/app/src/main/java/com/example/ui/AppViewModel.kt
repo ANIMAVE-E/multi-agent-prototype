@@ -244,9 +244,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() && attachmentName.isNullOrBlank()) return
-        if (_isSendingMessage.value) return
+        // Parallel chats: a run in one chat does not block another.
+        // Same-chat message while running = steer (stop/cancel words stop it).
+        if (_isSendingMessage.value) {
+            val low = trimmed.lowercase()
+            if (low in listOf("stop", "cancel", "ruko", "band karo")) { stopCurrentRun(); return }
+            repo.setIntervention("steer:$trimmed"); _snackbarMessage.value = "Steering current run…"; return
+        }
 
-        viewModelScope.launch {
+        sendJob = viewModelScope.launch {
             _isSendingMessage.value = true
             var resolvedThreadId: String? = null
             var resolvedAgent: AgentEntity? = null
@@ -282,6 +288,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    private var sendJob: Job? = null
+    fun stopCurrentRun() {
+        repo.setIntervention("cancel")
+        sendJob?.cancel()
+        _isSendingMessage.value = false
+        _snackbarMessage.value = "Stopped."
+    }
+    fun steerCurrentRun(text: String) { repo.setIntervention("steer:$text") }
 
     fun testAgent(agent: AgentEntity) {
         if (_testingAgentIds.value.contains(agent.id)) return
