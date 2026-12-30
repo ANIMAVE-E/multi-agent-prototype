@@ -1558,6 +1558,17 @@ const server = http.createServer(async (req, res) => {
           + '(source_agent) — then delegate with give_task_to_agent. When the '
           + 'user asks for Employees or the work benefits, create and use them '
           + 'yourself; do not ask the user to create them. '
+          + 'Current team: ' + agents.map((a) =>
+              a.name + (a.leader ? ' (Leader, you)' : ' (Employee)')
+              + ' · ' + (a.model || 'no model') + ' · effort ' + (a.effort || 'Low')
+              ).join('; ') + '. '
+          + 'Capacity: this machine runs employees in parallel waves '
+          + '(about ' + Math.max(1, Math.min(8, os.cpus().length || 4))
+          + ' at once); larger work can create more Employees and release '
+          + 'them batch by batch. '
+          + 'Projects: a new, unrelated task gets a NEW project folder '
+          + '(workspace_project create with a fresh projectId); reuse an old '
+          + 'project only when the user asks to continue that same work. '
           + 'blackboard, peer_message, show_output, plan/run_pipeline, site_access '
           + '(state only). Browser-only tools (MCP, board, chatbot bridge, model '
           + 'testing) are unavailable in this run and will say so honestly.]',
