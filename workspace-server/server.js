@@ -369,6 +369,23 @@ async function runGit(dir, args, timeoutMs) {
   }
   return { exitCode: r.exitCode, stdout: out, stderr: err, truncated, timedOut: r.timedOut };
 }
+function scrubSecret(text, secret) {
+  if (!text || !secret) return text || '';
+  return String(text).split(secret).join('***')
+    .split(Buffer.from('x-access-token:' + secret).toString('base64')).join('***');
+}
+async function cloneWithToken(dir, cloneUrl, token) {
+  const args = [];
+  if (token) {
+    const basic = Buffer.from('x-access-token:' + token).toString('base64');
+    args.push('-c', 'http.extraHeader=AUTHORIZATION: basic ' + basic);
+  }
+  args.push('clone', '--', cloneUrl, '.');
+  const r = await runGit(dir, args, MAX_TIMEOUT_MS);
+  r.stdout = scrubSecret(r.stdout, token);
+  r.stderr = scrubSecret(r.stderr, token);
+  return r;
+}
 async function gitAction(dir, body) {
   const action = body.action;
   if (action === 'clone') {
@@ -394,7 +411,21 @@ async function gitAction(dir, body) {
       '-c', 'user.email=agent@localhost', 'commit', '-m', message]);
     return { status: 200, result: r };
   }
-  return { status: 400, error: 'action must be clone|status|diff|commit' };
+  if (action === 'push') {
+    const args = [];
+    if (body.githubToken) {
+      const basic = Buffer.from('x-access-token:' + body.githubToken).toString('base64');
+      args.push('-c', 'http.extraHeader=AUTHORIZATION: basic ' + basic);
+    }
+    args.push('push', 'origin', 'HEAD');
+    const r = await runGit(dir, args, MAX_TIMEOUT_MS);
+    if (body.githubToken) {
+      r.stdout = scrubSecret(r.stdout, body.githubToken);
+      r.stderr = scrubSecret(r.stderr, body.githubToken);
+    }
+    return { status: 200, result: r };
+  }
+  return { status: 400, error: 'action must be clone|status|diff|commit|push' };
 }
 
 
@@ -691,6 +722,7 @@ const runs = new Map(); // id -> run object (agents hold decrypted keys in memor
 function runPath(id) { return path.join(RUNS_DIR, id + '.json'); }
 function persistRun(run) {
   const copy = Object.assign({}, run, {
+    githubTokenEnc: run.githubToken ? encryptSecret(run.githubToken) : null,
     agents: run.agents.map((a) => {
       const c = Object.assign({}, a);
       c.apiKeyEnc = encryptSecret(a.apiKey || '');
@@ -698,6 +730,7 @@ function persistRun(run) {
       return c;
     }),
   });
+  delete copy.githubToken;
   const tmp = runPath(run.id) + '.tmp';
   try {
     fs.writeFileSync(tmp, JSON.stringify(copy), { mode: 0o600 });
@@ -885,12 +918,20 @@ const WS_TOOLS = [
     params: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'read', 'write'] },
       projectId: { type: 'string' }, employeeId: { type: 'string' }, path: { type: 'string' },
       content: { type: 'string' } }, required: ['action', 'projectId'] } },
-  { name: 'workspace_git', description: 'Git inside a project: clone (url), status, diff, commit (message).',
-    params: { type: 'object', properties: { action: { type: 'string', enum: ['clone', 'status', 'diff', 'commit'] },
+  { name: 'workspace_git', description: 'Git inside a project: clone (url), status, diff, commit (message), push (to origin; uses connected GitHub token safely when present, token never stored in git config).',
+    params: { type: 'object', properties: { action: { type: 'string', enum: ['clone', 'status', 'diff', 'commit', 'push'] },
       projectId: { type: 'string' }, employeeId: { type: 'string' }, url: { type: 'string' },
       message: { type: 'string' } }, required: ['action', 'projectId'] } },
 ];
-const SHARED_TOOLS = WS_TOOLS.concat([
+const GITHUB_RUN_TOOL = { name: 'github',
+  description: 'GitHub with the user-connected token (masked, never shown). Actions: list_repos, read_file (repo,path), list_tree (repo,path?), search_code (query), list_issues (repo), create_issue (repo,title,body), comment_issue (repo,number,body), list_prs (repo), create_pr (repo,title,head,base,body), commit_file (repo,path,content,message,branch?). repo is owner/name. To work in a repo on the VM: clone it as a project (workspace_project create + workspace_git clone, or user Clone to VM button), edit files, commit, workspace_git push.',
+  params: { type: 'object', properties: {
+    action: { type: 'string', enum: ['list_repos', 'read_file', 'list_tree', 'search_code', 'list_issues', 'create_issue', 'comment_issue', 'list_prs', 'create_pr', 'commit_file'] },
+    repo: { type: 'string' }, path: { type: 'string' }, query: { type: 'string' },
+    title: { type: 'string' }, body: { type: 'string' }, number: { type: 'number' },
+    head: { type: 'string' }, base: { type: 'string' }, content: { type: 'string' },
+    message: { type: 'string' }, branch: { type: 'string' } }, required: ['action'] } };
+const SHARED_TOOLS = WS_TOOLS.concat([GITHUB_RUN_TOOL,
   { name: 'blackboard_post', description: 'Post to the shared blackboard every agent in this run can read.',
     params: { type: 'object', properties: { topic: { type: 'string' }, text: { type: 'string' } }, required: ['text'] } },
   { name: 'blackboard_read', description: 'Read shared blackboard posts (optional topic filter).',
@@ -1053,7 +1094,7 @@ async function workspaceToolServer(run, agent, name, args) {
     return j({ ok: false, error: 'action must be list|read|write' });
   }
   if (name === 'workspace_git') {
-    const r = await gitAction(scope.dir, args);
+    const r = await gitAction(scope.dir, Object.assign({}, args, { githubToken: run.githubToken || null }));
     if (r.error) return j({ ok: false, error: r.error });
     logEvent('git', scope.project.id, { employeeId: args.employeeId || null,
       action: args.action, exitCode: r.result.exitCode, via: 'backend-run' });
@@ -1061,11 +1102,65 @@ async function workspaceToolServer(run, agent, name, args) {
   }
   return j({ ok: false, error: 'unknown workspace tool ' + name });
 }
+async function githubToolServer(run, args) {
+  const token = run.githubToken;
+  if (!token) return 'GitHub error: GitHub is not connected. The user can '
+    + 'connect it with the GitHub icon below the composer.';
+  const base = process.env.GITHUB_API_BASE || 'https://api.github.com';
+  async function gh(path, opts) {
+    const r = await fetch(base + path, {
+      method: (opts && opts.method) || 'GET',
+      headers: { Authorization: 'Bearer ' + token,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json' },
+      body: opts && opts.body ? JSON.stringify(opts.body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('GitHub HTTP ' + r.status + ': ' + (j.message || 'failed'));
+    return j;
+  }
+  const a = args.action, repo = args.repo;
+  try {
+    let out;
+    if (a === 'list_repos') out = (await gh('/user/repos?per_page=100&sort=updated'))
+      .map((r) => ({ full_name: r.full_name, private: r.private, clone_url: r.clone_url, default_branch: r.default_branch }));
+    else if (a === 'read_file') { const j = await gh('/repos/' + repo + '/contents/' + encodeURI(args.path || ''));
+      out = { path: j.path, sha: j.sha, content: j.content ? Buffer.from(j.content, 'base64').toString('utf8') : '' }; }
+    else if (a === 'list_tree') { const j = await gh('/repos/' + repo + '/contents/' + encodeURI(args.path || ''));
+      out = Array.isArray(j) ? j.map((x) => ({ name: x.name, path: x.path, type: x.type })) : j; }
+    else if (a === 'search_code') { const j = await gh('/search/code?q=' + encodeURIComponent(args.query || ''));
+      out = { total: j.total_count, items: (j.items || []).slice(0, 30).map((x) => ({ repo: x.repository.full_name, path: x.path })) }; }
+    else if (a === 'list_issues') out = (await gh('/repos/' + repo + '/issues?state=open&per_page=50'))
+      .map((x) => ({ number: x.number, title: x.title, state: x.state }));
+    else if (a === 'create_issue') { const j = await gh('/repos/' + repo + '/issues',
+      { method: 'POST', body: { title: args.title, body: args.body || '' } });
+      out = { number: j.number, url: j.html_url }; }
+    else if (a === 'comment_issue') { const j = await gh('/repos/' + repo + '/issues/' + args.number + '/comments',
+      { method: 'POST', body: { body: args.body || '' } }); out = { url: j.html_url }; }
+    else if (a === 'list_prs') out = (await gh('/repos/' + repo + '/pulls?state=open&per_page=50'))
+      .map((x) => ({ number: x.number, title: x.title, head: x.head && x.head.ref, base: x.base && x.base.ref }));
+    else if (a === 'create_pr') { const j = await gh('/repos/' + repo + '/pulls',
+      { method: 'POST', body: { title: args.title, head: args.head, base: args.base || 'main', body: args.body || '' } });
+      out = { number: j.number, url: j.html_url }; }
+    else if (a === 'commit_file') {
+      let sha = null;
+      try { sha = (await gh('/repos/' + repo + '/contents/' + encodeURI(args.path))).sha; } catch (_) {}
+      const body = { message: args.message || ('Update ' + args.path),
+        content: Buffer.from(String(args.content || ''), 'utf8').toString('base64') };
+      if (sha) body.sha = sha;
+      if (args.branch) body.branch = args.branch;
+      const j = await gh('/repos/' + repo + '/contents/' + encodeURI(args.path),
+        { method: 'PUT', body });
+      out = { commit: j.commit && j.commit.sha, path: args.path };
+    } else return 'GitHub error: unknown action ' + a;
+    return scrubSecret(JSON.stringify(out).slice(0, 30000), token);
+  } catch (e) { return 'GitHub error: ' + scrubSecret(e.message, token); }
+}
 async function runTool(run, agent, t) {
   const args = t.args || {};
   runEvent(run, 'tool_call', agent.name, t.name +
     (args.projectId ? ' project ' + args.projectId : '') +
     (args.agent ? ' -> ' + args.agent : ''));
+  if (t.name === 'github') return githubToolServer(run, args);
   if (t.name.indexOf('workspace_') === 0) return workspaceToolServer(run, agent, t.name, args);
   if (t.name === 'blackboard_post') {
     const post = { topic: String(args.topic || 'general'), author: agent.name,
@@ -1303,6 +1398,7 @@ function loadRunsFromDisk() {
     try {
       const run = JSON.parse(fs.readFileSync(path.join(RUNS_DIR, f), 'utf8'));
       run.agents.forEach((a) => { a.apiKey = decryptSecret(a.apiKeyEnc); delete a.apiKeyEnc; });
+      if (run.githubTokenEnc) { run.githubToken = decryptSecret(run.githubTokenEnc); delete run.githubTokenEnc; }
       runs.set(run.id, run);
       if (run.status === 'running' || run.status === 'queued') {
         /* server restarted mid-run: resume from checkpoint, in-flight unknown */
@@ -1369,6 +1465,34 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (req.method === 'POST' && pathname === '/github/clone') {
+      const body = await readBody(req);
+      const cloneUrl = String(body.cloneUrl || '');
+      const token = body.token || null;
+      const allowLocal = process.env.WORKSPACE_ALLOW_LOCAL_CLONE === '1';
+      if (!/^https:\/\/github\.com\//.test(cloneUrl) && !(allowLocal && /^file:\/\//.test(cloneUrl))) {
+        return fail(res, 400, 'cloneUrl must be an https://github.com/ URL');
+      }
+      const projectId = String(body.projectId || '');
+      if (!validId(projectId)) return fail(res, 400, 'invalid projectId');
+      const dir = projectDir(projectId);
+      if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) {
+        return fail(res, 409, 'project ' + projectId + ' already exists and is not empty');
+      }
+      fs.mkdirSync(dir, { recursive: true });
+      const r = await cloneWithToken(dir, cloneUrl, token);
+      if (r.exitCode !== 0) {
+        return fail(res, 502, 'git clone failed: ' + scrubSecret(r.stderr || '', token).slice(0, 500));
+      }
+      if (!registry.projects[projectId]) {
+        registry.projects[projectId] = { id: projectId, name: projectId,
+          port: registry.nextPort++, mode: 'folder', status: 'ready',
+          container: null, createdAt: new Date().toISOString() };
+        saveRegistry();
+      }
+      logEvent('github.clone', projectId, { cloneUrl });
+      return send(res, 200, { ok: true, projectId });
+    }
     if (req.method === 'POST' && pathname === '/projects') {
       const r = await createProject(await readBody(req));
       if (r.error) return fail(res, r.status, r.error);
@@ -1548,6 +1672,7 @@ const server = http.createServer(async (req, res) => {
         status: 'queued', userText: String(body.userText).slice(0, 20000),
         agentId: leader.id, agentName: leader.name,
         threadId: Number(body.threadId) || null,
+        githubToken: body.githubToken || null,
         system: String(body.system || 'You are the main agent, the orchestrator and leader of this team.').slice(0, 60000)
           + '\n[Backend run: this work executes on the workspace VM. The user may '
           + 'refresh, close the browser, or switch the phone off — work continues '
@@ -1569,6 +1694,9 @@ const server = http.createServer(async (req, res) => {
           + 'Projects: a new, unrelated task gets a NEW project folder '
           + '(workspace_project create with a fresh projectId); reuse an old '
           + 'project only when the user asks to continue that same work. '
+          + 'Each new task is separate: previous projects/chats are reference '
+          + 'only when the user asks to continue them; otherwise start fresh '
+          + 'and do not mix previous build/work into the new task. '
           + 'blackboard, peer_message, show_output, plan/run_pipeline, site_access '
           + '(state only). Browser-only tools (MCP, board, chatbot bridge, model '
           + 'testing) are unavailable in this run and will say so honestly.]',

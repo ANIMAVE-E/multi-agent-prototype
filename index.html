@@ -2026,6 +2026,7 @@ html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
   <div class="as-shelf">
     <span class="agent-switch-wrap" style="position:relative;display:inline-flex"><button type="button" class="as-shelf__chip" id="shelfAgent" title="Switch agent" aria-label="Switch agent" aria-haspopup="true" aria-expanded="false"></button><div class="model-menu agent-menu" id="agentMenu" hidden></div></span>
     <button type="button" class="as-shelf__chip" id="shelfProject" title="Project" aria-label="Project"></button>
+    <button type="button" class="as-shelf__chip" id="shelfGithub" title="GitHub" aria-label="GitHub connect"></button>
     <span class="as-shelf__sp"></span>
     <div class="as-pick" style="position:relative">
       <button type="button" class="as-mbtn" id="modelBtn" aria-haspopup="true" aria-expanded="false"></button>
@@ -9498,10 +9499,218 @@ if(typeof callWithTools==='function'){
   var prevWorkspaceCall=callWithTools;
   callWithTools=function(agent,system,messages,tools,handler,maxRounds){
     return prevWorkspaceCall(agent,system,messages,tools,function(t){
+      if(t.name==='github')return githubTool(t.args||{});
       if(t.name.indexOf('workspace_')===0)
         return workspaceTool(agent,t.name,t.args);
       return handler(t);
     },maxRounds);};}
+
+/* ---- GitHub connect (device-only token) + github tool + clone to VM ---- */
+var GITHUB_TOOL={name:'github',
+  description:'GitHub access with the user-connected token (masked, never '
+    +'shown). Actions: list_repos, read_file (repo,path), list_tree '
+    +'(repo,path?), search_code (query), list_issues (repo), create_issue '
+    +'(repo,title,body), comment_issue (repo,number,body), list_prs (repo), '
+    +'create_pr (repo,title,head,base,body), commit_file (repo,path,content,'
+    +'message,branch?). repo is owner/name. Clone a repo into the VM '
+    +'workspace with workspace_project clone or the GitHub sheet Clone '
+    +'button; then work in that project and push with workspace_git.',
+  params:{type:'object',properties:{
+    action:{type:'string',enum:['list_repos','read_file','list_tree',
+      'search_code','list_issues','create_issue','comment_issue','list_prs',
+      'create_pr','commit_file']},
+    repo:{type:'string'},path:{type:'string'},query:{type:'string'},
+    title:{type:'string'},body:{type:'string'},number:{type:'number'},
+    head:{type:'string'},base:{type:'string'},content:{type:'string'},
+    message:{type:'string'},branch:{type:'string'}},required:['action']}};
+if(typeof MAIN_TOOLS!=='undefined'&&!MAIN_TOOLS.some(function(x){return x.name==='github';}))MAIN_TOOLS.push(GITHUB_TOOL);
+if(typeof EMPLOYEE_TOOLS!=='undefined'&&!EMPLOYEE_TOOLS.some(function(x){return x.name==='github';}))EMPLOYEE_TOOLS.push(GITHUB_TOOL);
+function githubConfig(){
+  try{var c=JSON.parse(localStorage.getItem('multi-agent-github')||'null');
+    return c&&c.token?c:null;}catch(e){return null;}}
+function githubSave(c){try{
+  if(c)localStorage.setItem('multi-agent-github',JSON.stringify(c));
+  else localStorage.removeItem('multi-agent-github');}catch(e){}}
+function githubApiBase(){return window.__githubApiBase||'https://api.github.com';}
+function githubFetch(path,opts){
+  var cfg=githubConfig();
+  if(!cfg)return Promise.reject(new Error('GitHub is not connected. '
+    +'Tap the GitHub icon below the composer and connect a token first.'));
+  opts=opts||{};
+  return fetch(githubApiBase()+path,{method:opts.method||'GET',
+    headers:{'Authorization':'Bearer '+cfg.token,
+      'Accept':'application/vnd.github+json',
+      'Content-Type':'application/json'},
+    body:opts.body?JSON.stringify(opts.body):undefined})
+  .then(function(r){return r.json().catch(function(){return{};})
+    .then(function(j){
+      if(!r.ok)throw new Error('GitHub HTTP '+r.status+': '
+        +((j&&j.message)||'request failed'));
+      return j;});});}
+function b64decodeUtf8(b64){
+  var bin=atob(String(b64||'').replace(/\s/g,''));
+  var bytes=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);}
+function b64encodeUtf8(str){
+  var bytes=new TextEncoder().encode(String(str||'')),bin='';
+  bytes.forEach(function(b){bin+=String.fromCharCode(b);});
+  return btoa(bin);}
+function githubTool(args){
+  var a=args.action,repo=args.repo;
+  function needRepo(){if(!repo||repo.indexOf('/')<0)
+    throw new Error('repo must be owner/name');}
+  var p;
+  try{
+  if(a==='list_repos')p=githubFetch('/user/repos?per_page=100&sort=updated')
+    .then(function(list){return list.map(function(r){return{
+      full_name:r.full_name,private:r.private,clone_url:r.clone_url,
+      default_branch:r.default_branch,updated_at:r.updated_at};});});
+  else if(a==='read_file'){needRepo();
+    p=githubFetch('/repos/'+repo+'/contents/'+encodeURI(args.path||''))
+    .then(function(j){return{path:j.path,sha:j.sha,
+      content:j.content?b64decodeUtf8(j.content):''};});}
+  else if(a==='list_tree'){needRepo();
+    p=githubFetch('/repos/'+repo+'/contents/'+encodeURI(args.path||''))
+    .then(function(list){return Array.isArray(list)?list.map(function(x){
+      return{name:x.name,path:x.path,type:x.type};}):list;});}
+  else if(a==='search_code')
+    p=githubFetch('/search/code?q='+encodeURIComponent(args.query||''))
+    .then(function(j){return{total:j.total_count,items:(j.items||[])
+      .slice(0,30).map(function(x){return{repo:x.repository.full_name,
+        path:x.path};})};});
+  else if(a==='list_issues'){needRepo();
+    p=githubFetch('/repos/'+repo+'/issues?state=open&per_page=50')
+    .then(function(list){return list.map(function(x){return{
+      number:x.number,title:x.title,state:x.state,
+      user:x.user&&x.user.login};});});}
+  else if(a==='create_issue'){needRepo();
+    p=githubFetch('/repos/'+repo+'/issues',{method:'POST',
+      body:{title:args.title,body:args.body||''}})
+    .then(function(j){return{number:j.number,url:j.html_url};});}
+  else if(a==='comment_issue'){needRepo();
+    p=githubFetch('/repos/'+repo+'/issues/'+args.number+'/comments',
+      {method:'POST',body:{body:args.body||''}})
+    .then(function(j){return{url:j.html_url};});}
+  else if(a==='list_prs'){needRepo();
+    p=githubFetch('/repos/'+repo+'/pulls?state=open&per_page=50')
+    .then(function(list){return list.map(function(x){return{
+      number:x.number,title:x.title,head:x.head&&x.head.ref,
+      base:x.base&&x.base.ref};});});}
+  else if(a==='create_pr'){needRepo();
+    p=githubFetch('/repos/'+repo+'/pulls',{method:'POST',
+      body:{title:args.title,head:args.head,base:args.base||'main',
+        body:args.body||''}})
+    .then(function(j){return{number:j.number,url:j.html_url};});}
+  else if(a==='commit_file'){needRepo();
+    var path=args.path;
+    p=githubFetch('/repos/'+repo+'/contents/'+encodeURI(path))
+    .catch(function(){return null;})
+    .then(function(existing){
+      var body={message:args.message||('Update '+path),
+        content:b64encodeUtf8(args.content||'')};
+      if(existing&&existing.sha)body.sha=existing.sha;
+      if(args.branch)body.branch=args.branch;
+      return githubFetch('/repos/'+repo+'/contents/'+encodeURI(path),
+        {method:'PUT',body:body});})
+    .then(function(j){return{commit:j.commit&&j.commit.sha,
+      path:path};});}
+  else p=Promise.reject(new Error('Unknown github action: '+a));
+  }catch(e){p=Promise.reject(e);}
+  return p.then(function(r){return JSON.stringify(r).slice(0,30000);})
+    .catch(function(e){return 'GitHub error: '+e.message;});}
+function githubChipLabel(){
+  var el=$('shelfGithub');if(!el)return;
+  var cfg=githubConfig();
+  el.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36 1.31 0 .94-.01 1.9-.02 2.72 0 .27.18.59.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>'
+    +'<span>'+esc(cfg?cfg.login||'GitHub':'GitHub')+'</span>';
+  el.classList.toggle('is-on',!!cfg);}
+function openGithubSheet(){
+  closeGithubSheet();
+  var cfg=githubConfig();
+  var wrap=document.createElement('div');
+  wrap.id='githubSheet';
+  wrap.style.cssText='position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center';
+  wrap.innerHTML='<div style="background:var(--bg,#111);color:var(--fg,#eee);'
+    +'width:min(560px,100%);max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center">'
+    +'<h3 style="margin:0">GitHub</h3>'
+    +'<button type="button" class="btn2" id="ghClose">Close</button></div>'
+    +(cfg
+      ?'<div style="display:flex;gap:10px;align-items:center;margin:12px 0">'
+        +(cfg.avatar?'<img src="'+esc(cfg.avatar)+'" alt="" width="36" height="36" style="border-radius:50%">':'')
+        +'<b>'+esc(cfg.login||'')+'</b><span>connected · token masked, device only</span></div>'
+        +'<div class="mcp-actions"><button type="button" class="btn2" id="ghRepos">List my repos</button>'
+        +'<button type="button" class="btn2" id="ghDisconnect">Disconnect</button></div>'
+        +'<div id="ghRepoList" style="margin-top:12px"></div>'
+      :'<p style="opacity:.8">Paste a GitHub token (fine-grained or classic). '
+        +'It stays on this device only, is never shown in chat/logs, and '
+        +'lets Leader + Employees use GitHub and clone repos into the VM '
+        +'workspace. Never send the token in chat.</p>'
+        +'<label style="display:block;margin:10px 0">Token<input id="ghToken" '
+        +'type="password" autocomplete="off" placeholder="github_pat_… or ghp_…" '
+        +'style="width:100%;margin-top:6px;padding:10px;border-radius:10px"></label>'
+        +'<div class="mcp-actions"><button type="button" class="btn2 primary" '
+        +'id="ghConnect">Test &amp; connect</button></div>')
+    +'<div class="mcp-status" id="ghStatus" role="status" style="margin-top:10px"></div>'
+    +'</div>';
+  document.body.appendChild(wrap);
+  wrap.addEventListener('click',function(e){if(e.target===wrap)closeGithubSheet();});
+  $('ghClose').addEventListener('click',closeGithubSheet);
+  var st=$('ghStatus');
+  if(cfg){
+    $('ghDisconnect').addEventListener('click',function(){
+      githubSave(null);githubChipLabel();openGithubSheet();});
+    $('ghRepos').addEventListener('click',function(){
+      st.textContent='Loading repos…';
+      githubFetch('/user/repos?per_page=100&sort=updated').then(function(list){
+        st.textContent=list.length+' repos. Clone puts the repo into the VM workspace as a project.';
+        $('ghRepoList').innerHTML=list.map(function(r){
+          return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(128,128,128,.25)">'
+            +'<span><b>'+esc(r.full_name)+'</b>'+(r.private?' · private':'')+'</span>'
+            +'<button type="button" class="btn2" data-clone="'+esc(r.full_name)
+            +'" data-url="'+esc(r.clone_url)+'">Clone to VM</button></div>';
+        }).join('');
+        Array.prototype.forEach.call(
+          document.querySelectorAll('[data-clone]'),function(btn){
+            btn.addEventListener('click',function(){
+              btn.disabled=true;btn.textContent='Cloning…';
+              cloneRepoToVm(btn.getAttribute('data-clone'),
+                btn.getAttribute('data-url')).then(function(msg){
+                  st.textContent=msg;btn.textContent='Cloned ✓';})
+              .catch(function(e){st.textContent='Clone failed: '+e.message;
+                btn.disabled=false;btn.textContent='Clone to VM';});
+            });});
+      }).catch(function(e){st.textContent='GitHub error: '+e.message;});
+    });
+  }else{
+    $('ghConnect').addEventListener('click',function(){
+      var token=$('ghToken').value.trim();
+      if(!token){st.textContent='Paste a token first.';return;}
+      st.textContent='Testing connection…';
+      githubSave({token:token});
+      githubFetch('/user').then(function(u){
+        githubSave({token:token,login:u.login,avatar:u.avatar_url});
+        githubChipLabel();openGithubSheet();
+      }).catch(function(e){githubSave(null);
+        st.textContent='Connection failed: '+e.message;});
+    });
+  }}
+function closeGithubSheet(){var el=$('githubSheet');if(el)el.remove();}
+function cloneRepoToVm(fullName,cloneUrl){
+  var gh=githubConfig();
+  if(!gh)return Promise.reject(new Error('GitHub not connected'));
+  if(typeof workspaceConfig!=='function'||!workspaceConfig())
+    return Promise.reject(new Error('VM workspace not connected yet — '
+      +'connect it in Leader Settings → Workspace first.'));
+  var projectId=fullName.split('/').pop().toLowerCase()
+    .replace(/[^a-z0-9-]+/g,'-').replace(/^-+|-+$/g,'');
+  return workspaceFetch('POST','/github/clone',
+    {cloneUrl:cloneUrl,projectId:projectId,token:gh.token},180000)
+  .then(function(r){
+    return 'Cloned '+fullName+' into VM project "'+(r.projectId||projectId)
+      +'". Agents can now work in it and push back.';});}
+
 /* Workspace section in Leader Settings (same card/form styles as MCP) */
 function workspaceSettingsHTML(){
   var cfg=workspaceConfig(),m=workspaceManifestInfo();
@@ -10874,6 +11083,7 @@ function backendEventLine(ev,thinking,state){
       if(arr)arr.textContent=ev.type==='delegation_done'?'✓':'✕';}
   }}
 function finishBackendRun(state,run){
+  if(state.finished)return;state.finished=true;
   if(state.timer)clearInterval(state.timer);
   delete backendRuns[state.id];currentAttachments=[];
   if(state.thinking)state.thinking.remove();
@@ -10891,8 +11101,11 @@ function finishBackendRun(state,run){
   var inThisChat=!state.thread||currentThreadFor(agent)===state.thread;
   if(run.status==='done'||run.status==='cancelled'){
     var reply=run.status==='cancelled'?'Stopped — work cancelled.':(run.result||'');
-    hist.push({role:'assistant',content:reply,model:agent.model});saveState();
-    if(inThisChat)addAgentMsg(reply,{model:agent.model},agent);
+    var lastMsg=hist[hist.length-1];
+    if(!(lastMsg&&lastMsg.role==='assistant'&&lastMsg.content===reply)){
+      hist.push({role:'assistant',content:reply,model:agent.model});saveState();
+      if(inThisChat)addAgentMsg(reply,{model:agent.model},agent);
+    }
     else toast('Reply ready in another chat.');
     if(state.onReply)state.onReply(reply,null);
   }else{
@@ -10980,6 +11193,18 @@ function startBackendRun(userText,isRetry,agent,onReply,attachments){
           +'. Nothing was started; check the VM section / workspace settings.',
           {error:true},leader);}
       if(onReply)onReply(null,e);});}
+/* routing: only work that needs the VM goes to the VM. Simple chat,
+   greetings and questions answer directly (fast, browser/provider);
+   workspace/files/exec/long-running/delegation work goes backend. */
+function needsBackendRun(text){
+  var t=String(text||'').trim().toLowerCase();
+  if(!t)return false;
+  if(/\b(vm|backend|workspace|employee|employees|delegate|delegation|team of|spawn)\b/.test(t))return true;
+  if(/\b(build|create|make|develop|implement|code|program|script|deploy|fix|debug|refactor|generate|design)\b[^.]{0,80}\b(website|web ?site|web ?page|app|application|project|file|folder|dashboard|page|api|server|bot|game|tool|ui|interface|html|css|javascript|python|code)\b/.test(t))return true;
+  if(/\b(run|execute|install|test|check|write|edit|update|delete|rename|move|copy)\b[^.]{0,60}\b(file|folder|project|command|script|code|tests?|server|website|app)\b/.test(t))return true;
+  if(t.length>700&&/\b(build|create|make|task|work|project|website|app|file|code|research|analyse|analyze|plan)\b/.test(t))return true;
+  return false;}
+window.__needsBackendRun=needsBackendRun;
 if(typeof askMainAgent==='function'){
   var prevAskMainAgent=askMainAgent;
   askMainAgent=function(userText,isRetry,agent,onReply,attachments){
@@ -10987,6 +11212,7 @@ if(typeof askMainAgent==='function'){
     var cfg=(typeof workspaceConfig==='function')?workspaceConfig():null;
     var voice=!!onReply;
     if(cfg&&!voice&&leader.apiKey&&leader.model&&leader.baseUrl
+      &&needsBackendRun(userText)
       &&!threadBackendRun(currentThreadFor(leader))){
       startBackendRun(userText,isRetry,leader,onReply,attachments);
       return;}
