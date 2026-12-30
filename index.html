@@ -8734,7 +8734,7 @@ if(typeof monitorHTML==='function'){
   var _prevMonitor=monitorHTML;
   monitorHTML=function(){
     var s=d2State.stats;
-    var strip='<section class="panel"><div class="eyebrow">Design 2 pipeline</div>'
+    var strip='<section class="panel" id="d2Pipeline"><div class="eyebrow">Design 2 pipeline</div>'
       +'<div class="mon-tiles">'
       +'<div class="mon-tile"><small>Plans / runs</small><b>'+s.plans+' / '+s.runs+'</b></div>'
       +'<div class="mon-tile"><small>Cards ok / fail</small><b>'+s.cardsOk+' / '+s.cardsFail+'</b></div>'
@@ -9734,6 +9734,7 @@ window.__arch={appendEvent:appendEvent,events:function(){return archEvents.slice
   activeRuns:activeRunList,intervene:intervene,
   config:function(){return Object.assign({},archCfg);}};
 rerender(); /* arch panel must show on fresh Monitor open, not only after a run */
+var _archCss=document.createElement('style');_archCss.textContent='body:not([data-view="monitor"]) #archMonitor,body:not([data-view="monitor"]) #d2Pipeline{display:none}';document.head.appendChild(_archCss);
 })();
 </script>
 
