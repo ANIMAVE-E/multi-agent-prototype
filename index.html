@@ -1048,7 +1048,7 @@ details.step>p{padding:0 14px 14px 49px}
 @media(max-width:470px){.as-shelf__chip span{display:none}}
 /* GitHub chip: always clearly visible + labelled, mobile too */
 #shelfGithub{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--kc-shelf-edge);border-radius:999px;padding:5px 10px 5px 8px;color:var(--kc-text);line-height:1}
-#shelfGithub svg{flex:0 0 auto;display:block;width:18px;height:18px}
+#shelfGithub svg{flex:0 0 auto;display:block;width:20px;height:20px}
 #shelfGithub span{display:inline;white-space:nowrap}
 #shelfGithub.is-on{border-color:#3fb95066;color:#3fb950}
 
@@ -2031,7 +2031,7 @@ html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
   <div class="as-shelf">
     <span class="agent-switch-wrap" style="position:relative;display:inline-flex"><button type="button" class="as-shelf__chip" id="shelfAgent" title="Switch agent" aria-label="Switch agent" aria-haspopup="true" aria-expanded="false"></button><div class="model-menu agent-menu" id="agentMenu" hidden></div></span>
     <button type="button" class="as-shelf__chip" id="shelfProject" title="Project" aria-label="Project"></button>
-    <button type="button" class="as-shelf__chip" id="shelfGithub" title="GitHub" aria-label="GitHub connect"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36 1.31 0 .94-.01 1.9-.02 2.72 0 .27.18.59.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg><span>GitHub</span></button>
+    <button type="button" class="as-shelf__chip" id="shelfGithub" title="GitHub" aria-label="GitHub connect"><svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>GitHub</span></button>
     <span class="as-shelf__sp"></span>
     <div class="as-pick" style="position:relative">
       <button type="button" class="as-mbtn" id="modelBtn" aria-haspopup="true" aria-expanded="false"></button>
@@ -2101,7 +2101,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 var $=function(id){return document.getElementById(id);};
 
 /* State: starts with ONE agent (the leader). Add more only when you want. */
-function blankStats(){return {calls:0,ok:0,fail:0,ms:0,tokIn:0,tokOut:0,tasks:0,tasksOk:0,tasksFail:0,taskMs:0,assigned:0,botChecks:0,botOk:0,botTries:0,botWork:0,lastAt:0};}
+function blankStats(){return {calls:0,ok:0,fail:0,ms:0,tokIn:0,tokOut:0,tokCached:0,tasks:0,tasksOk:0,tasksFail:0,taskMs:0,assigned:0,botChecks:0,botOk:0,botTries:0,botWork:0,lastAt:0};}
 function cleanStats(t){var b=blankStats();if(!t||typeof t!=='object')return b;
   Object.keys(b).forEach(function(k){b[k]=Math.max(0,Number(t[k])||0);});return b;}
 function statsOf(a){if(!a.stats)a.stats=blankStats();return a.stats;}
@@ -2172,7 +2172,7 @@ function loadState(){
       if(Array.isArray(data.histories[k]))
         histories[k]=data.histories[k].filter(function(m){
           return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';
-        }).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};});
+        }).map(function(m){return {id:m.id||('m-'+Math.random().toString(16).slice(2,10)),role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};});
     });
   }
   if(!histories[agents[0].id])histories[agents[0].id]=[];
@@ -2180,8 +2180,8 @@ function loadState(){
   if(Array.isArray(data.chatThreads)){
     data.chatThreads.forEach(function(t){
       if(!t||!agents.some(function(a){return a.id===Number(t.agentId);}))return;
-      var msgs=Array.isArray(t.messages)?t.messages.filter(function(m){return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';}).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};}):[];
-      chatThreads.push({id:Number(t.id)||nextChatId,agentId:Number(t.agentId),title:typeof t.title==='string'?t.title:'',created:Number(t.created)||0,updated:Number(t.updated)||0,messages:msgs,activities:Array.isArray(t.activities)?t.activities.filter(function(x){return x&&typeof x.label==='string';}).slice(-200):[],archived:!!t.archived,parentThreadId:t.parentThreadId||null,forkedFromRunId:t.forkedFromRunId||null});
+      var msgs=Array.isArray(t.messages)?t.messages.filter(function(m){return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';}).map(function(m){return {id:m.id||('m-'+Math.random().toString(16).slice(2,10)),role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};}):[];
+      chatThreads.push({id:Number(t.id)||nextChatId,agentId:Number(t.agentId),title:typeof t.title==='string'?t.title:'',created:Number(t.created)||0,updated:Number(t.updated)||0,messages:msgs,activities:Array.isArray(t.activities)?t.activities.filter(function(x){return x&&typeof x.label==='string';}).slice(-200):[],archived:!!t.archived,projectId:t.projectId||null,parentThreadId:t.parentThreadId||null,forkedFromRunId:t.forkedFromRunId||null});
       nextChatId=Math.max(nextChatId,(Number(t.id)||0)+1);
     });
     if(data.currentChatByAgent&&typeof data.currentChatByAgent==='object')currentChatByAgent=data.currentChatByAgent;
@@ -2222,7 +2222,7 @@ function stateSnapshot(opts){
       if(msgs.length>keep)msgs=msgs.slice(msgs.length-keep);
     }
     return {id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,
-      updated:t.updated,messages:msgs,activities:(t.activities||[]).slice(-200),
+      updated:t.updated,projectId:t.projectId||null,messages:msgs,activities:(t.activities||[]).slice(-200),
       archived:!!t.archived,
       parentThreadId:t.parentThreadId||null,
       forkedFromRunId:t.forkedFromRunId||null};});
@@ -2275,10 +2275,20 @@ function threadTitle(t){
   var u=(t.messages||[]).filter(function(m){return m.role==='user';})[0];
   return u?String(u.content).replace(/\s+/g,' ').slice(0,48):'New chat';
 }
+function msgId(){return 'm-'+Date.now().toString(36)+'-'+Math.random().toString(16).slice(2,9);}
+/* message-level id + dedupe append: same id never enters a chat twice */
+function appendMessage(thread,msg){
+  if(!thread||!msg)return false;
+  if(!msg.id)msg.id=msgId();
+  if(thread.messages.some(function(m){return m.id===msg.id;}))return false;
+  thread.messages.push(msg);thread.updated=Date.now();return true;}
+window.__appendMessage=appendMessage;
 function currentThreadFor(a){
   var id=Number(currentChatByAgent[a.id]);
   var t=chatThreads.filter(function(x){return x.id===id&&x.agentId===a.id;})[0];
-  if(!t)t=chatThreads.filter(function(x){return x.agentId===a.id;}).sort(function(x,y){return (y.updated||0)-(x.updated||0);})[0];
+  /* stale currentChatByAgent: never silently rebind to another chat's
+     history; only first-ever use picks the most recent chat */
+  if(!t&&!id)t=chatThreads.filter(function(x){return x.agentId===a.id;}).sort(function(x,y){return (y.updated||0)-(x.updated||0);})[0];
   if(!t){t={id:nextChatId++,agentId:a.id,title:'',created:Date.now(),updated:Date.now(),messages:histories[a.id]||[]};chatThreads.push(t);}
   currentChatByAgent[a.id]=t.id;histories[a.id]=t.messages;
   if(a.leader)chatHistory=t.messages;
@@ -2944,6 +2954,7 @@ function monitorHTML(){
   var tiles=[['Agents ready',ready+' / '+agents.length],
     ['API calls',fmtNum(tot.calls)+' · '+pctOf(tot.ok,tot.calls)+'% ok'],
     ['Tokens burned',fmtNum(tot.tokIn+tot.tokOut)+' ('+fmtNum(tot.tokIn)+' in · '+fmtNum(tot.tokOut)+' out)'],
+    ['Input cache',fmtNum(agents.reduce(function(x,a){return x+(statsOf(a).tokCached||0);},0))+' cached · '+fmtNum(Math.max(0,tot.tokIn-agents.reduce(function(x,a){return x+(statsOf(a).tokCached||0);},0)))+' uncached'],
     ['Tasks by Main',fmtNum(tot.assigned)+' assigned · '+fmtNum(tot.tasksOk)+' done']];
   var flow='<div class="mon-flow" aria-label="Work flow">'
     +'<span class="node"><b>You</b><small>ask</small></span><span class="arr">→</span>'
@@ -3244,23 +3255,25 @@ function renderChatForTarget(){
   hist.forEach(function(m,idx){
     acts.filter(function(x){return (x.atMsg||0)===idx;}).forEach(function(x){
       chatBoxEl.appendChild(activityEl(x.actor,x.label,x.done));});
-    if(m.role==='user')addUserMsg(m.content);
-    else if(m.role==='assistant')addAgentMsg(m.content,{model:m.model||''},a);
+    if(m.role==='user')addUserMsg(m.content,m.id);
+    else if(m.role==='assistant')addAgentMsg(m.content,{model:m.model||'',mid:m.id},a);
   });
   acts.filter(function(x){return (x.atMsg||0)>=hist.length;}).forEach(function(x){
     chatBoxEl.appendChild(activityEl(x.actor,x.label,x.done));});
 }
-function addUserMsg(text){
+function addUserMsg(text,mid){
+  if(mid&&chatBoxEl.querySelector('[data-mid="'+mid+'"]'))return;
   var e=$('chatEmpty');if(e)e.remove();
-  var d=document.createElement('div');d.className='msg msg-user';
+  var d=document.createElement('div');d.className='msg msg-user';if(mid)d.dataset.mid=mid;
   d.innerHTML='<div class="bubble">'+esc(text)+'</div>';
   chatBoxEl.appendChild(d);scrollChat();
 }
 function addAgentMsg(text,opts,agent){
   opts=opts||{};
   var e=$('chatEmpty');if(e)e.remove();
+  if(opts.mid&&chatBoxEl.querySelector('[data-mid="'+opts.mid+'"]'))return chatBoxEl.querySelector('[data-mid="'+opts.mid+'"]');
   var leader=agent||targetAgent();
-  var d=document.createElement('div');d.className='msg'+(opts.error?' is-error':'');
+  var d=document.createElement('div');d.className='msg'+(opts.error?' is-error':'');if(opts.mid)d.dataset.mid=opts.mid;
   d.innerHTML='<span class="avatar">'+esc((leader.name||'M').trim().charAt(0).toUpperCase())+'</span>'
     +'<div class="body"><div class="who">'+esc(leader.leader?'Leader':leader.name)
     +((opts.model||leader.model)?' <span>· '+esc(opts.model||leader.model)+'</span>':'')+'</div>'
@@ -3310,7 +3323,7 @@ function chatbotAccessInfo(a){
 }
 function mainSystemPrompt(voiceCall){
   var leader=agents[0];
-  var workers=agents.filter(function(a){return !a.leader;});
+  var workers=agents.filter(function(a){return !a.leader;}).slice().sort(function(x,y){return x.id-y.id;});
   var lines=['You are the main agent, the orchestrator and leader of this team.','You are '+connectedVia(leader)+'.',
     'What you can access: this chat; your own model; the employees below; '
     +'tools give_task_to_agent (hand an employee a task, get its result), '
@@ -3319,8 +3332,7 @@ function mainSystemPrompt(voiceCall){
     +'site_access (everything else in this website: action state = full site snapshot — all agents and their settings with API keys masked, all chats, Monitor stats, model test results and groups, provider configs, Guide, current section, composer draft, selected agent/model/effort, test state, persisted data; read_chat, clear_chat, set_draft, switch_agent, switch_section, open_drawer, close_drawer, open_settings, update_self, remove_employee, test_agent, verify_chatbot, open_chatbot, load_models, test_models, run_e2e_test, clear_saved_data, set_bridge (set the chatbot bridge URL/token employees use_chatbot through; pass url and token), bridge_health). '
     +'API keys are masked in everything you see; you use and manage them through these tools, the raw key is never shown. '
     +'No new API key can be created here. '+(typeof workspaceAccessInfo==='function'?workspaceAccessInfo():'No workspace, files, terminal or browser is connected yet.')+' '+(typeof mcpAccessInfo==='function'?mcpAccessInfo():'')+' '+(typeof boardAccessInfo==='function'?boardAccessInfo():'')];
-  var own=testedModelsInfo(leader);
-  if(own)lines.push('Your key — '+own);
+  var own=testedModelsInfo(leader); /* dynamic: appended at end below */
   lines.push(workers.length
     ? 'Employees available to you:\n'+workers.map(function(a){
         var tm=testedModelsInfo(a);
@@ -3329,6 +3341,7 @@ function mainSystemPrompt(voiceCall){
           +(tm?'\n  '+tm:'');
       }).join('\n')
     : 'No employees exist yet.');
+  if(own)lines.push('Your key — '+own);
   if(typeof archManifest==='function')lines.push('Manifest (function/access information): '+JSON.stringify(archManifest()));
   if(voiceCall){lines.push('Access information: this turn arrived by voice call with the user, and your reply will be spoken aloud to them; the full reply also appears in this chat. The user speaks Hinglish, sometimes slowly or in fragments, and speech recognition may garble words — the recent chat above is the context for what they mean, English technical terms in their speech are intentional, and their exact intent is what matters.');
     if(typeof voiceAltsForNext!=='undefined'&&voiceAltsForNext.length)lines.push('Speech recognition also heard these alternatives for the latest voice turn: '+voiceAltsForNext.map(function(a){return '"'+a+'"';}).join(' / ')+'.');}
@@ -3447,9 +3460,27 @@ function fetchWithTimeout(url,init,ms){
 }
 /* One model call for any agent. Returns {text, toolCalls, assistant} where
    assistant is the raw assistant turn to append before tool results. */
+/* token-cache friendly history: stable prefix stays cacheable; old turns
+   summarised deterministically, long file dumps not resent in full */
+function compactHistory(messages,keep){
+  keep=keep||12;var msgs=(messages||[]).filter(Boolean);
+  var trim=function(m){var c=String(m.content||'');
+    if(c.length>8000)c=c.slice(0,4000)+'\n…[trimmed for context; full text stays in chat/file]…\n'+c.slice(-2000);
+    return {role:m.role,content:c};};
+  if(msgs.length<=keep)return msgs.map(trim);
+  var old=msgs.slice(0,msgs.length-keep);
+  var summary=old.map(function(m){
+    return m.role+': '+String(m.content||'').replace(/\s+/g,' ').slice(0,160);})
+    .join('\n').slice(0,2400);
+  return [{role:'user',content:'[Earlier conversation summary]\n'+summary}]
+    .concat(msgs.slice(-keep).map(trim));}
+window.__compactHistory=compactHistory;
 function usageOf(json){
   var u=(json&&json.usage)||{},g=(json&&json.usageMetadata)||{};
+  var cached=Number((u.prompt_tokens_details&&u.prompt_tokens_details.cached_tokens)
+    ||u.cache_read_input_tokens||u.cached_tokens||g.cachedContentTokenCount)||0;
   return {tokIn:Number(u.prompt_tokens||u.input_tokens||g.promptTokenCount)||0,
+          tokCached:cached,
           tokOut:Number(u.completion_tokens||u.output_tokens||g.candidatesTokenCount)||0};
 }
 
@@ -3672,7 +3703,7 @@ function callModel(agent,system,messages,withTool,opts){
     return out;});}
   return (typeof archBackoffTry==='function'?archBackoffTry(tryChecked,agent,opts,0):tryChecked()).then(function(out){
     var st=statsOf(agent);st.calls++;st.ok++;st.ms+=Date.now()-callStarted;st.lastAt=Date.now();
-    if(out.usage){st.tokIn+=out.usage.tokIn;st.tokOut+=out.usage.tokOut;}
+    if(out.usage){st.tokIn+=out.usage.tokIn;st.tokOut+=out.usage.tokOut;st.tokCached=(st.tokCached||0)+(out.usage.tokCached||0);}
     if(typeof appendEvent==='function'){
       var chosen=(out.toolCalls||[]).map(function(t){return t.name;});
       appendEvent('model_call',agent.name,
@@ -3724,7 +3755,7 @@ function addActivity(agentName,task,thinkingEl){
    back as text, so the Main Agent itself decides what to do next. */
 function findEmployee(name){
   var wanted=String(name||'').trim().toLowerCase();
-  var workers=agents.filter(function(a){return !a.leader;});
+  var workers=agents.filter(function(a){return !a.leader;}).slice().sort(function(x,y){return x.id-y.id;});
   return workers.filter(function(a){return a.name.toLowerCase()===wanted;})[0]
     ||workers.filter(function(a){return wanted&&a.name.toLowerCase().indexOf(wanted)>=0;})[0]
     ||null;
@@ -4121,7 +4152,7 @@ function siteAccess(args){
    accesses (employees, create/update, delegation) is its own decision. */
 function callMainAgent(thinkingEl,voiceCall){
   var leader=agents[0];
-  return callWithTools(leader,mainSystemPrompt(voiceCall),chatHistory.slice(voiceCall?-30:-20),
+  return callWithTools(leader,mainSystemPrompt(voiceCall),compactHistory(chatHistory,voiceCall?16:12),
     MAIN_TOOLS,
     function(t){
       if(t.name==='give_task_to_agent')return giveTaskToAgent(t.args.agent,t.args.task,thinkingEl);
@@ -4170,7 +4201,7 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
   chatBusy=true;syncComposer();
   var thinking=addAgentMsg('',{thinking:true},leader);
   var work=leader.leader?callMainAgent(thinking,!!onReply)
-    :callWithTools(leader,agentSystemPrompt(leader),hist.slice(-20),EMPLOYEE_TOOLS,
+    :callWithTools(leader,agentSystemPrompt(leader),compactHistory(hist,12),EMPLOYEE_TOOLS,
         function(t){return t.name==='use_chatbot'?useChatbot(leader,t.args&&t.args.prompt)
           :t.name==='mcp_call'?mcpCallTool(t.args)
           :t.name==='draw_diagram'?drawDiagramTool(t.args)
@@ -8703,7 +8734,12 @@ function d2CheckOutput(card,text){
 (function(){
 var D2_KEY='multi-agent-design2';
 function d2Load(){try{return JSON.parse(localStorage.getItem(D2_KEY)||'{}');}catch(e){return{};}}
-function d2Save(s){try{localStorage.setItem(D2_KEY,JSON.stringify(s));}catch(e){}}
+var d2SaveTimer=null,d2SavePending=null;
+function d2Save(s){d2SavePending=s;clearTimeout(d2SaveTimer);
+  d2SaveTimer=setTimeout(function(){try{localStorage.setItem(D2_KEY,
+    JSON.stringify(d2SavePending));}catch(e){}},500);}
+window.addEventListener('pagehide',function(){if(d2SavePending)
+  try{localStorage.setItem(D2_KEY,JSON.stringify(d2SavePending));}catch(e){}});
 var d2State=d2Load();
 d2State.stats=Object.assign({plans:0,runs:0,cards:0,cardsOk:0,cardsFail:0,retries:0,escalations:0,cacheHits:0,cacheMisses:0,tokensApprox:0,ms:0},d2State.stats||{});
 Object.keys(d2State.stats).forEach(function(k){d2State.stats[k]=Math.max(0,Number(d2State.stats[k])||0);});
@@ -8796,14 +8832,18 @@ function runCard(card,args,depResults,thinkingEl){
           :t.name.indexOf('board_')===0?boardTool(t.name,t.args)
           :Promise.resolve('Unknown tool '+t.name+'.');},10);
     var guardPause=(typeof archGuardMode==='function'?archGuardMode(args.guard_mode):'warn')==='pause';
+    var watchdogWarn=setTimeout(function(){
+      if(typeof appendEvent==='function')appendEvent('guard',worker.name,
+        'watchdog: card '+card.id+' still running after 60s (limit '+watchdog+'ms)');
+      if(line)line.classList.add('is-slow');},Math.min(60000,watchdog));
     var watchdogTimer=setTimeout(function(){
       if(typeof appendEvent==='function')appendEvent('guard',worker.name,
         'watchdog: card '+card.id+' exceeded '+watchdog+'ms ('+(guardPause?'guard pause':'warn-only, continuing')+')');},watchdog);
     var timed=guardPause?Promise.race([work,new Promise(function(_,rej){
       setTimeout(function(){rej(new Error('watchdog: card '+card.id+' exceeded '+watchdog+'ms'));},watchdog);})])
       :work;
-    timed=timed.then(function(v){clearTimeout(watchdogTimer);return v;},
-      function(e){clearTimeout(watchdogTimer);throw e;});
+    timed=timed.then(function(v){clearTimeout(watchdogTimer);clearTimeout(watchdogWarn);return v;},
+      function(e){clearTimeout(watchdogTimer);clearTimeout(watchdogWarn);throw e;});
     return timed.then(function(text){
       var check=d2CheckOutput(card,text);
       var checkerEnforce=(typeof archCheckerMode==='function'?archCheckerMode(args.checker_mode):'advisory')==='enforce';
@@ -8908,7 +8948,7 @@ window.__design2={planPipeline:planPipeline,runPipeline:runPipeline,
 var _prevCallMain=callMainAgent;
 callMainAgent=function(thinkingEl,voiceCall){
   var leader=agents[0];
-  return callWithTools(leader,mainSystemPrompt(voiceCall),chatHistory.slice(voiceCall?-30:-20),
+  return callWithTools(leader,mainSystemPrompt(voiceCall),compactHistory(chatHistory,voiceCall?16:12),
     MAIN_TOOLS,function(t){
       if(t.name==='plan_pipeline')return planPipeline(t.args);
       if(t.name==='run_pipeline')return runPipeline(t.args,thinkingEl);
@@ -9713,7 +9753,7 @@ function githubTool(args){
 function githubChipLabel(){
   var el=$('shelfGithub');if(!el)return;
   var cfg=githubConfig();
-  el.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36 1.31 0 .94-.01 1.9-.02 2.72 0 .27.18.59.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>'
+  el.innerHTML='<svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>'
     +'<span>'+esc(cfg?cfg.login||'GitHub':'GitHub')+'</span>';
   el.classList.toggle('is-on',!!cfg);}
 githubChipLabel();
@@ -11166,7 +11206,7 @@ html[data-design="1"] body[data-view="vm"] #menuBtn.menu-circle{display:grid}
    unfinished run auto-resumes from the checkpoint instead of stopping. */
 (function(){
 'use strict';
-var vmTimer=null,vmBusy=false,vmLast=null,vmSpeed={};
+var vmTimer=null,vmBusy=false,vmLast=null,vmSpeed={},vmPing=null;
 function vmFmtBytes(n){if(n==null||!isFinite(n))return '—';
   var u=['B','KB','MB','GB','TB'],i=0;n=Number(n);
   while(n>=1024&&i<u.length-1){n/=1024;i++;}
@@ -11231,6 +11271,7 @@ function vmRender(state){
       +vmTile('Avg / peak RAM (log)',vmPct(s.memory&&s.memory.avgUsedPct)+' / '+vmPct(s.memory&&s.memory.peakUsedPct))
       +vmTile('Work speed',(s.events?s.events.eventsPerMinuteLastHour:0)+' events/min · '
         +(s.events?s.events.execCount:0)+' exec total')
+      +vmTile('Bridge ping (browser ↔ VM)',vmPing==null?'measuring…':vmPing+' ms median')
       +'</div>'
       +'<div class="vm-card"><h3>CPU history</h3>'+vmSpark(hist)+'</div>'
       +'<div class="vm-card"><h3>Per-core CPU</h3><div class="vm-cores">'
@@ -11331,6 +11372,17 @@ function vmFetch(manual){
   if(!cfg){vmRender({kind:'unconfigured'});return;}
   vmBusy=true;
   if(!vmLast)vmRender({kind:'loading'});
+  /* bridge latency: 5 tiny /ping round-trips, median */
+  (function(){var samples=[],n=0;
+    function one(){var t0=performance.now();
+      workspaceFetch('GET','/ping',null,10000).then(function(){
+        samples.push(Math.round(performance.now()-t0));
+        if(++n<5)one();else{samples.sort(function(a,b){return a-b;});
+          vmPing=samples[2];window.__bridgePingMs=vmPing;
+          if(vmLast&&document.body.dataset.view==='vm')
+            vmRender({kind:'ok',data:vmLast});}
+      }).catch(function(){if(++n<5)one();});}
+    one();})();
   workspaceFetch('GET','/metrics?history=360',null,20000).then(function(d){
     vmLast=d;vmRender({kind:'ok',data:d});
   }).catch(function(e){
@@ -11548,7 +11600,7 @@ function renderBackendPill(){
   if(!st&&!others){pill.style.display='none';pill.innerHTML='';return;}
   pill.style.display='flex';
   pill.innerHTML='<span style="width:7px;height:7px;border-radius:50%;background:#4ade80"></span>'
-    +'<span>'+(st?'Working on VM':'Working on VM in another chat')
+    +'<span>'+(st?('Working on VM'+(st.bridgeLive?' · live':' · reconnecting…')):'Working on VM in another chat')
     +(others&&st?' · +'+others+' other chat'+(others>1?'s':''):'')+'</span>'
     +(st?'<button type="button" id="backendCancelBtn" style="border:0;border-radius:999px;'
       +'padding:4px 12px;background:#dc2626;color:#fff;font-size:12px;font-weight:600;cursor:pointer">■ Stop</button>':'');
@@ -11636,6 +11688,7 @@ function backendEventLine(ev,thinking,state){
 function finishBackendRun(state,run){
   if(state.finished)return;state.finished=true;
   if(state.timer)clearInterval(state.timer);
+  if(state.abort)try{state.abort.abort();}catch(e){}
   delete backendRuns[state.id];currentAttachments=[];
   if(state.thinking)state.thinking.remove();
   markDelivered(run.id);
@@ -11644,8 +11697,9 @@ function finishBackendRun(state,run){
     if(state.shownArtifacts&&state.shownArtifacts[art.id])return;
     var fence='```'+(art.kind==='html'&&!/\.part\b/i.test(art.title||'')?'html':art.kind==='code'?'':'code')
       +'\n'+art.content+'\n```';
-    hist.push({role:'assistant',content:(art.title?'**'+art.title+'**\n':'')+fence,
-      model:agent.model});
+    appendMessage(state.thread||{messages:hist},
+      {id:'art-'+state.id+'-'+art.id,role:'assistant',
+       content:(art.title?'**'+art.title+'**\n':'')+fence,model:agent.model});
     if(state.thread&&currentThreadFor(agent)===state.thread)
       addAgentMsg((art.title?'**'+art.title+'**\n':'')+fence,{model:agent.model},agent);
   });
@@ -11654,7 +11708,8 @@ function finishBackendRun(state,run){
     var reply=run.status==='cancelled'?'Stopped — work cancelled.':(run.result||'');
     var lastMsg=hist[hist.length-1];
     if(!(lastMsg&&lastMsg.role==='assistant'&&lastMsg.content===reply)){
-      hist.push({role:'assistant',content:reply,model:agent.model});saveState();
+      appendMessage(state.thread||{messages:hist},
+        {id:'run-'+run.id+'-final',role:'assistant',content:reply,model:agent.model});saveState();
       if(inThisChat)addAgentMsg(reply,{model:agent.model},agent);
     }
     else toast('Reply ready in another chat.');
@@ -11683,8 +11738,9 @@ function pollBackendRun(state){
           /* show live, remember so finish does not duplicate */
           state.shownArtifacts[art.id]=1;
           var fence='```'+(art.kind==='html'&&!/\.part\b/i.test(art.title||'')?'html':'code')+'\n'+art.content+'\n```';
-          state.hist.push({role:'assistant',
-            content:(art.title?'**'+art.title+'**\n':'')+fence,model:state.agent.model});
+          appendMessage(state.thread||{messages:state.hist},
+            {id:'art-'+state.id+'-'+art.id,role:'assistant',
+             content:(art.title?'**'+art.title+'**\n':'')+fence,model:state.agent.model});
           saveState();
           if(!state.thread||currentThreadFor(state.agent)===state.thread)
             addAgentMsg((art.title?'**'+art.title+'**\n':'')+fence,
@@ -11699,18 +11755,84 @@ function pollBackendRun(state){
         var t=state.thinking.querySelector('.text');
         if(t)t.innerHTML='<span class="thinking"><i></i><i></i><i></i></span>';}
     });}
+function applyBackendDelta(state,d){
+  if(!d)return;
+  if(d.event&&d.event.seq>state.seq){
+    state.seq=d.event.seq;
+    backendEventLine(d.event,state.thinking,state);}
+  if(d.artifact&&!state.shownArtifacts[d.artifact.id]){
+    state.shownArtifacts[d.artifact.id]=1;
+    var art=d.artifact;
+    var fence='```'+(art.kind==='html'&&!/\.part\b/i.test(art.title||'')?'html':'code')
+      +'\n'+art.content+'\n```';
+    appendMessage(state.thread||{messages:state.hist},
+      {id:'art-'+state.id+'-'+art.id,role:'assistant',
+       content:(art.title?'**'+art.title+'**\n':'')+fence,model:state.agent.model});
+    saveState();
+    if(!state.thread||currentThreadFor(state.agent)===state.thread)
+      addAgentMsg((art.title?'**'+art.title+'**\n':'')+fence,
+        {model:state.agent.model},state.agent);}
+  if(['done','failed','cancelled'].indexOf(d.status)>=0&&!state.finished)
+    pollBackendRun(state); /* one authoritative fetch to finish */}
+/* Persistent SSE bridge: instruction goes to VM, agent runs there, web
+   only monitors/controls. Small delta events pushed instantly, 15s
+   heartbeat, watchdog reconnect, resume from last seq (no replay, no
+   polling delay). Falls back to polling only if streaming unsupported. */
+function streamBackendRun(state){
+  var cfg=(typeof workspaceConfig==='function')?workspaceConfig():null;
+  if(!cfg||state.finished)return;
+  if(!window.ReadableStream||!window.TextDecoder){
+    pollBackendRun(state);
+    state.timer=setInterval(function(){pollBackendRun(state);},2000);return;}
+  var ctrl=('AbortController' in window)?new AbortController():null;
+  state.abort=ctrl;
+  var headers={'Accept':'text/event-stream'};
+  if(cfg.token)headers['Authorization']='Bearer '+cfg.token;
+  var lastData=Date.now();
+  var watchdog=setInterval(function(){
+    if(Date.now()-lastData>35000&&ctrl)ctrl.abort();},5000);
+  fetch(cfg.url+'/runs/'+encodeURIComponent(state.id)
+      +'/stream?since='+state.seq,
+      {method:'GET',headers:headers,signal:ctrl?ctrl.signal:undefined})
+  .then(function(r){
+    if(!r.ok||!r.body)throw new Error('stream HTTP '+r.status);
+    state.reconnectMs=250;state.bridgeLive=true;renderBackendPill();
+    var reader=r.body.getReader(),dec=new TextDecoder(),buf='';
+    function pump(){return reader.read().then(function(x){
+      if(x.done)return;
+      lastData=Date.now();
+      buf+=dec.decode(x.value,{stream:true});
+      var parts=buf.split('\n\n');buf=parts.pop();
+      parts.forEach(function(block){
+        var data=block.split('\n').filter(function(l){
+          return l.indexOf('data:')===0;})
+          .map(function(l){return l.slice(5).trim();}).join('');
+        if(!data)return;
+        try{applyBackendDelta(state,JSON.parse(data));}catch(e){}});
+      return pump();});}
+    return pump();})
+  .catch(function(){})
+  .then(function(){
+    clearInterval(watchdog);state.bridgeLive=false;
+    if(state.finished||!backendRuns[state.id])return;
+    /* instant reconnect with small backoff, resume by seq */
+    var wait=state.reconnectMs||250;
+    state.reconnectMs=Math.min(wait*2,5000);
+    setTimeout(function(){streamBackendRun(state);},wait);});}
 function attachBackendRun(id,agent,hist,onReply,thinking,thread){
   var state={id:id,seq:0,agent:agent,hist:hist,onReply:onReply||null,
     thread:thread||currentThreadFor(agent),
     thinking:thinking||((!thread||currentThreadFor(agent)===thread)
       ?addAgentMsg('',{thinking:true},agent):null),
-    shownArtifacts:{},timer:null};
+    shownArtifacts:{},timer:null,reconnectMs:250,bridgeLive:false};
   backendRuns[id]=state;refreshBackendBusy();
-  pollBackendRun(state);
-  state.timer=setInterval(function(){pollBackendRun(state);},2000);
+  streamBackendRun(state);
   return state;}
 function startBackendRun(userText,isRetry,agent,onReply,attachments){
   var leader=agent,thread=currentThreadFor(leader),hist=thread.messages;
+  /* chat <-> project binding: bound once, never silently rebound */
+  try{var cr0=(typeof connectedRepo==='function')?connectedRepo():null;
+    if(cr0&&cr0.projectId&&!thread.projectId)thread.projectId=cr0.projectId;}catch(e){}
   if(!isRetry){
     var atts=attachments||[];currentAttachments=atts;
     addUserMsg(userText+(atts.length?'\n📎 '+atts.map(function(a){return a.name;}).join(', '):''));
@@ -11722,7 +11844,7 @@ function startBackendRun(userText,isRetry,agent,onReply,attachments){
     return {role:m.role,content:String(m.content||'')};});
   var system=leader.leader?mainSystemPrompt(false):agentSystemPrompt(leader);
   workspaceFetch('POST','/runs',{
-      userText:userText,agentId:leader.id,threadId:thread.id,
+      userText:userText,agentId:leader.id,threadId:thread.id,projectId:thread.projectId||null,
       history:history,system:system,
       agents:agents.map(agentSnapshot),
       githubToken:(typeof githubConfig==='function'&&githubConfig())
@@ -11750,9 +11872,19 @@ function startBackendRun(userText,isRetry,agent,onReply,attachments){
 /* routing: only work that needs the VM goes to the VM. Simple chat,
    greetings and questions answer directly (fast, browser/provider);
    workspace/files/exec/long-running/delegation work goes backend. */
+function isSmallTask(text){
+  var t=String(text||'').trim().toLowerCase();
+  if(!t||t.length>600)return false;
+  if(/\b(repo|repository|codebase|employees|delegate|vm|backend|workspace|project|multi|full app|entire|complete system)\b/.test(t))return false;
+  return /^(hi|hello|hey|thanks|ok)\b/.test(t)
+    ||/\b(what|why|how|explain|meaning|difference)\b/.test(t)
+    ||/\b(make|build|create|write|design)\b[^.]{0,60}\b(single|one|simple|small)? ?(web ?page|landing page|html file|page|card|poster|diagram|chart|table|function|script)\b/.test(t)
+    ||t.length<160;}
+window.__isSmallTask=isSmallTask;
 function needsBackendRun(text){
   var t=String(text||'').trim().toLowerCase();
   if(!t)return false;
+  if(isSmallTask(t))return false; /* fast path: direct, no VM/employees */
   if(/\b(vm|backend|workspace|employee|employees|delegate|delegation|team of|spawn)\b/.test(t))return true;
   /* Long agent work belongs on the VM backend: a browser network drop
      must not kill it. Repo/audit/review/codebase work and work addressed

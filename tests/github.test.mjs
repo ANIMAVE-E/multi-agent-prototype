@@ -126,9 +126,9 @@ try{
   ok('web github sheet + clone button',html.includes('Clone to VM')&&html.includes('openGithubSheet'));
   ok('web github tool for main+employees',html.includes("MAIN_TOOLS.push(GITHUB_TOOL)")&&html.includes("EMPLOYEE_TOOLS.push(GITHUB_TOOL)"));
   ok('web token device-only storage',html.includes("multi-agent-github"));
-  ok('github logo 18px in chip + static fallback',
-    html.includes('#shelfGithub svg{flex:0 0 auto;display:block;width:18px;height:18px}')
-    && (html.match(/width="18" height="18" viewBox="0 0 24 24"/g)||[]).length>=2);
+  ok('github logo 20px in chip + static fallback',
+    html.includes('#shelfGithub svg{flex:0 0 auto;display:block;width:20px;height:20px}')
+    && (html.match(/width="20" height="20" viewBox="0 0 24 24"/g)||[]).length>=2);
   ok('paste repo link field + clone',html.includes('id="ghRepoLink"')
     &&html.includes('id="ghCloneLink"')&&html.includes('function parseRepoLink'));
   ok('connected repo stored + leader informed',html.includes('multi-agent-connected-repo')

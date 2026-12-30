@@ -32,6 +32,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { spawn, execFile } = require('node:child_process');
 
 const TOKEN = process.env.WORKSPACE_TOKEN || '';
@@ -110,14 +111,23 @@ function logEvent(type, projectId, detail) {
 
 /* ---------------- helpers ---------------- */
 function send(res, status, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(status, {
+  let body = Buffer.from(JSON.stringify(obj));
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(body),
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  });
+    'Cache-Control': 'no-store',
+  };
+  /* compression: gzip larger JSON (metrics/logs/run state) when accepted */
+  const ae = (res.req && res.req.headers['accept-encoding']) || '';
+  if (body.length > 1024 && /\bgzip\b/.test(ae)) {
+    body = zlib.gzipSync(body, { level: 6 });
+    headers['Content-Encoding'] = 'gzip';
+    headers.Vary = 'Accept-Encoding';
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(status, headers);
   res.end(body);
 }
 function fail(res, status, error) { send(res, status, { ok: false, error }); }
@@ -784,6 +794,11 @@ function wlArgsSummary(tool, args) {
   if (args.prompt != null) bits.push('prompt=' + String(args.prompt).length + ' chars');
   return bits.join(' · ');
 }
+const runSubscribers = new Map(); /* runId -> Set<res> live SSE viewers */
+function sseSend(res, event, obj) {
+  try { res.write('event: ' + event + '\ndata: ' + JSON.stringify(obj) + '\n\n'); }
+  catch (_) {}
+}
 function runEvent(run, type, actor, detail, data) {
   const ev = { seq: ++run.seq, ts: new Date().toISOString(), type,
     actor: actor || 'system',
@@ -795,11 +810,19 @@ function runEvent(run, type, actor, detail, data) {
   logEvent('run.' + type, null, { runId: run.id, actor: ev.actor,
     detail: ev.detail.slice(0, 300) });
   persistRun(run);
+  /* push small delta to live viewers instantly (no polling delay) */
+  const subs = runSubscribers.get(run.id);
+  if (subs) subs.forEach((res) => sseSend(res, 'run', { seq: ev.seq,
+    status: run.status, event: ev,
+    artifact: (type === 'show_output' && data && data.artifactId)
+      ? (run.artifacts || []).find((a) => a.id === data.artifactId) || null : null,
+    result: ['done','failed','cancelled'].includes(run.status) ? run.result : undefined,
+    error: run.status === 'failed' ? run.error : undefined }));
   return ev;
 }
 function publicRun(run, since) {
   return { id: run.id, status: run.status, userText: run.userText,
-    threadId: run.threadId || null,
+    threadId: run.threadId || null, projectId: run.projectId || null,
     agentName: run.agentName, createdAt: run.createdAt, updatedAt: run.updatedAt,
     result: run.result || null, error: run.error || null,
     paused: !!run.paused, seq: run.seq,
@@ -832,7 +855,9 @@ function providerEndpoint(agent) {
 }
 function usageOf(json) {
   const u = (json && (json.usage || json.usageMetadata)) || {};
-  return { tokIn: u.input_tokens || u.prompt_tokens || u.promptTokenCount || 0,
+  return { tokCached: (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens)
+      || u.cache_read_input_tokens || u.cached_tokens || u.cachedContentTokenCount || 0,
+    tokIn: u.input_tokens || u.prompt_tokens || u.promptTokenCount || 0,
     tokOut: u.output_tokens || u.completion_tokens || u.candidatesTokenCount || 0 };
 }
 const runAborts = new Map(); /* runId -> Set<AbortController> for real cancel */
@@ -1773,6 +1798,7 @@ const server = http.createServer(async (req, res) => {
         status: 'queued', userText: String(body.userText).slice(0, 20000),
         agentId: leader.id, agentName: leader.name,
         threadId: Number(body.threadId) || null,
+        projectId: body.projectId ? String(body.projectId).slice(0, 100) : null,
         githubToken: body.githubToken || null,
         connectedRepo: (body.connectedRepo && body.connectedRepo.fullName)
           ? { fullName: String(body.connectedRepo.fullName).slice(0, 200),
@@ -1833,6 +1859,45 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true,
         active: active.map((r) => publicRun(r, r.seq)),
         recent: recent.map((r) => publicRun(r, r.seq)) });
+    }
+    if (req.method === 'GET' && pathname === '/ping') {
+      return send(res, 200, { ok: true, ts: Date.now(),
+        serverTime: new Date().toISOString() });
+    }
+    const streamMatch = /^\/runs\/([^/]+)\/stream$/.exec(pathname);
+    if (streamMatch && req.method === 'GET') {
+      const run = runs.get(decodeURIComponent(streamMatch[1]));
+      if (!run) return fail(res, 404, 'run not found');
+      const since = Math.max(0,
+        parseInt(url.searchParams.get('since') || '0', 10) || 0);
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      });
+      res.write(': connected\n\n');
+      /* catch-up: only deltas after the client's last seq */
+      run.events.filter((e) => e.seq > since).forEach((ev) =>
+        sseSend(res, 'run', { seq: ev.seq, status: run.status, event: ev,
+          artifact: (ev.type === 'show_output' && ev.data && ev.data.artifactId)
+            ? (run.artifacts || []).find((a) => a.id === ev.data.artifactId) || null : null }));
+      sseSend(res, 'state', { seq: run.seq, status: run.status,
+        result: ['done','failed','cancelled'].includes(run.status) ? run.result : undefined,
+        error: run.status === 'failed' ? run.error : undefined,
+        artifacts: ['done','failed','cancelled'].includes(run.status)
+          ? (run.artifacts || []) : undefined });
+      if (['done','failed','cancelled'].includes(run.status)) return res.end();
+      if (!runSubscribers.has(run.id)) runSubscribers.set(run.id, new Set());
+      runSubscribers.get(run.id).add(res);
+      const hb = setInterval(() => { try { res.write(': hb ' + Date.now() + '\n\n'); } catch (_) {} }, 15000);
+      hb.unref?.();
+      req.on('close', () => { clearInterval(hb);
+        const set = runSubscribers.get(run.id);
+        if (set) { set.delete(res); if (!set.size) runSubscribers.delete(run.id); } });
+      return;
     }
     const runMatch = /^\/runs\/([^/]+)(\/control)?$/.exec(pathname);
     if (runMatch && req.method === 'GET' && !runMatch[2]) {
