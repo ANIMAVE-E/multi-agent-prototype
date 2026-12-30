@@ -79,6 +79,29 @@ try {
   check('CORS preflight', cors.status === 204 &&
     (cors.headers.get('access-control-allow-headers') || '').includes('Authorization'));
 
+  // Real browser preflight from the https website: Authorization header
+  // triggers OPTIONS with Origin + Access-Control-Request-* (bug 87).
+  const pre = await fetch(base + '/info', {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://multi-agent-prototype.vercel.app',
+      'Access-Control-Request-Method': 'GET',
+      'Access-Control-Request-Headers': 'authorization',
+    },
+  });
+  check('CORS preflight from Vercel origin allows Authorization',
+    pre.status === 204 &&
+    pre.headers.get('access-control-allow-origin') === '*' &&
+    (pre.headers.get('access-control-allow-headers') || '').toLowerCase().includes('authorization') &&
+    (pre.headers.get('access-control-allow-methods') || '').includes('GET'),
+    `status=${pre.status} acao=${pre.headers.get('access-control-allow-origin')}`);
+  const infoCors = await fetch(base + '/info', {
+    headers: { Origin: 'https://multi-agent-prototype.vercel.app' },
+  });
+  check('actual response carries CORS origin header (401 readable by browser)',
+    infoCors.status === 401 &&
+    infoCors.headers.get('access-control-allow-origin') === '*');
+
   // Project created when work is given; no employee folder pre-created.
   const created = await req('POST', '/projects', { id: 'demo', name: 'Demo project' });
   check('create project 201 folder mode', created.status === 201 &&

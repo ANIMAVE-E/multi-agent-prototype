@@ -67,5 +67,6 @@ systemctl --no-pager --full status workspace-server || true
 echo "Health check:"
 curl -s http://127.0.0.1:8792/health || true
 echo
-echo "Done. Open port 8792 in the EC2 security group (your IP only — see README),"
-echo "then put HTTPS in front of it before calling it from the https website."
+echo "Done. Starting the HTTPS tunnel service (the https website cannot"
+echo "call plain http; a hand-started tunnel dies silently):"
+bash "$SCRIPT_DIR/tunnel.sh" || echo "Tunnel setup failed — run: sudo bash tunnel.sh"

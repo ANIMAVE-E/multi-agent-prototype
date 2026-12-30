@@ -55,9 +55,22 @@ share the project root. The Leader decides, per task.
 ## HTTPS (required for the website)
 
 The website is served over `https://`, and browsers block an https page
-calling a plain `http://` VM (mixed content). Put a reverse proxy with a
-real certificate in front, pointing at `127.0.0.1:8792`. You need a domain
-name pointing at the VM (an A record), then either:
+calling a plain `http://` VM (mixed content).
+
+**No domain yet — Cloudflare quick tunnel (what `install.sh` sets up):**
+`sudo bash tunnel.sh` installs cloudflared and runs it as the
+`workspace-tunnel` systemd service (`Restart=always`), then prints
+`WORKSPACE_SERVER_URL=https://<random>.trycloudflare.com` after verifying
+`/health` answers through it. Use that URL in Leader Settings > Workspace.
+The URL changes whenever the tunnel service restarts — re-run
+`sudo bash tunnel.sh` and paste the new URL. Do NOT start cloudflared by
+hand with `nohup ... &`: it dies silently and the website then shows
+"Failed to fetch" against a dead hostname. The bearer token still guards
+every route except `/health`.
+
+**Permanent — reverse proxy with a real certificate**, pointing at
+`127.0.0.1:8792`. You need a domain name pointing at the VM (an A record),
+then either:
 
 **Caddy (simplest, automatic certificates)** — `/etc/caddy/Caddyfile`:
 
