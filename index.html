@@ -8769,5 +8769,97 @@ html[data-design="1"] .msg .text:has(.board-card){padding:0!important}
 .board-card .d2-diag-bar{margin:0!important;border-radius:14px 14px 0 0}
 .board-card .board-view{width:100%!important;margin:0!important}
 </style>
+
+<script>/* APP_ACTION_ACCESS: Leader full access equal to user; Employee same
+   work access, Leader a little more (employees/pipeline/bridge/saved data).
+   Web parity with APK app_action + clear diagram/chart/output. */
+(function(){
+function stripKinds(content,kinds){
+  var removed=0;
+  var out=String(content||'').replace(/```([a-z]+)\n[\s\S]*?```/g,function(m,k){
+    if(kinds.indexOf(k)>=0){removed++;return '';}return m;});
+  return {text:out.trim(),removed:removed};
+}
+function clearOutputs(a,kinds,label){
+  var hist=histFor(a),removed=0,kept=[];
+  hist.forEach(function(m){
+    if(m.role!=='assistant'){kept.push(m);return;}
+    var r=stripKinds(m.content,kinds);removed+=r.removed;
+    if(r.text)kept.push({role:m.role,content:r.text,model:m.model});
+  });
+  hist.length=0;kept.forEach(function(m){hist.push(m);});
+  try{flushState();}catch(e){try{saveState();}catch(e2){}}
+  try{if(targetAgent()===a)renderChatForTarget();renderDrawer();}catch(e){}
+  return label+' cleared from '+a.name+' chat: '+removed+' card(s) removed. It does not remain in the chat.';
+}
+function appAction(agent,args){
+  args=args||{};
+  var act=String(args.action||'').toLowerCase().replace(/^clean_/,'clear_').replace(/^remove_/,'delete_');
+  var leader=!!(agent&&agent.leader);
+  var a=args.agent?anyAgent(args.agent):targetAgent();
+  if(args.agent&&!a)return Promise.resolve('There is no agent named "'+args.agent+'". Nothing was done.');
+  if(!leader&&args.agent&&a!==agent&&act!=='clear_diagram'&&act!=='delete_diagram'&&act!=='clear_chart'&&act!=='delete_chart'&&act!=='clear_output'&&act!=='delete_output')
+    return Promise.resolve('Employees act on their own chat/settings; the Leader coordinates the rest. Nothing was done.');
+  var leaderOnly=['switch_agent','delete_employee','set_bridge','bridge_health','clear_saved_data','state'];
+  if(!leader&&leaderOnly.indexOf(act)>=0)
+    return Promise.resolve('"'+act+'" is Leader access. Nothing was done.');
+  if(act==='clear_diagram'||act==='delete_diagram')
+    return Promise.resolve(clearOutputs(a,['diagram','mermaid'],'Diagram'));
+  if(act==='clear_chart'||act==='delete_chart')
+    return Promise.resolve(clearOutputs(a,['chart','diagram','mermaid'],'Chart/diagram'));
+  if(act==='clear_output'||act==='delete_output'||act==='clear_all_outputs')
+    return Promise.resolve(clearOutputs(a,['diagram','chart','mermaid','table','code','html','text'],'Output'));
+  if(act==='clear_chat'||act==='delete_chat'||act==='clear_history'||act==='delete_history'||act==='new_chat'){
+    histFor(a).length=0;
+    try{flushState();}catch(e){try{saveState();}catch(e2){}}
+    try{if(targetAgent()===a)initChat(a);renderDrawer();}catch(e){}
+    return Promise.resolve(a.name+' chat/history cleared. Nothing remains in that chat.');}
+  if(act==='open_section')return siteAccess({action:'switch_section',section:args.section||'chat'});
+  if(act==='open_settings')return siteAccess({action:'open_settings',agent:(leader?a:agent).name});
+  if(act==='read_chat')return siteAccess({action:'read_chat',agent:(leader?a:agent).name,limit:args.limit});
+  if(act==='state')return siteAccess({action:'state'});
+  if(act==='switch_agent')return siteAccess({action:'switch_agent',agent:a.name});
+  if(act==='delete_employee')return siteAccess({action:'remove_employee',agent:a.name});
+  if(act==='set_bridge')return siteAccess({action:'set_bridge',url:args.url,token:args.token});
+  if(act==='bridge_health')return siteAccess({action:'bridge_health'});
+  if(act==='clear_saved_data')return siteAccess({action:'clear_saved_data'});
+  if(act==='set_own_model'||act==='set_own_effort'){
+    var me=leader?a:agent;
+    if(act==='set_own_model'&&args.model)me.model=String(args.model);
+    if(act==='set_own_effort'&&args.effort){me.effort=String(args.effort);
+      try{if(targetAgent()===me)effort=me.effort;}catch(e){}}
+    try{renderAgents();renderShelf();renderControls();saveState();}catch(e){}
+    return Promise.resolve(me.name+' now uses model '+me.model+', effort '+(me.effort||'Low')+'.');}
+  return Promise.resolve('Unknown app_action "'+act+'". Actions: clear_diagram, clear_chart, clear_output, clear_chat, delete_chat, clear_history, new_chat, open_section, open_settings, read_chat, set_own_model, set_own_effort'+(leader?', state, switch_agent, delete_employee, set_bridge, bridge_health, clear_saved_data':'')+'.');
+}
+window.__appAction=appAction;
+var APP_ACTION={name:'app_action',
+ description:'Control this website/app itself, actually doing it (not just saying it): clear_diagram/delete_diagram, clear_chart/delete_chart (chart = diagram/output card), clear_output/delete_output remove those cards from the chat so they do not remain; clear_chat/delete_chat/clear_history/new_chat empties the chat history; open_section, open_settings, read_chat, set_own_model, set_own_effort. Leader also: state, switch_agent, delete_employee, set_bridge, bridge_health, clear_saved_data.',
+ params:{type:'object',properties:{
+  action:{type:'string',enum:['clear_diagram','delete_diagram','clear_chart','delete_chart','clear_output','delete_output','clear_all_outputs','clear_chat','delete_chat','clear_history','delete_history','new_chat','open_section','open_settings','read_chat','set_own_model','set_own_effort','state','switch_agent','delete_employee','set_bridge','bridge_health','clear_saved_data']},
+  agent:{type:'string',description:'Agent whose chat/settings (omit for current chat / yourself)'},
+  section:{type:'string',enum:['chat','agents','monitor','mcp','guide','settings']},
+  model:{type:'string'},effort:{type:'string',enum:['Low','Medium','High','Max']},
+  url:{type:'string'},token:{type:'string'},limit:{type:'number'}},
+  required:['action']}};
+if(typeof MAIN_TOOLS!=='undefined'&&!MAIN_TOOLS.some(function(t){return t.name==='app_action';}))MAIN_TOOLS.push(APP_ACTION);
+if(typeof EMPLOYEE_TOOLS!=='undefined'&&!EMPLOYEE_TOOLS.some(function(t){return t.name==='app_action';}))EMPLOYEE_TOOLS.push(APP_ACTION);
+if(typeof callWithTools==='function'){
+  var _prevCall2=callWithTools;
+  callWithTools=function(agent,system,messages,tools,handler,maxRounds){
+    return _prevCall2(agent,system,messages,tools,function(t){
+      if(t.name==='app_action')return appAction(agent,t.args);
+      if(t.name==='site_access'&&t.args&&/^(clear|delete|clean)_(diagram|chart|output|history)$/.test(String(t.args.action||'')))
+        return appAction(agent,t.args);
+      return handler(t);
+    },maxRounds);
+  };
+}
+var ACCESS_INFO2='Access information: Leader has full access to this website/app equal to the user — all tools, Employees (create/update/delete/coordinate), settings, MCP, diagram/chart/output window, chat/history — plus a little more than Employees (pipeline, bridge, saved data). Employees have the same work access: own model/chatbot, draw_diagram, draw_chart, show_output, app_action, MCP/board when connected, own settings/model/effort. '
+ +'When the user says clean/clear/delete the chart, diagram, output, chat or history, that is app_action (clear_chart/clear_diagram/clear_output/clear_chat/clear_history) and it actually removes it — the diagram does not remain for reference, and there is nothing to ask how to proceed with. "Chart" here means the diagram/output card in chat.';
+if(typeof mainSystemPrompt==='function'){var _pm2=mainSystemPrompt;mainSystemPrompt=function(v){return _pm2(v)+'\n'+ACCESS_INFO2;};}
+if(typeof agentSystemPrompt==='function'){var _pa2=agentSystemPrompt;agentSystemPrompt=function(a){return _pa2(a)+'\n'+ACCESS_INFO2;};}
+})();
+</script>
 </body>
 </html>
