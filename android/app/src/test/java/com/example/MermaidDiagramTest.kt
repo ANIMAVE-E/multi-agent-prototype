@@ -85,6 +85,47 @@ class MermaidDiagramTest {
         assertTrue(json.contains("delegates"))
     }
 
+    // 2026-12-30 phone screenshot: Employee Alex claimed "rendered in the
+    // output window" but only wrote an arrow-chain Traffic Flow, no card.
+    private val arrowReply = """
+        Here is the **3-Tier AWS Architecture for a Website** rendered in the output window:
+
+        **Traffic Flow:**
+        Users → Route 53 → WAF →
+        CloudFront → S3 (static) + ALB
+        → EC2 Auto Scaling (App Tier) →
+        RDS + Redis + S3 (Data Tier)
+
+        This is secure by design.
+    """.trimIndent()
+
+    @Test fun arrowChainReply_parsesToDiagramAndStripsChain() {
+        assertTrue(MermaidDiagram.containsMermaid(arrowReply))
+        val parsed = MermaidDiagram.parseReply(arrowReply)
+        assertNotNull(parsed)
+        parsed!!
+        val titles = parsed.nodes.map { it.title }
+        assertTrue(titles.containsAll(listOf("Users", "Route 53", "WAF", "CloudFront", "ALB", "EC2 Auto Scaling", "RDS", "Redis")))
+        assertTrue(parsed.edges.any { it.from == "users" && it.to == "route_53" })
+        assertTrue(parsed.edges.any { it.from == "cloudfront" && it.to == "alb" })
+        assertTrue(parsed.edges.any { it.from == "ec2_auto_scaling" && it.to == "rds" })
+        assertTrue(parsed.nodes.first { it.title == "EC2 Auto Scaling" }.detail == "App Tier")
+        assertFalse(parsed.cleanedText.contains("Traffic Flow"))
+        assertFalse(parsed.cleanedText.contains("\u2192"))
+        assertTrue(parsed.cleanedText.contains("secure by design"))
+    }
+
+    @Test fun arrowChainAsciiArrows_parse() {
+        val parsed = MermaidDiagram.parseReply("Flow: Client -> API Gateway -> Lambda -> DynamoDB")
+        assertNotNull(parsed)
+        assertEquals(4, parsed!!.nodes.size)
+    }
+
+    @Test fun proseArrows_noDiagram() {
+        assertNull(MermaidDiagram.parseReply("Go to Settings -> API Keys and add your key."))
+        assertNull(MermaidDiagram.parseReply("I woke up -> then I had a very long breakfast with everyone at home -> then we all went out together for the whole day"))
+    }
+
     @Test fun plainChat_noDiagram() {
         assertFalse(MermaidDiagram.containsMermaid("Hi! How can I help?"))
         assertNull(MermaidDiagram.parseReply("Hi! How can I help?"))

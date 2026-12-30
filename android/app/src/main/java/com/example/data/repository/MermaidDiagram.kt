@@ -31,7 +31,146 @@ object MermaidDiagram {
     fun containsMermaid(text: String): Boolean {
         if (text.contains("```mermaid", true)) return true
         if (Regex("""(?m)^\s*`{0,3}\s*mermaid\s*$""").containsMatchIn(text)) return true
-        return Regex("""(?m)^\s*(flowchart|graph)\s+(TD|TB|LR|RL|BT)\b""").containsMatchIn(text)
+        if (Regex("""(?m)^\s*(flowchart|graph)\s+(TD|TB|LR|RL|BT)\b""").containsMatchIn(text)) return true
+        return containsArrowChain(text)
+    }
+
+    // Arrow-chain text, e.g. "Users \u2192 Route 53 \u2192 WAF \u2192 CloudFront \u2192 ALB \u2192 EC2 \u2192 RDS"
+    // (2026-12-30 phone screenshot: model claimed "rendered in the output
+    // window" but only wrote a Traffic Flow arrow chain, no diagram card).
+    private val arrowOp = Regex("""\s*(?:\u2192|\u27f6|\u279c|\u2794|->|=>)\s*""")
+
+    fun containsArrowChain(text: String): Boolean = extractArrowChain(text) != null
+
+    /**
+     * Find an arrow-chain block: contiguous lines carrying arrows (wrapped
+     * chains included). Returns chain source to its char range in [text].
+     * Guards against prose: needs >=3 arrows, or >=2 with diagram/flow/
+     * architecture context nearby; every node segment must be short.
+     */
+    private fun extractArrowChain(text: String): Pair<String, IntRange>? {
+        val lines = text.lines()
+        val starts = mutableListOf<Int>()
+        var off = 0
+        for (line in lines) { starts.add(off); off += line.length + 1 }
+        fun arrowsIn(s: String) = arrowOp.findAll(s).count()
+        var best: Pair<String, IntRange>? = null
+        var bestArrows = 0
+        var i = 0
+        while (i < lines.size) {
+            if (arrowsIn(lines[i]) == 0) { i++; continue }
+            var j = i
+            // Extend over wrapped lines: next line has an arrow, or this
+            // line ends with an arrow and the next line continues the chain.
+            while (j + 1 < lines.size) {
+                val cur = lines[j].trim()
+                val nxt = lines[j + 1].trim()
+                val continues = arrowsIn(lines[j + 1]) > 0 ||
+                    (arrowOp.containsMatchIn(cur.takeLast(4)) && nxt.isNotEmpty() && nxt.length <= 80)
+                if (!continues) break
+                j++
+            }
+            val block = lines.subList(i, j + 1).joinToString("\n")
+            val arrows = arrowsIn(block)
+            val context = Regex("(?i)diagram|dia\\s*gram|flow|architecture|output window|traffic")
+                .containsMatchIn(text)
+            if ((arrows >= 3 || (arrows >= 2 && context)) && arrows > bestArrows &&
+                parseArrowChain(block) != null
+            ) {
+                // Include a directly preceding short heading line ("**Traffic Flow:**").
+                var first = i
+                if (i > 0) {
+                    val prev = lines[i - 1].trim()
+                    if (prev.length in 1..40 && (prev.endsWith(":") || prev.endsWith(":**")) &&
+                        Regex("(?i)flow|diagram|architecture").containsMatchIn(prev)
+                    ) first = i - 1
+                }
+                val start = starts[first]
+                val end = (starts[j] + lines[j].length - 1).coerceAtMost(text.length - 1)
+                best = block to (start..end)
+                bestArrows = arrows
+            }
+            i = j + 1
+        }
+        return best
+    }
+
+    /** Parse "A \u2192 B + C \u2192 D" into nodes/edges; "+" = parallel branch nodes. */
+    fun parseArrowChain(source: String): Pair<List<Node>, List<Edge>>? {
+        var s = source.replace("**", "").replace("`", "")
+        // Drop a leading "Traffic Flow:" style label before the first node.
+        Regex("""^[^\u2192\n]{0,40}?:\s*(?=[A-Za-z0-9])""").find(s.trim())?.let { m ->
+            val head = m.value
+            if (!head.contains("\u2192") && Regex("(?i)flow|diagram|architecture|path|route").containsMatchIn(head)) {
+                s = s.trim().substring(m.range.last + 1)
+            }
+        }
+        val segments = arrowOp.split(s.replace("\n", " "))
+            .map { it.trim().trim('.', ',', ';', ':') }
+            .filter { it.isNotEmpty() }
+        if (segments.size < 3) return null
+        val titles = linkedMapOf<String, Pair<String, String>>() // id -> title+detail to shape
+        val details = mutableMapOf<String, String>()
+        val edges = mutableListOf<Edge>()
+        fun register(raw: String): String? {
+            var name = raw.trim().trim('.', ',', ';', ':', '-', '*', '#', ' ')
+            if (name.isEmpty() || name.length > 56) return null
+            if (name.split(Regex("\\s+")).size > 7) return null
+            if (Regex("(?i)^(then|and then|after that|so|because|which|that)\\b").containsMatchIn(name)) return null
+            var detail = ""
+            Regex("""^(.*?)\s*\(([^()]{1,40})\)\s*$""").find(name)?.let { m ->
+                name = m.groupValues[1].trim()
+                detail = m.groupValues[2].trim()
+            }
+            if (name.isEmpty()) return null
+            // Same title with different detail = different node
+            // (S3 (static) vs S3 (Data Tier)); avoids a fake cycle.
+            val baseId = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+            val detailId = detail.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+            val id = (when {
+                baseId.isBlank() -> ""
+                baseId !in titles -> baseId
+                details[baseId] == detail -> baseId
+                detailId.isBlank() -> baseId
+                else -> "${baseId}_$detailId"
+            }).ifBlank { return null }
+            if (id !in titles) {
+                titles[id] = name to if (name.endsWith("?")) "diamond" else "box"
+                details[id] = detail
+            }
+            return id
+        }
+        var prev: List<String> = emptyList()
+        for (segment in segments) {
+            val ids = segment.split(Regex("""\s+\+\s+""")).mapNotNull { register(it) }
+            if (ids.isEmpty()) return null
+            for (a in prev) for (b in ids) if (a != b) edges.add(Edge(a, b, ""))
+            prev = ids
+        }
+        if (titles.size < 3 || edges.isEmpty()) return null
+        val nodes = layerNodes(titles, details, edges)
+        return nodes to edges.distinct()
+    }
+
+    private fun layerNodes(
+        titles: Map<String, Pair<String, String>>,
+        details: Map<String, String>,
+        edges: List<Edge>
+    ): List<Node> {
+        val layer = titles.keys.associateWith { 0 }.toMutableMap()
+        repeat(titles.size) {
+            var changed = false
+            for (e in edges) {
+                val want = (layer[e.from] ?: 0) + 1
+                if (want > (layer[e.to] ?: 0) && want <= titles.size) {
+                    layer[e.to] = want; changed = true
+                }
+            }
+            if (!changed) return@repeat
+        }
+        return titles.map { (id, titleShape) ->
+            Node(id, titleShape.first, details[id].orEmpty(), titleShape.second, layer[id] ?: 0)
+        }
     }
 
     /** Extract the mermaid source block (fenced, backtick-headed, or bare flowchart lines). */
@@ -170,7 +309,16 @@ object MermaidDiagram {
 
     /** Parse a full chat reply: diagram + visible text with mermaid/ASCII duplicate stripped. */
     fun parseReply(text: String): Parsed? {
-        val (source, range) = extractBlock(text) ?: return null
+        val block = extractBlock(text)
+        if (block == null) {
+            val (source, range) = extractArrowChain(text) ?: return null
+            val (nodes, edges) = parseArrowChain(source) ?: return null
+            var cleaned = (text.substring(0, range.first) + "\n" +
+                text.substring((range.last + 1).coerceAtMost(text.length)))
+            cleaned = stripAsciiDuplicate(cleaned)
+            return Parsed(nodes, edges, cleaned.trim())
+        }
+        val (source, range) = block
         val (nodes, edges) = parseSource(source) ?: return null
         var cleaned = (text.substring(0, range.first) + "\n" + text.substring((range.last + 1).coerceAtMost(text.length)))
         cleaned = stripAsciiDuplicate(cleaned)
@@ -220,6 +368,7 @@ object MermaidDiagram {
     /** Tool-content variant: model may pass mermaid or "A[Title] --> B[Title]" lines directly. */
     fun diagramJsonFromToolContent(content: String, title: String): String? {
         val parsed = parseReply(content) ?: parseSource(content)?.let { (n, e) -> Parsed(n, e, "") }
+            ?: parseArrowChain(content)?.let { (n, e) -> Parsed(n, e, "") }
         return parsed?.let { toDiagramJson(it, title) }
     }
 }

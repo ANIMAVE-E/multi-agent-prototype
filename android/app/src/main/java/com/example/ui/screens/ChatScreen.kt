@@ -1153,12 +1153,12 @@ private fun MessageBubbleItem(
                     border = BorderStroke(1.dp, semantic.borderSubtle),
                     modifier = Modifier.fillMaxWidth(0.92f)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)) {
                         if (!message.delegationSummary.isNullOrBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = semantic.inputContainer,
-                                modifier = Modifier.padding(bottom = 10.dp)
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
                             ) {
                                 Text(
                                     text = message.delegationSummary,
@@ -1169,11 +1169,11 @@ private fun MessageBubbleItem(
                             }
                         }
                         if (!message.diagramJson.isNullOrBlank() && message.diagramJson.contains("\"kind\"")) {
-                            UniversalOutputWindow(outputJson = message.diagramJson, modifier = Modifier.padding(bottom = 10.dp))
+                            UniversalOutputWindow(outputJson = message.diagramJson, modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp))
                         } else if (!message.diagramJson.isNullOrBlank()) {
                             PipelineDiagramWindow(
                                 diagramJson = message.diagramJson,
-                                modifier = Modifier.padding(bottom = 10.dp)
+                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
                             )
                         }
                         val legacyDiagram = remember(message.content, message.diagramJson) {
@@ -1186,14 +1186,16 @@ private fun MessageBubbleItem(
                                 title = "",
                                 nodes = legacyDiagram.nodes,
                                 edges = legacyDiagram.edges,
-                                modifier = Modifier.padding(bottom = 10.dp)
+                                modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
                             )
                         }
-                        FormattedMarkdownText(
-                            markdown = legacyDiagram?.cleanedText?.ifBlank { message.content } ?: message.content,
-                            textColor = semantic.textPrimary,
-                            mutedColor = semantic.textSecondary
-                        )
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            FormattedMarkdownText(
+                                markdown = legacyDiagram?.cleanedText?.ifBlank { message.content } ?: message.content,
+                                textColor = semantic.textPrimary,
+                                mutedColor = semantic.textSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -1394,7 +1396,7 @@ private fun DiagramWindow(
                 }
             }
             Box(
-                modifier = Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
+                modifier = Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
                     .onSizeChanged { windowSize = Size(it.width.toFloat(), it.height.toFloat()) }
                     .pointerInput(nodes) {
                         detectTransformGestures { _, pan, zoom, _ ->

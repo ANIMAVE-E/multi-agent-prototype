@@ -329,12 +329,16 @@ class MultiAgentRepository(
         AgentToolDefinition("plan_pipeline","Split work into DAG Contract Packs and validate dependencies/cycles/critical path.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}}},"required":["tasks"]}"""),
         AgentToolDefinition("run_pipeline","Execute a validated DAG pipeline in parallel with locks, checker retries, cache.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""),
         AgentToolDefinition("site_access","Read full app access information: agents (keys masked), models, MCP servers, threads.", """{"type":"object","properties":{},"required":[]}"""),
-        AgentToolDefinition("show_output","Show output in the universal in-chat window: diagram/chart/table/code/html/image/video. For kind=diagram, content is node/edge lines (see draw_diagram). The window is only a viewpoint: output can be any size, user pans/zooms 10-1000%, nothing is fitted or cut.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
-        AgentToolDefinition("draw_diagram","Draw a diagram in the in-chat diagram window. Content format: one node/edge per line, e.g. A[Title|detail line] -->|wire label| B{Decision?} and B --> C[Next|detail]. Rich cards with title+detail, labelled wires, diamond for decisions. The window is only a viewpoint, never a limit: draw freely at full scale, however big, any direction; user pans/zooms 10-1000%. Mermaid or ASCII text in chat does not render as a diagram; this tool does.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
+        AgentToolDefinition("show_output","Show output in the universal in-chat window: diagram/chart/table/code/html/image/video. For kind=diagram, content is node/edge lines (see draw_diagram); arrow-chain/mermaid text in chat does not render, this tool does. The window is only a viewpoint: output can be any size, user pans/zooms 10-1000%, nothing is fitted or cut.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
+        AgentToolDefinition("draw_diagram","Draw a diagram in the in-chat diagram window. Content format: one node/edge per line, e.g. A[Title|detail line] -->|wire label| B{Decision?} and B --> C[Next|detail]. Rich cards with title+detail, labelled wires, diamond for decisions. The window is only a viewpoint, never a limit: draw freely at full scale, however big, any direction; user pans/zooms 10-1000%. Use whenever user asks draw/make/show diagram/flowchart/architecture, including misspellings like 'dia gram'. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render; never claim rendered in output window without calling this tool.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
         AgentToolDefinition("draw_chart","Draw a chart in the in-chat output window. Content: label:value lines.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
-        AgentToolDefinition("app_action","Control the app itself: delete_chat (current or threadId), new_chat, clear_chat, open_section (chat/employees/monitor/mcp/guide), open_settings (employee name or main), set_own_model, set_own_effort.", """{"type":"object","properties":{"action":{"type":"string","enum":["delete_chat","new_chat","clear_chat","open_section","open_settings","set_own_model","set_own_effort"]},"threadId":{"type":"string"},"section":{"type":"string"},"employee":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"}},"required":["action"]}"""),
+        AgentToolDefinition("app_action","Control the app itself: delete_chat (current or threadId), new_chat, clear_chat, clear_diagram, clear_chart, clear_output (remove diagram/chart/output window card from this chat, text stays), open_section (chat/employees/monitor/mcp/guide), open_settings (employee name or main), set_own_model, set_own_effort.", """{"type":"object","properties":{"action":{"type":"string","enum":["delete_chat","new_chat","clear_chat","clear_diagram","clear_chart","clear_output","open_section","open_settings","set_own_model","set_own_effort"]},"threadId":{"type":"string"},"section":{"type":"string"},"employee":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"}},"required":["action"]}"""),
         AgentToolDefinition("mcp_call","Call a tool on a connected MCP server.", """{"type":"object","properties":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object","properties":{}}},"required":["server","tool"]}""")
     )
+
+    /** Employees get the same output tools as Main (draw/show), not Leader-only tools. */
+    internal fun employeeTools(): List<AgentToolDefinition> =
+        mainAgentTools().filter { it.name in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "app_action") }
 
     internal fun buildTurnsForRequest(
         activeAgent: AgentEntity,
@@ -371,15 +375,15 @@ class MultiAgentRepository(
                 }
                 " MCP: $mcpList."
             } else ""
-            "$identity\n$empAccess$mcpAccess\nWork information: For very big work, work is usually done by splitting it into parts, giving parts to employees in parallel where independent, checking each part, and merging into one final result. Small work is usually done directly. This is information about how work is done here."
+            "$identity\n$empAccess$mcpAccess\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - call draw_diagram in that same turn with node/edge content; that tool call is what renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWork information: For very big work, work is usually done by splitting it into parts, giving parts to employees in parallel where independent, checking each part, and merging into one final result. Small work is usually done directly. This is information about how work is done here."
         } else {
             buildString {
                 append("Identity: ${activeAgent.name} (${activeAgent.role}, provider: ${activeAgent.provider}, model: ${activeAgent.selectedModel.ifBlank { "unset" }}).")
                 append("\nAccess: Leader is $leaderName.")
                 if (activeAgent.persona.isNotBlank()) append(" Persona: ${activeAgent.persona.trim()}.")
                 if (activeAgent.customContext.isNotBlank()) append(" Context: ${activeAgent.customContext.trim()}.")
-                append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output; mermaid or ASCII text does not render. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms.")
-                append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output; mermaid or ASCII text does not render. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms.")
+                append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - call draw_diagram in that same turn with node/edge content; that tool call is what renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.")
+                append("\nTools available to you in this session: draw_diagram, show_output, draw_chart, mcp_call, app_action (clear_diagram/clear_chart/clear_output removes the diagram/chart/output window from this chat).")
             }
         }
 
@@ -472,7 +476,7 @@ class MultiAgentRepository(
             leaderName = leaderName
         ).toMutableList()
 
-        val toolsToOffer = if (activeAgent.isLeader) mainAgentTools() else emptyList()
+        val toolsToOffer = if (activeAgent.isLeader) mainAgentTools() else employeeTools()
 
         val primaryRes = client.sendChatCompletion(
             agent = activeAgent,
@@ -519,7 +523,7 @@ class MultiAgentRepository(
         var totalCompletionTok = primaryRes.completionTokens
         var totalLatency = primaryRes.latencyMs
 
-        if (activeAgent.isLeader) {
+        run {
             var lastValidatedPlan: PlanValidationResult? = null
             var round = 0
             while (round < 6) {
@@ -530,7 +534,7 @@ class MultiAgentRepository(
                 if (pendingTools.isEmpty()) {
                     // Check legacy [[DELEGATE:Name]]...[[/DELEGATE]]
                     val delegateRegex = Regex("\\[\\[DELEGATE:([^\\]]+)\\]\\]([\\s\\S]*?)\\[\\[/DELEGATE\\]\\]")
-                    val match = delegateRegex.find(currentRes.content)
+                    val match = if (activeAgent.isLeader) delegateRegex.find(currentRes.content) else null
                     if (match != null) {
                         val targetName = match.groupValues[1].trim()
                         val taskText = match.groupValues[2].trim()
@@ -576,7 +580,11 @@ class MultiAgentRepository(
 
                 var lastToolMergedSummary: String? = null
                 for (toolReq in pendingTools) {
-                    val toolOutput: String = when (toolReq.name.trim().lowercase()) {
+                    val toolOutput: String = if (!activeAgent.isLeader &&
+                        toolReq.name.trim().lowercase() !in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "app_action")
+                    ) {
+                        JSONObject().put("error", "Tool '${toolReq.name}' is not available to Employees").toString()
+                    } else when (toolReq.name.trim().lowercase()) {
                         "give_task_to_agent" -> {
                             val args = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val targetName = args.optString("employee")
@@ -609,6 +617,11 @@ class MultiAgentRepository(
                                 totalCompletionTok += empOutcome.completionTokens
                                 totalLatency += empOutcome.latencyMs
                                 if (empOutcome.success) {
+                                    if (diagramJson.isNullOrBlank() && MermaidDiagram.containsMermaid(empOutcome.content)) {
+                                        MermaidDiagram.parseReply(empOutcome.content)?.let { parsed ->
+                                            diagramJson = MermaidDiagram.toDiagramJson(parsed)
+                                        }
+                                    }
                                     delegationSummary = "Delegated to ${targetEmp.name} · ${empOutcome.latencyMs}ms"
                                     JSONObject()
                                         .put("success", true)
@@ -757,7 +770,27 @@ class MultiAgentRepository(
                         }
                         "app_action" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
-                            when (a.optString("action")) {
+                            val act = a.optString("action")
+                            if (!activeAgent.isLeader && act !in setOf(
+                                    "clear_diagram", "clear_chart", "clear_output",
+                                    "open_section", "set_own_model", "set_own_effort"
+                                )
+                            ) {
+                                JSONObject().put("success", false)
+                                    .put("error", "app_action '$act' is Leader-only").toString()
+                            } else when (act) {
+                                "clear_diagram", "clear_chart", "clear_output" -> {
+                                    val tid = a.optString("threadId").trim().ifBlank { thread.id }
+                                    val pattern = when (act) {
+                                        "clear_diagram" -> "%\"kind\":\"diagram\"%"
+                                        "clear_chart" -> "%\"kind\":\"chart\"%"
+                                        else -> "%"
+                                    }
+                                    val cleared = db.chatDao().clearOutputJson(tid, pattern)
+                                    if (tid == thread.id) diagramJson = null
+                                    JSONObject().put("success", true).put("cleared", act)
+                                        .put("cardsRemoved", cleared).toString()
+                                }
                                 "delete_chat" -> {
                                     val tid = a.optString("threadId").trim().ifBlank { thread.id }
                                     db.chatDao().deleteThread(tid)
@@ -856,7 +889,7 @@ class MultiAgentRepository(
             )
         )
 
-        // Bug 18 hard fallback: raw mermaid/ASCII diagram text -> diagram window card,
+        // Hard fallback: raw mermaid/ASCII/arrow-chain diagram text -> diagram window card,
         // raw dump stripped from visible text. Applies to Leader and Employees.
         if (diagramJson.isNullOrBlank() && MermaidDiagram.containsMermaid(finalContent)) {
             MermaidDiagram.parseReply(finalContent)?.let { parsed ->
@@ -927,6 +960,7 @@ class MultiAgentRepository(
         val sysPrompt = buildString {
             append("Identity: ${resolved.name} (${resolved.role}, model: ${resolved.selectedModel}, effort: ${resolved.thinkingEffort}).\n")
             append("Leader: $leaderName assigned this task. Deliver a complete result for $leaderName.")
+            append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - call draw_diagram in that same turn with node/edge content; that tool call is what renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.")
             if (resolved.persona.isNotBlank()) append("\nPersona: ${resolved.persona.trim()}")
             if (resolved.customContext.isNotBlank()) append("\nContext: ${resolved.customContext.trim()}")
         }

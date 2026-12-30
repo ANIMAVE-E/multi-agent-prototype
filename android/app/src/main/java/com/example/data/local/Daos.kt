@@ -131,6 +131,11 @@ interface ChatDao {
 
     @Query("DELETE FROM chat_messages")
     suspend fun clearMessages()
+
+    // app_action clear_diagram / clear_chart / clear_output: drop the
+    // output-window card(s) from a chat, keep the text messages.
+    @Query("UPDATE chat_messages SET diagramJson = NULL WHERE threadId = :threadId AND diagramJson IS NOT NULL AND diagramJson LIKE :kindPattern")
+    suspend fun clearOutputJson(threadId: String, kindPattern: String): Int
 }
 
 @Dao

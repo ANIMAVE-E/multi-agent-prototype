@@ -42,4 +42,31 @@ class MainToolsTest {
   assertTrue(payloads[1].toString().contains("function_call_output"))
   db.close()
  }
+
+ @Test fun employeeDirectChat_getsDiagramToolsAndRendersCard() = runTest {
+  val ctx=ApplicationProvider.getApplicationContext<Context>()
+  val db=Room.inMemoryDatabaseBuilder(ctx,AppDatabase::class.java).allowMainThreadQueries().build()
+  var call=0; val payloads=mutableListOf<JSONObject>()
+  val mock=OkHttpClient.Builder().addInterceptor(Interceptor{chain->
+   val req=chain.request(); val buf=Buffer(); req.body?.writeTo(buf); payloads.add(JSONObject(buf.readUtf8())); call++
+   val body=if(call==1) """{"output":[{"type":"function_call","call_id":"c1","name":"draw_diagram","arguments":"{\"title\":\"AWS\",\"content\":\"A[Users] --> B[Route 53]\\nB --> C[ALB]\"}"}],"usage":{"input_tokens":5,"output_tokens":5}}"""
+    else """{"output_text":"Diagram drawn.","output":[{"type":"message","content":[{"type":"output_text","text":"Diagram drawn."}]}],"usage":{"input_tokens":5,"output_tokens":5}}"""
+   Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(body.toResponseBody("application/json".toMediaType())).build()
+  }).build()
+  val repo=MultiAgentRepository(db,AppPreferences(ctx),EndpointClient(mock))
+  val alex=AgentEntity("emp-alex","Alex","Employee","sparkle","Meta","https://api.meta.ai/v1","k","muse-spark-1.1","Low",sortOrder=1)
+  db.agentDao().upsert(alex)
+  val thread=ChatThreadEntity("t2","New chat",alex.id,1L,1L); db.chatDao().upsertThread(thread)
+  val out=repo.sendMessageWithDelegation(thread,alex,listOf(alex),"draw the dia gram")
+  val tools=payloads[0].getJSONArray("tools"); val names=(0 until tools.length()).map{tools.getJSONObject(it).getString("name")}
+  assertTrue(names.containsAll(listOf("draw_diagram","show_output","draw_chart","mcp_call","app_action")))
+  assertFalse(names.contains("create_employee"))
+  assertTrue(payloads[0].toString().contains("dia gram"))
+  assertNotNull(out.replyMessage.diagramJson)
+  assertTrue(out.replyMessage.diagramJson!!.contains("Route 53"))
+  // app_action clear_diagram backing: output card removed, text stays
+  assertEquals(1, db.chatDao().clearOutputJson(thread.id, "%\"kind\":\"diagram\"%"))
+  assertTrue(db.chatDao().getMessages(thread.id).all { it.diagramJson.isNullOrBlank() })
+  db.close()
+ }
 }
