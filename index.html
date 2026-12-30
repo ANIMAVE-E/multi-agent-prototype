@@ -6960,7 +6960,92 @@ document.addEventListener('click',function(e){
   }else if(b.dataset.rich==='preview'){
     var pv=card.querySelector('.rich-preview');
     if(pv.hidden){
-      var doc=/<html[\s>]/i.test(code)?code:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+code+'</body></body></html>';
+      var doc=/<html[\s>]/i.test(code)?code:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+code+'
+<script>
+/* EMPLOYEE_DIAGRAM_ACCESS (2026-12-30): same Architecture web+APK.
+   Leader full access; Employees work-related access incl diagram/output.
+   Orchestrator coordinates Employees (give_task/pipeline results return). */
+(function(){
+function arrowChainSpec(text){
+  var lines=String(text||'').split(/\n/),best=null;
+  lines.forEach(function(line){
+    var clean=line.replace(/`/g,'').trim();
+    if((clean.match(/→|->/g)||[]).length<2)return;
+    var parts=clean.split(/\s*(?:→|->)\s*/).map(function(x){return x.replace(/^\*\*|\*\*$/g,'').trim();}).filter(Boolean);
+    if(parts.length>=3&&parts.every(function(x){return x.length<=80;}))best=parts;
+  });
+  if(!best)return null;
+  var nodes=[],edges=[],seen={};
+  best.forEach(function(label,i){
+    label.split(/\s*\+\s*/).forEach(function(part){
+      var id='n'+nodes.length;
+      if(seen[part])return;seen[part]=id;
+      nodes.push({id:id,label:part});
+    });
+  });
+  // edges between consecutive groups (split + groups)
+  var groups=best.map(function(label){return label.split(/\s*\+\s*/).map(function(x){return seen[x];});});
+  for(var i=0;i<groups.length-1;i++)groups[i].forEach(function(a){groups[i+1].forEach(function(b){edges.push({from:a,to:b});});});
+  return {title:'Flow',direction:'LR',nodes:nodes,edges:edges};
+}
+window.__arrowChainSpec=arrowChainSpec;
+function showOutputTool(args){
+  args=args||{};var kind=String(args.kind||args.type||'').toLowerCase();
+  if(kind==='diagram'||args.nodes||args.mermaid)return drawDiagramTool(args);
+  if(kind==='chart'||args.data)return drawChartTool(args);
+  var content=String(args.content||args.text||'');
+  if(!content)return Promise.resolve('show_output needs content, or diagram nodes/mermaid, or chart data.');
+  var spec=arrowChainSpec(content);
+  if(spec&&(kind==='diagram'||/diagram|flow/i.test(String(args.title||''))))return drawDiagramTool(Object.assign({title:args.title||'Diagram'},spec));
+  var fence=kind==='table'?content:'```'+(kind||'text')+'\n'+content+'\n```';
+  try{var hist=histFor(targetAgent());hist.push({role:'assistant',content:fence,model:targetAgent().model});flushState();addAgentMsg(fence,{},targetAgent());hydrateDiagrams(document);}catch(e){}
+  return Promise.resolve('Output card shown in chat. Now explain it briefly.');
+}
+window.__showOutputTool=showOutputTool;
+var SHOW_OUTPUT={name:'show_output',
+ description:'Show output in the clean in-chat window/card: diagram (nodes+edges or mermaid), chart (data), table/code/html/text (content). Diagram/chart/table/code requests use this or draw_diagram/draw_chart, never mermaid/ASCII/arrow-chain text dump. Window is viewpoint only, diagram any size.',
+ params:{type:'object',properties:{kind:{type:'string',enum:['diagram','chart','table','code','html','text']},
+  title:{type:'string'},content:{type:'string'},mermaid:{type:'string'},
+  nodes:{type:'array',items:{type:'object'}},edges:{type:'array',items:{type:'object'}},
+  data:{type:'array',items:{type:'object'}}},required:[]}};
+if(typeof MAIN_TOOLS!=='undefined'&&!MAIN_TOOLS.some(function(t){return t.name==='show_output';}))MAIN_TOOLS.push(SHOW_OUTPUT);
+if(typeof EMPLOYEE_TOOLS!=='undefined'&&!EMPLOYEE_TOOLS.some(function(t){return t.name==='show_output';}))EMPLOYEE_TOOLS.push(SHOW_OUTPUT);
+/* every tool loop (Leader, Employee direct, delegation, pipeline card) */
+if(typeof callWithTools==='function'){
+  var _prevCall=callWithTools;
+  callWithTools=function(agent,system,messages,tools,handler,maxRounds){
+    return _prevCall(agent,system,messages,tools,function(t){
+      if(t.name==='show_output')return showOutputTool(t.args);
+      return handler(t);
+    },maxRounds);
+  };
+}
+var ACCESS_INFO='Access information: Leader (Orchestrator) has full access to this website/app and coordinates Employees; Employees have work-related access: own model/chatbot, draw_diagram, draw_chart, show_output, MCP/board tools when connected. Diagram/chart/table/code: use draw_diagram/draw_chart/show_output so it renders in the in-chat window — mermaid, ASCII or arrow-chain text does not render as a diagram. "dia gram" means diagram. Greeting needs no diagram.';
+if(typeof mainSystemPrompt==='function'){var _pm=mainSystemPrompt;mainSystemPrompt=function(v){return _pm(v)+'\n'+ACCESS_INFO;};}
+if(typeof agentSystemPrompt==='function'){var _pa=agentSystemPrompt;agentSystemPrompt=function(a){return _pa(a)+'\n'+ACCESS_INFO;};}
+/* Arrow-chain fallback: "Users -> Route 53 -> WAF -> ..." renders diagram */
+if(typeof fmtText==='function'){
+  var _pf=fmtText;
+  fmtText=function(s){
+    var out=String(s);
+    if(!/```diagram/.test(out)){
+      var spec=arrowChainSpec(out);
+      if(spec){
+        // replace only chain lines, keep prose
+        out=out.split(/\n/).filter(function(line){
+          return (line.replace(/`/g,'').match(/→|->/g)||[]).length<2;
+        }).join('\n').trim();
+        out=(out?out+'\n':'')+'```diagram\n'+JSON.stringify(spec)+'\n```';
+      }
+    }
+    return _pf(out);
+  };
+}
+try{renderChatForTarget();}catch(e){}
+setTimeout(function(){hydrateDiagrams(document);},90);
+})();
+</script>
+</body></body></html>';
       var resize='<script>function __pv(){parent.postMessage({__pvHeight:document.documentElement.scrollHeight},"*")}window.addEventListener("load",__pv);setTimeout(__pv,60);setTimeout(__pv,400);new MutationObserver(__pv).observe(document.documentElement,{childList:true,subtree:true,attributes:true});<\/script>';
       doc=/<\/body>/i.test(doc)?doc.replace(/<\/body>/i,resize+'</body>'):doc+resize;
       pv.innerHTML='<iframe sandbox="allow-scripts" title="Preview"></iframe>';

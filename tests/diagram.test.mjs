@@ -9,7 +9,7 @@ for(const s of [
  'window is only a viewpoint','Same diagram in plain text',
  'rich-table','chart-card','data-rich="copy"','data-rich="dl"','data-rich="preview"',
  'draw_diagram','draw_chart','hydrateDiagrams','parseMermaid',
- 'DIAGRAM_THEME_SHARP','prefers-color-scheme:light'])
+ 'DIAGRAM_THEME_SHARP','prefers-color-scheme:light','EMPLOYEE_DIAGRAM_ACCESS','show_output','EMPLOYEE_TOOLS.push(SHOW_OUTPUT)','MAIN_TOOLS.push(SHOW_OUTPUT)','arrowChainSpec','dia gram','Employees have work-related access'])
   ok('wired: '+s,html.includes(s));
 ok('no CSS scale zoom on pan',!/\.board-pan\{[^}]*scale\(/.test(html));
 console.log(fails?fails+' FAIL':'ALL PASS');process.exit(fails?1:0);
