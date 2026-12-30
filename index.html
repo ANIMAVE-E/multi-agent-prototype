@@ -6984,12 +6984,19 @@ function richCardHTML(kind,lang,code){
     catch(e){return '<div class="rich-card"><pre>'+esc(code)+'</pre></div>';}}
   var isHtml=isHtmlCode(lang,code);
   var label=isHtml&&!/^(html|htm)$/i.test(lang||'')?'html':(lang||'code');
+  var ico=function(paths){return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';};
+  var eyeIco=ico('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>');
+  var codeIco=ico('<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>');
+  var copyIco=ico('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
+  var dlIco=ico('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>');
   return '<div class="rich-card code-card" data-raw="'+encodeURIComponent(code)+'"><div class="rich-bar"><b>'+esc(label)+'</b>'
-    +(isHtml?'<button type="button" data-rich="preview">▶ Preview</button>':'')
-    +'<button type="button" data-rich="copy">Copy</button>'
-    +'<button type="button" data-rich="dl">Download</button></div>'
-    +'<pre><code>'+highlightCode(code,lang)+'</code></pre>'
-    +'<div class="rich-preview" hidden></div></div>';
+    +(isHtml?'<span class="rich-toggle" role="group" aria-label="Preview or code">'
+      +'<button type="button" class="rich-icon-btn" data-rich="preview" title="Preview" aria-label="Preview" aria-pressed="false">'+eyeIco+'</button>'
+      +'<button type="button" class="rich-icon-btn is-active" data-rich="code" title="Code" aria-label="Code" aria-pressed="true">'+codeIco+'</button></span>':'')
+    +'<button type="button" class="rich-icon-btn" data-rich="copy" title="Copy" aria-label="Copy">'+copyIco+'</button>'
+    +'<button type="button" class="rich-icon-btn" data-rich="dl" title="Download" aria-label="Download">'+dlIco+'</button></div>'
+    +'<div class="rich-body"><pre class="rich-code"><code>'+highlightCode(code,lang)+'</code></pre>'
+    +'<div class="rich-preview" hidden></div></div></div>';
 }
 function tableHTML(rows){
   var cells=rows.map(function(r){return r.replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim();});});
@@ -7030,15 +7037,29 @@ document.addEventListener('click',function(e){
   var lang=card.querySelector('.rich-bar b').textContent;
   if(b.dataset.rich==='copy'){
     if(navigator.clipboard)navigator.clipboard.writeText(code);
-    b.textContent='Copied ✓';setTimeout(function(){b.textContent='Copy';},1400);
+    var prevIco=b.innerHTML;
+    b.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+    b.classList.add('is-copied');b.setAttribute('aria-label','Copied');b.title='Copied';
+    setTimeout(function(){b.innerHTML=prevIco;b.classList.remove('is-copied');b.setAttribute('aria-label','Copy');b.title='Copy';},1400);
   }else if(b.dataset.rich==='dl'){
     var ext={html:'html',javascript:'js',js:'js',python:'py',css:'css',json:'json'}[lang.toLowerCase()]||'txt';
     var a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([code],{type:'text/plain'}));
     a.download='code.'+ext;a.click();
-  }else if(b.dataset.rich==='preview'){
+  }else if(b.dataset.rich==='preview'||b.dataset.rich==='code'){
+    /* Same window: preview replaces code in place (never opens below it) */
     var pv=card.querySelector('.rich-preview');
-    if(pv.hidden){
+    var pre=card.querySelector('.rich-code')||card.querySelector('pre');
+    var pvBtn=card.querySelector('[data-rich="preview"]');
+    var codeBtn=card.querySelector('[data-rich="code"]');
+    function setMode(preview){
+      if(pre)pre.hidden=preview;
+      pv.hidden=!preview;
+      if(pvBtn){pvBtn.classList.toggle('is-active',preview);pvBtn.setAttribute('aria-pressed',preview?'true':'false');}
+      if(codeBtn){codeBtn.classList.toggle('is-active',!preview);codeBtn.setAttribute('aria-pressed',preview?'false':'true');}
+    }
+    if(b.dataset.rich==='code'){setMode(false);}
+    else if(pv.hidden){
       var doc=/<html[\s>]/i.test(code)?code:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+code+'</body></html>';
       var resize='<script>function __pv(){parent.postMessage({__pvHeight:document.documentElement.scrollHeight},"*")}window.addEventListener("load",__pv);setTimeout(__pv,60);setTimeout(__pv,400);new MutationObserver(__pv).observe(document.documentElement,{childList:true,subtree:true,attributes:true});<\/script>';
       doc=/<\/body>/i.test(doc)?doc.replace(/<\/body>/i,resize+'</body>'):doc+resize;
@@ -7047,11 +7068,11 @@ document.addEventListener('click',function(e){
       fr.style.height='420px';
       var loaded=false;
       fr.onload=function(){loaded=true;};
-      fr.onerror=function(){pv.innerHTML='<div class="pv-fallback">Preview could not load. Use Download to open the HTML file.</div>';};
-      fr.srcdoc=doc;pv.hidden=false;b.textContent='Hide preview';
+      fr.onerror=function(){pv.innerHTML='<div class="pv-fallback">Preview could not load. Use the download icon to open the HTML file.</div>';};
+      fr.srcdoc=doc;setMode(true);
       setTimeout(function(){if(!loaded&&pv.contains(fr))fr.style.height='420px';},900);
     }
-    else{pv.hidden=true;pv.innerHTML='';b.textContent='▶ Preview';}
+    else{setMode(true);}
   }
 });
 function drawChartTool(args){
@@ -7293,6 +7314,15 @@ function specToElements(spec){
 .tok-k{color:#C792EA}.tok-s{color:#A5D6A7}.tok-n{color:#F78C6C}.tok-c{color:#6A737D;font-style:italic}
 .tok-f{color:#82AAFF}.tok-t{color:#FFCB6B}.tok-tag{color:#F07178}.tok-a{color:#FFCB6B}
 .rich-preview iframe{width:100%;min-height:240px;max-height:70dvh;border:0;background:#fff;display:block}
+.rich-bar .rich-icon-btn{width:32px;height:32px;min-height:32px;padding:0;display:inline-grid;place-items:center;border-radius:9px;color:#E4E4E7}
+.rich-bar .rich-icon-btn svg{display:block}
+.rich-bar .rich-icon-btn.is-copied{color:#4ADE80;border-color:#14532D}
+.rich-toggle{display:inline-flex;gap:2px;background:#101016;border:1px solid #27272A;border-radius:10px;padding:2px}
+.rich-toggle .rich-icon-btn{border-color:transparent;background:transparent;color:#A1A1AA}
+.rich-toggle .rich-icon-btn.is-active{background:#fff;color:#000}
+.rich-body{position:relative}
+.rich-body .rich-code[hidden],.rich-body .rich-preview[hidden]{display:none!important}
+.rich-preview{background:#fff}
 .rich-preview .pv-fallback{padding:14px;color:#A1A1AA;font-size:13px}
 .board-view::-webkit-scrollbar{display:none;width:0;height:0}
 .board-view:active{cursor:grabbing}
