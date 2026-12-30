@@ -859,7 +859,7 @@ fun AgentSettingsScreen(
                 DarkDropdownField(
                     label = "Thinking effort",
                     selected = thinkingEffort,
-                    options = listOf("Low", "Medium", "High"),
+                    options = listOf("Low", "Medium", "High", "Max"),
                     onSelect = { thinkingEffort = it }
                 )
             }

@@ -128,7 +128,7 @@ fun MonitorScreen(
                 top = statusTop + 66.dp,
                 bottom = 12.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "title") {
                 Text(
@@ -144,7 +144,7 @@ fun MonitorScreen(
                 DarkSurfaceCard(
                     containerColor = if (semantic.isDark) Color(0xFF0A0A0D) else semantic.cardContainer,
                     cornerRadius = 16.dp,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -221,15 +221,15 @@ fun MonitorScreen(
                         Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
                         PipelineStep("Main", "$delegatedAssigned assigned", isMain = true, modifier = Modifier.weight(1f))
                         Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
-                        PipelineStep("Employees", "$delegatedAssigned tasks", isMain = false, modifier = Modifier.weight(1.15f))
+                        PipelineStep("Employees", "$delegatedAssigned tasks", isMain = false, modifier = Modifier.weight(1f))
                         Text("→", color = Color(0xFF52525B), fontSize = 12.sp)
                         PipelineStep("Result", "$delegatedDone done", isMain = false, modifier = Modifier.weight(1f))
                     }
 
                     DarkSurfaceCard(
                         cornerRadius = 14.dp,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier.testTag("monitor_pipeline_summary_card")
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.height(54.dp).testTag("monitor_pipeline_summary_card")
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -324,9 +324,9 @@ private fun KpiTile(
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     DarkSurfaceCard(
-        modifier = modifier,
+        modifier = modifier.height(64.dp),
         cornerRadius = 14.dp,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
@@ -342,11 +342,13 @@ private fun KpiTile(
         Text(
             text = value,
             style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 13.5.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                lineHeight = 19.sp
+                lineHeight = 16.sp
             ),
-            color = semantic.textPrimary
+            color = semantic.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -360,11 +362,11 @@ private fun PipelineStep(
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     DarkSurfaceCard(
-        modifier = modifier,
+        modifier = modifier.height(48.dp),
         containerColor = semantic.inputContainer,
         borderColor = if (isMain) semantic.borderStrong else semantic.borderSubtle,
         cornerRadius = 12.dp,
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp)
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -434,7 +436,7 @@ private fun AgentTelemetryCard(
 
     DarkSurfaceCard(
         cornerRadius = 16.dp,
-        contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 13.dp, bottom = 12.dp)
+        contentPadding = PaddingValues(start = 13.dp, end = 13.dp, top = 10.dp, bottom = 10.dp)
     ) {
         // Header: icon aligned to name line (exact web .mon-head)
         Row(verticalAlignment = Alignment.Top) {
@@ -461,7 +463,7 @@ private fun AgentTelemetryCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         val readyLine = when {
             agent.isReady -> "Ready — waiting for work · last active $lastActiveLabel"
             agent.isConfigured -> "Configured — not verified yet · last active $lastActiveLabel"
@@ -476,7 +478,7 @@ private fun AgentTelemetryCard(
             color = if (semantic.isDark) Color(0xFFE4E4E7) else semantic.textPrimary
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         // Exact web .mon-bar-row bars (7dp height, #27272A track)
         TelemetryBarRow(
@@ -485,14 +487,14 @@ private fun AgentTelemetryCard(
             valueText = "$efficiencyPct%",
             barColor = semantic.green
         )
-        Spacer(modifier = Modifier.height(7.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         TelemetryBarRow(
             label = "Tokens",
             fraction = if (tokTotal == 0) 0f else (tokTotal.toFloat() / maxTokensAcrossTeam.toFloat()).coerceIn(0.05f, 1f),
             valueText = "${AppViewModel.formatCompactTokens(tokTotal)} burned",
             barColor = semantic.purple
         )
-        Spacer(modifier = Modifier.height(7.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         TelemetryBarRow(
             label = "Model tests",
             fraction = modelRatio,
@@ -501,7 +503,7 @@ private fun AgentTelemetryCard(
         )
 
         if (!agent.isLeader) {
-            Spacer(modifier = Modifier.height(7.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             TelemetryBarRow(
                 label = "Chatbot link",
                 fraction = if (agent.chatbotVerified) 1f else 0f,
@@ -523,9 +525,9 @@ private fun AgentTelemetryCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(11.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         HorizontalDivider(color = semantic.borderSubtle, thickness = 1.dp)
-        Spacer(modifier = Modifier.height(9.dp))
+        Spacer(modifier = Modifier.height(7.dp))
 
         // Exact web .mon-nums (2 cols on compact phones <= 380dp, 4 cols on wider screens)
         val agentRetries = calls.sumOf { it.retryCount }
@@ -549,7 +551,7 @@ private fun AgentTelemetryCard(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val cols = if (maxWidth <= 380.dp) 2 else 4
             val rows = stats.chunked(cols)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 rows.forEach { rowItems ->
                     Row(modifier = Modifier.fillMaxWidth()) {
                         rowItems.forEach { (value, label) ->
@@ -693,7 +695,7 @@ private fun StatPair(
             style = MaterialTheme.typography.titleSmall.copy(
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp
+                fontSize = 12.5.sp
             ),
             color = if (semantic.isDark) Color.White else semantic.textPrimary
         )

@@ -50,6 +50,9 @@ interface AgentDao {
     @Query("UPDATE agents SET selectedModel = :modelId WHERE id = :agentId")
     suspend fun updateSelectedModel(agentId: String, modelId: String)
 
+    @Query("UPDATE agents SET thinkingEffort = :effort WHERE id = :agentId")
+    suspend fun updateThinkingEffort(agentId: String, effort: String)
+
     @Query("DELETE FROM agents WHERE id = :id")
     suspend fun deleteById(id: String)
 

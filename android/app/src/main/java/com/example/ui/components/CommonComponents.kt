@@ -561,7 +561,8 @@ fun PrimaryPillButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     leadingIcon: ImageVector? = null,
-    testTag: String = ""
+    testTag: String = "",
+    compact: Boolean = false
 ) {
     val semantic = MultiAgentThemeTokens.semantic
     Button(
@@ -574,9 +575,9 @@ fun PrimaryPillButton(
             disabledContainerColor = semantic.pillContainer,
             disabledContentColor = semantic.textTertiary
         ),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+        contentPadding = if (compact) PaddingValues(horizontal = 14.dp, vertical = 6.dp) else PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (compact) 38.dp else 48.dp)
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
     ) {
         if (loading) {
@@ -594,7 +595,7 @@ fun PrimaryPillButton(
             )
             Spacer(modifier = Modifier.width(6.dp))
         }
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
+        Text(text = text, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -606,6 +607,7 @@ fun OutlinedPillButton(
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
     testTag: String = "",
+    compact: Boolean = false,
     containerColor: Color = MultiAgentThemeTokens.semantic.inputContainer,
     contentColor: Color = MultiAgentThemeTokens.semantic.textPrimary,
     borderColor: Color = MultiAgentThemeTokens.semantic.borderStrong
@@ -619,9 +621,9 @@ fun OutlinedPillButton(
             containerColor = containerColor,
             contentColor = contentColor
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = if (compact) PaddingValues(horizontal = 13.dp, vertical = 6.dp) else PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (compact) 38.dp else 48.dp)
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
     ) {
         if (leadingIcon != null) {
@@ -632,7 +634,7 @@ fun OutlinedPillButton(
             )
             Spacer(modifier = Modifier.width(6.dp))
         }
-        Text(text = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(text = text, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 

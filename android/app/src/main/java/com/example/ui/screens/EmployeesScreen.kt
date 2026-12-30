@@ -109,7 +109,7 @@ fun EmployeesScreen(
                 top = statusTop + 66.dp,
                 bottom = 12.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             item(key = "header") {
                 Column(modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)) {
@@ -151,7 +151,8 @@ fun EmployeesScreen(
                             loading = isTestingAll,
                             leadingIcon = Icons.Outlined.PlayCircle,
                             onClick = onTestAll,
-                            testTag = "employees_test_all_button"
+                            testTag = "employees_test_all_button",
+                            compact = true
                         )
                     }
                 }
@@ -265,7 +266,7 @@ private fun EmployeeCard(
     // Exact web .agent compact padding (11px 15px 10px), 16dp radius
     DarkSurfaceCard(
         cornerRadius = 16.dp,
-        contentPadding = PaddingValues(start = 15.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 10.dp, top = 5.dp, bottom = 8.dp)
     ) {
         // Header row: glyph + name + 9dp ready dot | optional delete (employees only) + gear icon
         Row(
@@ -293,7 +294,7 @@ private fun EmployeeCard(
                 if (!agent.isLeader) {
                     IconButton(
                         onClick = onDeleteClick,
-                        modifier = Modifier.testTag("agent_delete_btn_${agent.id}")
+                        modifier = Modifier.size(36.dp).testTag("agent_delete_btn_${agent.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteOutline,
@@ -305,7 +306,7 @@ private fun EmployeeCard(
                 }
                 IconButton(
                     onClick = onOpenSettings,
-                    modifier = Modifier.testTag("agent_settings_btn_${agent.id}")
+                    modifier = Modifier.size(36.dp).testTag("agent_settings_btn_${agent.id}")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
@@ -324,7 +325,7 @@ private fun EmployeeCard(
             modifier = Modifier.padding(end = 4.dp)
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(3.dp))
 
         // Model row with unified 18dp bold green/red/muted tick circle
         Row(
@@ -393,7 +394,7 @@ private fun EmployeeCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(3.dp))
 
         val statusSummary = when {
             isTesting -> "Testing endpoint…"
@@ -409,13 +410,13 @@ private fun EmployeeCard(
             modifier = Modifier.padding(end = 4.dp)
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         HorizontalDivider(
             color = semantic.borderSubtle,
             thickness = 1.dp,
             modifier = Modifier.padding(end = 3.dp)
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         if (agent.isLeader) {
             Row(
@@ -428,7 +429,8 @@ private fun EmployeeCard(
                     text = "Test",
                     loading = isTesting,
                     onClick = onTest,
-                    testTag = "agent_test_btn_${agent.id}"
+                    testTag = "agent_test_btn_${agent.id}",
+                    compact = true
                 )
             }
         } else {
@@ -442,21 +444,24 @@ private fun EmployeeCard(
                 OutlinedPillButton(
                     text = "Open",
                     onClick = onOpenChat,
-                    testTag = "agent_open_btn_${agent.id}"
+                    testTag = "agent_open_btn_${agent.id}",
+                    compact = true
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 PrimaryPillButton(
                     text = "Test",
                     loading = isTesting,
                     onClick = onTest,
-                    testTag = "agent_test_btn_${agent.id}"
+                    testTag = "agent_test_btn_${agent.id}",
+                    compact = true
                 )
                 OutlinedPillButton(
                     text = "Link",
                     leadingIcon = Icons.Outlined.Link,
                     borderColor = semantic.borderSubtle,
                     onClick = onChatbotLinkClick,
-                    testTag = "agent_chatbot_btn_${agent.id}"
+                    testTag = "agent_chatbot_btn_${agent.id}",
+                    compact = true
                 )
             }
         }

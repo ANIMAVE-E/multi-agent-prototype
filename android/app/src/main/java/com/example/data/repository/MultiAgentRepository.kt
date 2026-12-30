@@ -167,6 +167,10 @@ class MultiAgentRepository(
     }
 
 
+    suspend fun selectEffortForAgent(agentId: String, effort: String) {
+        db.agentDao().updateThinkingEffort(agentId, effort)
+    }
+
     suspend fun selectModelForAgent(agentId: String, modelId: String) {
         db.agentDao().updateSelectedModel(agentId, modelId)
         val existing = db.modelEntryDao().getByAgent(agentId).firstOrNull { it.modelId == modelId }

@@ -209,6 +209,7 @@ private fun MultiAgentRootApp(
                             onOpenCall = { showVoiceSheet = true },
                             onSelectAgent = { vm.selectActiveAgent(it) },
                             onSelectModel = { agentId, modelId -> vm.selectModelForAgent(agentId, modelId) },
+                            onSelectEffort = { agentId, effort -> vm.selectEffortForAgent(agentId, effort) },
                             onOpenAgentSettings = { id -> navController.navigate("agent_settings/$id") },
                             onSendMessage = { text, name, mime -> vm.sendChatMessage(text, name, mime) }
                         )

@@ -323,6 +323,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectEffortForAgent(agentId: String, effort: String) {
+        viewModelScope.launch { repo.selectEffortForAgent(agentId, effort) }
+    }
+
     fun selectModelForAgent(agentId: String, modelId: String) {
         viewModelScope.launch {
             repo.selectModelForAgent(agentId, modelId)

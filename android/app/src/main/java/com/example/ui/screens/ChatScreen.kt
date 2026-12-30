@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -47,6 +50,8 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
@@ -58,6 +63,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -159,6 +167,51 @@ internal fun computeTopPickerModels(
     return ordered.values.take(maxOf(4, pinnedCount))
 }
 
+/** Real context usage for the send ring: latest prompt tokens if the provider
+ * reported them, else a chars/4 estimate of the thread + draft. Window size
+ * is estimated from the model name. Returns 0f..1f. */
+internal fun contextUsageFraction(messages: List<ChatMessageEntity>, draft: String, modelId: String): Float {
+    val window = when {
+        modelId.contains("1m", true) || modelId.contains("gemini", true) -> 1_000_000
+        modelId.contains("claude", true) -> 200_000
+        else -> 128_000
+    }
+    val reported = messages.lastOrNull { it.promptTokens > 0 }?.promptTokens ?: 0
+    val estimated = (messages.sumOf { it.content.length } + draft.length) / 4
+    val used = maxOf(reported, estimated)
+    return (used.toFloat() / window.toFloat()).coerceIn(0f, 1f)
+}
+
+
+internal data class CodeBlock(val language: String, val code: String)
+
+/** Extract fenced code blocks (```jsx ... ```) from a chat reply. */
+internal fun extractCodeBlocks(content: String): List<CodeBlock> {
+    val regex = Regex("(?s)```([A-Za-z0-9+#.-]*)\\s*\\n(.*?)```")
+    return regex.findAll(content).map { CodeBlock(it.groupValues[1].lowercase(), it.groupValues[2].trim()) }
+        .filter { it.code.isNotBlank() && it.language !in setOf("mermaid", "mmd") }.toList()
+}
+
+internal fun stripCodeBlocks(content: String): String =
+    content.replace(Regex("(?s)```[A-Za-z0-9+#.-]*\\s*\\n.*?```"), "").trim()
+
+/** Native preview lines from React/HTML code: visible text only, no WebView. */
+internal fun previewLinesFromCode(code: String): List<Pair<String, String>> {
+    val out = mutableListOf<Pair<String, String>>()
+    val tagRegex = Regex("(?is)<(h1|h2|h3|p|button|a|span|li|title)[^>]*>(.*?)</\\1>")
+    tagRegex.findAll(code).forEach { m ->
+        val text = m.groupValues[2].replace(Regex("(?s)<[^>]+>"), " ")
+            .replace(Regex("\\{[^}]*\\}"), " ").replace(Regex("\\s+"), " ").trim()
+        if (text.isNotBlank()) out.add(m.groupValues[1].lowercase() to text)
+    }
+    if (out.isEmpty()) {
+        // Fallback: quoted strings that look like visible copy.
+        Regex("[\"']([A-Z][A-Za-z0-9 ,.!?'-]{2,60})[\"']").findAll(code).take(6)
+            .forEach { out.add("p" to it.groupValues[1]) }
+    }
+    return out.distinctBy { it.second }.take(14)
+}
+
 @Composable
 fun ChatScreen(
     agents: List<AgentEntity>,
@@ -172,6 +225,7 @@ fun ChatScreen(
     onOpenCall: () -> Unit,
     onSelectAgent: (String) -> Unit,
     onSelectModel: (agentId: String, modelId: String) -> Unit = { _, _ -> },
+    onSelectEffort: (agentId: String, effort: String) -> Unit = { _, _ -> },
     onOpenAgentSettings: (String) -> Unit,
     onSendMessage: (text: String, attachmentName: String?, attachmentMime: String?) -> Unit
 ) {
@@ -322,6 +376,7 @@ fun ChatScreen(
                         agents = agents,
                         activeAgent = activeAgent,
                         pickerModels = pickerModels,
+                        contextFraction = contextUsageFraction(messages, inputText, activeAgent?.selectedModel ?: ""),
                         inputText = inputText,
                         onInputChange = { inputText = it },
                         attachedName = attachedName,
@@ -340,6 +395,10 @@ fun ChatScreen(
                             if (agentId != null) {
                                 onSelectModel(agentId, modelId)
                             }
+                        },
+                        onSelectEffort = { effort ->
+                            val agentId = activeAgent?.id
+                            if (agentId != null) onSelectEffort(agentId, effort)
                         },
                         onOpenDrawer = onOpenDrawer,
                         onAttachClick = { documentPicker.launch(arrayOf("*/*")) },
@@ -365,6 +424,7 @@ private fun ComposerWithOverlaidShelf(
     agents: List<AgentEntity>,
     activeAgent: AgentEntity?,
     pickerModels: List<ModelEntryEntity>,
+    contextFraction: Float = 0f,
     inputText: String,
     onInputChange: (String) -> Unit,
     attachedName: String?,
@@ -376,6 +436,7 @@ private fun ComposerWithOverlaidShelf(
     onToggleModelMenu: (Boolean) -> Unit,
     onSelectAgent: (String) -> Unit,
     onSelectModel: (String) -> Unit,
+    onSelectEffort: (String) -> Unit = {},
     onOpenDrawer: () -> Unit,
     onAttachClick: () -> Unit,
     onMicClick: () -> Unit,
@@ -677,6 +738,36 @@ private fun ComposerWithOverlaidShelf(
                                     )
                                 }
                             }
+                            // Thinking effort white slider (Low/Medium/High/Max), synced with Settings
+                            HorizontalDivider(color = semantic.borderSubtle, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp).testTag("chat_effort_slider")) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Thinking effort", style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = semantic.textPrimary)
+                                    Text(activeAgent?.thinkingEffort ?: "Low", style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp), color = semantic.textSecondary)
+                                }
+                                val effortLevels = listOf("Low", "Medium", "High", "Max")
+                                val effortIndex = effortLevels.indexOfFirst { it.equals(activeAgent?.thinkingEffort, true) }.coerceAtLeast(0)
+                                Slider(
+                                    value = effortIndex.toFloat(),
+                                    onValueChange = { onSelectEffort(effortLevels[it.toInt().coerceIn(0, 3)]) },
+                                    valueRange = 0f..3f,
+                                    steps = 2,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.White,
+                                        activeTrackColor = Color.White,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                                        activeTickColor = Color.Black.copy(alpha = 0.55f),
+                                        inactiveTickColor = Color.White.copy(alpha = 0.7f)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().height(32.dp)
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    effortLevels.forEach { lvl ->
+                                        Text(lvl, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = if (lvl.equals(activeAgent?.thinkingEffort, true)) semantic.textPrimary else semantic.textSecondary)
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
                         }
                     }
                 }
@@ -806,13 +897,18 @@ private fun ComposerWithOverlaidShelf(
                         // Left: Paperclip (exact web #A1A1AA, 18dp, no bg/border)
                         IconButton(
                             onClick = onAttachClick,
-                            modifier = Modifier.testTag("chat_attach_button")
+                            modifier = Modifier
+                                .offset(x = (-10).dp)
+                                .size(40.dp)
+                                .testTag("chat_attach_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.AttachFile,
                                 contentDescription = stringResource(R.string.cd_attach_file),
                                 tint = semantic.textSecondary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier
+                                    .size(19.dp)
+                                    .graphicsLayer { rotationZ = -35f }
                             )
                         }
 
@@ -832,6 +928,7 @@ private fun ComposerWithOverlaidShelf(
                             Spacer(modifier = Modifier.width(2.dp))
                             val canSend = (inputText.isNotBlank() || !attachedName.isNullOrBlank()) && !isSending
                             DoubleRingSendButton(
+                                contextFraction = contextFraction,
                                 canSend = canSend,
                                 isSending = isSending,
                                 onClick = onSend
@@ -862,6 +959,7 @@ private fun ComposerWithOverlaidShelf(
 
 @Composable
 private fun DoubleRingSendButton(
+    contextFraction: Float = 0f,
     canSend: Boolean,
     isSending: Boolean,
     onClick: () -> Unit
@@ -879,7 +977,6 @@ private fun DoubleRingSendButton(
     }
     val outerRingColor = if (semantic.isDark) Color.White.copy(alpha = 0.16f) else Color(0xFFB4B4C0)
     val innerRingColor = if (semantic.isDark) Color(0xFF565562) else Color(0xFF9393A2)
-    val tickOutline = if (semantic.isDark) semantic.composerEnd else semantic.inputContainer
 
     Box(
         contentAlignment = Alignment.Center,
@@ -916,33 +1013,18 @@ private fun DoubleRingSendButton(
                 center = c
             )
 
-            // Purple context tick badge on top-right perimeter (#A58AEB)
-            val badgeCenter = Offset(size.width * 0.80f, size.height * 0.19f)
-            val badgeRadius = 5.2.dp.toPx()
-            drawCircle(
-                color = tickOutline,
-                radius = badgeRadius + 1.2.dp.toPx(),
-                center = badgeCenter
-            )
-            drawCircle(
-                color = ComposerContextPurple,
-                radius = badgeRadius,
-                center = badgeCenter
-            )
-            val tickPath = Path().apply {
-                moveTo(badgeCenter.x - 2.2.dp.toPx(), badgeCenter.y + 0.1.dp.toPx())
-                lineTo(badgeCenter.x - 0.4.dp.toPx(), badgeCenter.y + 1.8.dp.toPx())
-                lineTo(badgeCenter.x + 2.4.dp.toPx(), badgeCenter.y - 1.6.dp.toPx())
-            }
-            drawPath(
-                path = tickPath,
-                color = Color.White,
-                style = Stroke(
-                    width = 1.35.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
+            // Working context ring: purple arc grows with real context usage.
+            if (contextFraction > 0f) {
+                drawArc(
+                    color = ComposerContextPurple,
+                    startAngle = -90f,
+                    sweepAngle = 360f * contextFraction.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(c.x - outerR, c.y - outerR),
+                    size = Size(outerR * 2, outerR * 2),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
                 )
-            )
+            }
         }
 
         if (isSending) {
@@ -1189,12 +1271,20 @@ private fun MessageBubbleItem(
                                 modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp)
                             )
                         }
-                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            FormattedMarkdownText(
-                                markdown = legacyDiagram?.cleanedText?.ifBlank { message.content } ?: message.content,
-                                textColor = semantic.textPrimary,
-                                mutedColor = semantic.textSecondary
-                            )
+                        val codeBlocks = remember(message.content) { extractCodeBlocks(message.content) }
+                        codeBlocks.forEach { block ->
+                            CodePreviewCard(block = block, modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 10.dp))
+                        }
+                        val proseText = legacyDiagram?.cleanedText?.ifBlank { message.content }
+                            ?: if (codeBlocks.isNotEmpty()) stripCodeBlocks(message.content) else message.content
+                        if (proseText.isNotBlank()) {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                FormattedMarkdownText(
+                                    markdown = proseText,
+                                    textColor = semantic.textPrimary,
+                                    mutedColor = semantic.textSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -1221,6 +1311,89 @@ private data class DiagramEdgeVisual(
  * Strictly diagram-only window inside chat message for showing pipeline DAG work.
  * Contains zero pills, zero buttons, and zero editing controls.
  */
+
+/** Code card with Preview/Code icon toggle. Preview is native (no WebView):
+ * visible React/HTML text rendered as a simple page. */
+@Composable
+private fun CodePreviewCard(block: CodeBlock, title: String = "", modifier: Modifier = Modifier) {
+    val semantic = MultiAgentThemeTokens.semantic
+    var showPreview by remember(block.code) { mutableStateOf(true) }
+    val previewLines = remember(block.code) { previewLinesFromCode(block.code) }
+    Surface(
+        shape = RoundedCornerShape(14.dp), color = semantic.inputContainer,
+        border = BorderStroke(1.dp, semantic.borderSubtle),
+        modifier = modifier.fillMaxWidth().testTag("chat_code_preview_card")
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title.ifBlank { block.language.ifBlank { "code" } },
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    color = semantic.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                // Icon toggle: eye = preview, </> = code
+                Row(
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(if (semantic.isDark) Color.White.copy(alpha = 0.08f) else semantic.pillContainer)
+                        .padding(2.dp)
+                ) {
+                    IconButton(onClick = { showPreview = true }, modifier = Modifier.size(34.dp).testTag("code_preview_toggle")) {
+                        Icon(Icons.Outlined.Visibility, contentDescription = "Preview",
+                            tint = if (showPreview) semantic.textPrimary else semantic.textSecondary, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { showPreview = false }, modifier = Modifier.size(34.dp).testTag("code_code_toggle")) {
+                        Icon(Icons.Outlined.Code, contentDescription = "Code",
+                            tint = if (!showPreview) semantic.textPrimary else semantic.textSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            HorizontalDivider(color = semantic.borderSubtle)
+            if (showPreview) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                        .background(if (semantic.isDark) Color(0xFF111114) else Color.White)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (previewLines.isEmpty()) {
+                        Text("Preview: no visible text in this code yet. Tap </> to see code.",
+                            color = semantic.textSecondary, fontSize = 13.sp)
+                    }
+                    previewLines.forEach { (tag, text) ->
+                        when (tag) {
+                            "h1" -> Text(text, color = semantic.textPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp)
+                            "h2" -> Text(text, color = semantic.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp)
+                            "h3", "title" -> Text(text, color = semantic.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            "button", "a" -> Surface(shape = RoundedCornerShape(999.dp), color = semantic.textPrimary) {
+                                Text(text, color = if (semantic.isDark) Color.Black else Color.White,
+                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            }
+                            "li" -> Text("•  $text", color = semantic.textPrimary, fontSize = 14.sp, lineHeight = 20.sp)
+                            else -> Text(text, color = semantic.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp)
+                ) {
+                    Text(block.code, color = semantic.textPrimary,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, lineHeight = 17.sp))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun UniversalOutputWindow(outputJson: String, modifier: Modifier = Modifier) {
     val semantic = MultiAgentThemeTokens.semantic
@@ -1269,6 +1442,11 @@ private fun UniversalOutputWindow(outputJson: String, modifier: Modifier = Modif
             return
         }
     }
+    if (kind == "code" || kind == "html" || kind == "react" || kind == "jsx") {
+        val lang = parsed.optString("language").ifBlank { if (kind == "html") "html" else "jsx" }
+        CodePreviewCard(block = CodeBlock(lang, content), title = title, modifier = modifier)
+        return
+    }
     Surface(shape = RoundedCornerShape(14.dp), color = semantic.inputContainer,
         border = BorderStroke(1.dp, semantic.borderSubtle), modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1278,7 +1456,7 @@ private fun UniversalOutputWindow(outputJson: String, modifier: Modifier = Modif
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp))
                 else -> Text(content, color = semantic.textPrimary,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = if (kind == "table" || kind == "code" || kind == "html") JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
+                        fontFamily = if (kind == "table") JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
                         fontSize = 13.sp, lineHeight = 19.sp))
             }
         }
