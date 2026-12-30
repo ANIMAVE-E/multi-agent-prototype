@@ -7737,11 +7737,20 @@ window.__diagramLayoutV3=function(spec){
       if(n.x==null){
         var cs=[];
         edges.forEach(function(e){
-          if(e.from===n.id&&mainIds[e.to])cs.push(byId[e.to].x+byId[e.to].w/2);
-          if(e.to===n.id&&mainIds[e.from])cs.push(byId[e.from].x+byId[e.from].w/2);});
-        n.x=(cs.length?cs.reduce(function(a,b){return a+b;},0)/cs.length:mainW/2)-n.w/2;}
+          if(e.from===n.id&&byId[e.to].x!=null)cs.push(byId[e.to].x+byId[e.to].w/2);
+          if(e.to===n.id&&byId[e.from].x!=null)cs.push(byId[e.from].x+byId[e.from].w/2);});
+        /* no placed neighbour: keep spec order left-to-right (flow order),
+           never centre-stack which reversed User->Main in upper band */
+        n.x=(cs.length?cs.reduce(function(a,b){return a+b;},0)/cs.length
+          :PAD+n.i*(n.w+44)+n.w/2)-n.w/2;}
       if(n.y==null)n.y=bandY;});
-    band.sort(function(a,b){return a.x-b.x;});
+    band.sort(function(a,b){return a.x-b.x||a.i-b.i;});
+    /* flow order inside a band: an edge A->B in same band places A left
+       of B (User->Main was reversed by neighbour-centre sorting) */
+    edges.forEach(function(e){
+      var ai=band.findIndex(function(n){return n.id===e.from;});
+      var bi=band.findIndex(function(n){return n.id===e.to;});
+      if(ai>bi&&bi>=0){var mv=band.splice(ai,1)[0];band.splice(bi,0,mv);}});
     var cur=PAD;
     band.forEach(function(n){if(n.x<cur)n.x=cur;cur=n.x+n.w+44;});
     return cur-44+PAD;
