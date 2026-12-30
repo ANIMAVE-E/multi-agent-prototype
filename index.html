@@ -8950,5 +8950,24 @@ if(typeof mainSystemPrompt==='function'){var _pm2=mainSystemPrompt;mainSystemPro
 if(typeof agentSystemPrompt==='function'){var _pa2=agentSystemPrompt;agentSystemPrompt=function(a){return _pa2(a)+'\n'+ACCESS_INFO2;};}
 })();
 </script>
+<style>/* DESKTOP_OPTIMIZE: laptop/desktop only, mobile+composer design untouched */
+@media(min-width:1024px){
+ .app-shell{grid-template-columns:300px minmax(0,1fr)}
+ html[data-design="1"] main{width:min(1180px,100%);padding:24px 32px 32px}
+ html[data-design="1"] .topbar{padding:14px 24px}
+ html[data-design="1"] .composer-wrap{width:min(880px,calc(100% - 48px))}
+ html[data-design="1"] .msg .body{max-width:80%}
+ html[data-design="1"] .msg-user .bubble{max-width:68%}
+ html[data-design="1"] .grid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+ .steps{grid-template-columns:repeat(2,1fr)}
+ .sheet{width:min(620px,94vw)}
+ main::-webkit-scrollbar,.drawer::-webkit-scrollbar{width:10px}
+ main::-webkit-scrollbar-thumb,.drawer::-webkit-scrollbar-thumb{background:#27272A;border-radius:99px}
+}
+@media(min-width:1440px){
+ html[data-design="1"] main{width:min(1280px,100%)}
+ html[data-design="1"] .composer-wrap{width:min(920px,calc(100% - 64px))}
+}
+</style>
 </body>
 </html>
