@@ -851,7 +851,7 @@ body:not([data-view="chat"]) .composer-wrap{display:none}
 .controls .ctl-model,.controls .ctl-effort,.controls .ctl-actions{display:none}
 .ctl select{min-height:46px;width:100%}
 .chat-box{min-height:240px;margin-top:12px}
-@media(max-width:1023px){
+@media(max-width:899px){
   .app-shell{grid-template-columns:minmax(0,1fr)}
   .drawer{position:fixed;z-index:45;left:0;top:0;bottom:0;width:min(320px,88vw);
     display:none;
@@ -875,7 +875,7 @@ body:not([data-view="chat"]) .composer-wrap{display:none}
   .chat-box{padding:14px 12px;min-height:200px}
   .srow .k{width:82px}
 }
-@media(min-width:721px) and (max-width:1023px){
+@media(min-width:721px) and (max-width:899px){
   .grid{grid-template-columns:repeat(auto-fill,minmax(258px,1fr))}
   .steps{grid-template-columns:repeat(2,1fr)}
 }
@@ -1088,7 +1088,7 @@ html[data-design="1"] .auto-note{border-color:#f59e0b55}
 html[data-design="1"] .ctl select:focus{box-shadow:0 0 0 3px #f59e0b33}
 html[data-design="1"] .cap-menu,html[data-design="1"] .sheet{box-shadow:0 18px 50px #00000026}
 html[data-design="1"] .drawer-scrim,html[data-design="1"] .scrim{background:#17171766}
-@media(max-width:1023px){html[data-design="1"] .drawer{box-shadow:24px 0 48px #00000026}}
+@media(max-width:899px){html[data-design="1"] .drawer{box-shadow:24px 0 48px #00000026}}
 #mainAgent .composer-wrap{margin-top:14px}
 html[data-design="1"] .btn2:hover,html[data-design="1"] .ctl-btn:hover,
 html[data-design="1"] .btn:hover,html[data-design="1"] .fetch-btn:hover,
@@ -1166,7 +1166,7 @@ html[data-design="1"] .agent .actions .btn2.primary{background:#171717;
 /* Design 6 bottom bar (phone/tablet): selected icon filled */
 .drawer .topnav a{justify-content:flex-start;text-align:left}
 .bottom-nav{display:none}
-@media(max-width:1023px){
+@media(max-width:899px){
   .bottom-nav{flex:none;display:grid;grid-template-columns:repeat(4,1fr);
     background:var(--surface);border-top:var(--border-w) solid var(--line);
     padding:6px 8px calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
@@ -1220,7 +1220,7 @@ html[data-design="1"]{
 }
 html[data-design="1"] body{background:#000}
 html[data-design="1"] main{padding:16px 16px 28px;gap:12px}
-@media(max-width:1023px){html[data-design="1"] main{width:min(448px,100%)}}
+@media(max-width:899px){html[data-design="1"] main{width:min(448px,100%)}}
 html[data-design="1"] .panel{background:transparent;border:0;box-shadow:none;padding:0}
 html[data-design="1"] .eyebrow{display:none}
 html[data-design="1"] .panel-h h2{font:600 18px/24px "Space Grotesk",Inter,sans-serif;letter-spacing:-.2px;color:#F5F5F7}
@@ -1281,7 +1281,7 @@ html[data-design="1"] .as-shelf .shelf-dots{color:#A1A1AA}
 /* ---------- Employees — exact Stitch card ---------- */
 html[data-design="1"] #agents .panel-h,html[data-design="1"] #monitor .eyebrow{display:none}
 html[data-design="1"] .grid{gap:12px}
-@media(min-width:1024px){html[data-design="1"] .grid{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}}
+@media(min-width:900px){html[data-design="1"] .grid{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}}
 html[data-design="1"] .agent{background:#111116;border:1px solid #27272A;border-radius:16px;padding:16px;box-shadow:none;
   display:flex;flex-direction:column;gap:8px}
 html[data-design="1"] .agent.is-leader{border-color:#27272A}
@@ -1452,7 +1452,7 @@ html[data-design="1"] .as-ask [data-act="mic"] .kiro-composer-icon{
   width:18px;height:18px;stroke-width:1.8}
 
 /* NAV C Floating Pill bottom navigation (Design 1, filled selected) */
-@media(max-width:1023px){
+@media(max-width:899px){
   html[data-design="1"] .bottom-nav{margin:0 16px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
     background:#111116;border:1px solid #27272A;border-radius:999px;
     padding:6px;box-shadow:0 12px 32px #000000b3}
@@ -1549,7 +1549,7 @@ html[data-design="1"] .agent h3{display:flex;align-items:center;gap:8px;min-widt
   html[data-design="1"] .as-shelf{margin:-16px 8px 0 8px}
 }
 /* NAV C Floating Pill — polished: balanced, aligned, safe-area */
-@media(max-width:1023px){
+@media(max-width:899px){
   html[data-design="1"] .bottom-nav{margin:0 14px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
     background:rgba(17,17,22,.97);border:1px solid #2E2E36;border-radius:999px;
     padding:5px;gap:4px;box-shadow:0 14px 36px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.05)}
@@ -1658,7 +1658,7 @@ html[data-design="1"] .sheet.slide-in{animation:settingsSlideIn .28s ease-out}
 @media(prefers-reduced-motion:reduce){html[data-design="1"] .sheet.slide-in{animation:none}}
 
 /* Bottom nav truly floating: fixed pill, transparent surroundings, no black bar */
-@media(max-width:1023px){
+@media(max-width:899px){
   html[data-design="1"] .bottom-nav{position:fixed;left:14px;right:14px;
     bottom:calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
     margin:0;z-index:999;background:rgba(17,17,22,.72);backdrop-filter:blur(22px) saturate(160%);
@@ -1691,7 +1691,7 @@ html[data-design="1"] .card-last{margin-top:6px}
 html[data-design="1"] .composer-wrap{position:fixed;left:50%;transform:translateX(-50%);
   width:min(448px,calc(100vw - 32px));bottom:calc(2px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   z-index:60;margin:0}
-@media(min-width:1024px){
+@media(min-width:900px){
   html[data-design="1"] .composer-wrap{left:calc(50% + 142px);bottom:18px}
 }
 body[data-view="chat"] #mainAgent{padding-bottom:150px}
@@ -1749,10 +1749,10 @@ html[data-design="1"] .composer-wrap::before{content:'';position:absolute;left:-
   backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 45px,#000 100%);
   mask-image:linear-gradient(to bottom,transparent,#000 45px,#000 100%)}
-@media(max-width:1023px){
+@media(max-width:899px){
   html[data-design="1"] .composer-wrap::before{left:-50vw;right:-50vw}
 }
-@media(min-width:1024px){
+@media(min-width:900px){
   html[data-design="1"] .composer-wrap::before{height:calc(100% + 64px + 18px + 8px)}
 }
 /* Drawer open: composer + floating nav hide away, close restores */
@@ -1772,8 +1772,8 @@ body[data-view="agents"] .menu-circle,body[data-view="monitor"] .menu-circle,bod
 html[data-design="1"] #menuBtn.menu-circle{width:48px;height:48px;border-radius:50%;background:rgba(17,17,22,.86);color:#fff;display:none}
 html[data-design="1"] body[data-view="agents"] #menuBtn.menu-circle,html[data-design="1"] body[data-view="monitor"] #menuBtn.menu-circle,html[data-design="1"] body[data-view="guide"] #menuBtn.menu-circle{display:grid}
 body.drawer-open .menu-circle{opacity:0;pointer-events:none}
-@media(min-width:1024px){.menu-circle{display:none!important}}
-@media(max-width:1023px){body:not([data-view="chat"]) main{padding-top:74px}}
+@media(min-width:900px){.menu-circle{display:none!important}}
+@media(max-width:899px){body:not([data-view="chat"]) main{padding-top:74px}}
 /* Agent setup: no card container, fields direct on page */
 html[data-design="1"] .setup-card{background:transparent;border:0;border-radius:0;margin-bottom:0;overflow:visible}
 html[data-design="1"] .setup-head{padding:6px 0 10px;min-height:0}
@@ -1866,8 +1866,8 @@ html[data-design="1"] .sheet .sheet-back{position:fixed;left:12px;top:calc(10px 
 #agentMenu button .kc-check{flex:none;margin-left:2px}
 
 /* Slow-scroll + render audit fixes */
-@media(max-width:1023px){body:not([data-view="chat"]) main{padding-top:calc(84px + env(safe-area-inset-top,0px))}}
-@media(min-width:1024px){html[data-design="1"] .sheet .sheet-back{left:296px}
+@media(max-width:899px){body:not([data-view="chat"]) main{padding-top:calc(84px + env(safe-area-inset-top,0px))}}
+@media(min-width:900px){html[data-design="1"] .sheet .sheet-back{left:296px}
 html[data-design="1"] .grid{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}}
 #agentMenu,#modelMenu{bottom:calc(100% + 118px)}
 body.drawer-open #voiceCall{transform:translateX(180%);opacity:0;pointer-events:none!important}
@@ -1881,7 +1881,7 @@ html[data-design="1"] .sheet .head{padding-left:56px}
 
 /* Settings title below top buttons (buttons size unchanged) */
 html[data-design="1"] .sheet .head{padding-left:0;padding-right:0;margin-top:56px;min-height:0}
-@media(min-width:1024px){html[data-design="1"] .sheet .head{margin-top:0;padding-left:60px}}
+@media(min-width:900px){html[data-design="1"] .sheet .head{margin-top:0;padding-left:60px}}
 /* Four icon buttons: inner icons same size */
 html[data-design="1"] .model-row .fetch-btn.icon-btn .ico,html[data-design="1"] .filter-btn.filter-circle .ico,html[data-design="1"] .working-circle .ico{width:18px;height:18px}
 /* Constant button size everywhere (user): all circle buttons 44x44, inner icons 18px, every section/screen */
@@ -1906,7 +1906,7 @@ html[data-design="1"] .working-circle .ico{width:18px!important;height:18px!impo
 /* Safe-area top: content never under status/notification bar (APK edge-to-edge) */
 body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:#000;z-index:90;pointer-events:none}
 html[data-design="1"] .sheet .head{margin-top:calc(56px + env(safe-area-inset-top,0px))}
-@media(min-width:1024px){html[data-design="1"] .sheet .head{margin-top:env(safe-area-inset-top,0px)}}
+@media(min-width:900px){html[data-design="1"] .sheet .head{margin-top:env(safe-area-inset-top,0px)}}
 .drawer{padding-top:calc(18px + env(safe-area-inset-top,0px))!important}
 
 /* Model picker compact clean aligned (phone+web same) */
@@ -2314,7 +2314,7 @@ function renderDrawer(){
    One view at a time on the phone (CSS hides the rest); on desktop the
    same tabs are plain section links and everything stays visible. */
 var VIEWS={chat:1,agents:1,monitor:1,mcp:1,guide:1,settings:1};
-function isPhone(){return window.matchMedia('(max-width:1023px)').matches;}
+function isPhone(){return window.matchMedia('(max-width:899px)').matches;}
 function positionTabThumb(){
   var nav=$('topNav'),thumb=$('tabThumb');
   if(!nav||!thumb)return;
@@ -7142,7 +7142,7 @@ body[data-view="chat"] #mainAgent{padding-bottom:170px}
 main#main{scroll-padding-top:calc(84px + env(safe-area-inset-top,0px))}
 .board-card{scroll-margin-top:calc(84px + env(safe-area-inset-top,0px))}
 .board-bar b{padding-right:88px}
-@media(min-width:1024px){.board-bar b{padding-right:0}}
+@media(min-width:900px){.board-bar b{padding-right:0}}
 /* Composer seam (user 2026-12-29): big composer card overlays the small
    shelf card, NO black line/gap between them, only the big card edge
    shows, shadow under the big card falls onto the shelf. Shelf tucked
@@ -7467,7 +7467,7 @@ function specToElements(spec){
 <style>
 /* DIAGRAM_LAYOUT_V2: fixed smaller window, never huge */
 .board-view{height:360px!important;max-height:360px!important}
-@media(min-width:1024px){.board-view{height:420px!important;max-height:420px!important}}
+@media(min-width:900px){.board-view{height:420px!important;max-height:420px!important}}
 </style>
 <script>
 /* DIAGRAM_LAYOUT_V2 (2026-12-29): why every model drew squeezed/tangled:
@@ -8981,9 +8981,11 @@ if(typeof agentSystemPrompt==='function'){var _pa2=agentSystemPrompt;agentSystem
 })();
 </script>
 <style>/* DESKTOP_OPTIMIZE: laptop/desktop only, mobile untouched.
+   Breakpoint 900px (not 1024): phone Chrome "Desktop site" viewport is
+   ~980px, so 1024 hid the sidebar and kept the mobile composer there.
    Desktop composer bigger: width fits content column (never overlaps
    300px sidebar), taller card, same design/seam/shelf. */
-@media(min-width:1024px){
+@media(min-width:900px){
  .app-shell{grid-template-columns:300px minmax(0,1fr)}
  html[data-design="1"] main{width:min(1180px,100%);padding:24px 32px 32px}
  html[data-design="1"] .topbar{padding:14px 24px}
