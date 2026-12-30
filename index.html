@@ -8259,5 +8259,324 @@ try{renderChatForTarget();}catch(e){}
 setTimeout(function(){hydrateDiagrams(document);},90);
 })();
 </script>
+<style>
+/* Diagram window: reference Clean Architecture Map interface, diagram only.
+   Warm dotted canvas, clean panel header, icon-only on mobile,
+   icon+name on desktop. Window is a viewpoint, never a limit. */
+.board-card{background:#F6F2E9!important;border:1px solid #D9D1C3!important;border-radius:14px!important;overflow:hidden}
+.board-view{background:radial-gradient(circle,#DDD6C7 1.1px,transparent 1.1px)!important;background-size:22px 22px!important;background-color:#F6F2E9!important}
+.d2-diag-bar{display:flex;align-items:center;gap:6px;padding:7px 10px;background:#FFFCF6;border-bottom:1px solid #D9D1C3}
+.d2-diag-bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:'Space Grotesk',Inter,sans-serif;font-size:13px;color:#141312}
+.d2-diag-bar button{display:inline-flex;align-items:center;gap:5px;background:#fff;color:#5C574F;border:1px solid #D9D1C3;border-radius:8px;min-width:32px;height:32px;padding:0 7px;cursor:pointer;font-size:12px;font-weight:600}
+.d2-diag-bar button svg{width:16px;height:16px;flex:none}
+.d2-diag-bar button span{display:none}
+.d2-diag-bar button.on{color:#B9481F;border-color:#B9481F;background:rgba(185,72,31,.08)}
+@media(min-width:760px){.d2-diag-bar button span{display:inline}}
+.board-card.d2-hand .board-view svg text{font-family:'Caveat','Comic Sans MS',cursive!important}
+.board-card.d2-nolabels .board-view svg text{opacity:.25}
+</style>
+<script>
+/* DESIGN2_WEB (2026-12-30): Design 2 architecture in web, same as app.
+   Optional tools Main chooses, never guardrails. Small task bypass:
+   Main simply does not call them. */
+/*DESIGN2_PURE_START*/
+function d2Hash(s){var h=5381;s=String(s);for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36);}
+function d2NormCards(cards){
+  return (Array.isArray(cards)?cards:[]).map(function(c,i){c=c||{};
+    return {id:String(c.id||('card'+(i+1))),title:String(c.title||c.task||c.id||('Card '+(i+1))),
+      task:String(c.task||c.title||''),owner:String(c.owner||c.agent||''),
+      depends_on:(c.depends_on||c.dependencies||c.deps||[]).map(String),
+      example:String(c.example||''),checklist:(c.checklist||[]).map(String),
+      output_schema:c.output_schema||c.schema||null,area:String(c.area||''),
+      tier:String(c.tier||''),model:String(c.model||''),effort:String(c.effort||''),
+      tools:Array.isArray(c.tools)?c.tools.map(String):null};});
+}
+function d2ValidateDag(cards){
+  var ids={},errors=[];
+  cards.forEach(function(c){if(ids[c.id])errors.push('duplicate id '+c.id);ids[c.id]=c;});
+  cards.forEach(function(c){c.depends_on.forEach(function(d){
+    if(!ids[d])errors.push(c.id+' depends on missing '+d);});});
+  var state={},cycle=[];
+  function visit(id,path){if(state[id]===2)return;if(state[id]===1){cycle.push(path.concat(id).join('->'));return;}
+    state[id]=1;(ids[id]?ids[id].depends_on:[]).forEach(function(d){if(ids[d])visit(d,path.concat(id));});state[id]=2;}
+  cards.forEach(function(c){visit(c.id,[]);});
+  if(cycle.length)errors.push('cycle '+cycle[0]);
+  return {ok:!errors.length,errors:errors,ids:ids};
+}
+function d2ReadyCards(cards,done){
+  return cards.filter(function(c){return !done[c.id]&&c.depends_on.every(function(d){return done[d];});});
+}
+function d2CriticalPath(cards){
+  var byId={},memo={};cards.forEach(function(c){byId[c.id]=c;});
+  function depth(id){if(memo[id]!=null)return memo[id];memo[id]=0;
+    var d=byId[id]?byId[id].depends_on.filter(function(x){return byId[x];}):[];
+    return memo[id]=d.length?1+Math.max.apply(null,d.map(depth)):1;}
+  return cards.length?Math.max.apply(null,cards.map(function(c){return depth(c.id);})):0;
+}
+function d2CheckOutput(card,text){
+  var fails=[];
+  if(!String(text||'').trim())fails.push('empty output');
+  (card.checklist||[]).forEach(function(item){
+    var key=String(item).replace(/^(must|should|include|contains?)\s+/i,'').trim().toLowerCase();
+    if(key.length>2&&String(text).toLowerCase().indexOf(key)<0)fails.push('checklist missing: '+item);});
+  if(card.output_schema&&typeof card.output_schema==='object'){
+    var keys=Array.isArray(card.output_schema)?card.output_schema:Object.keys(card.output_schema);
+    var parsed=null;try{parsed=JSON.parse(String(text).replace(/^```json|```$/gm,''));}catch(e){}
+    if(keys.length&&!parsed)fails.push('output is not JSON for schema keys '+keys.join(','));
+    else keys.forEach(function(k){if(parsed&&!(k in parsed))fails.push('schema key missing: '+k);});}
+  return {ok:!fails.length,fails:fails};
+}
+/*DESIGN2_PURE_END*/
+(function(){
+var D2_KEY='multi-agent-design2';
+function d2Load(){try{return JSON.parse(localStorage.getItem(D2_KEY)||'{}');}catch(e){return{};}}
+function d2Save(s){try{localStorage.setItem(D2_KEY,JSON.stringify(s));}catch(e){}}
+var d2State=d2Load();
+d2State.stats=d2State.stats||{plans:0,runs:0,cards:0,cardsOk:0,cardsFail:0,retries:0,escalations:0,cacheHits:0,cacheMisses:0,tokensApprox:0,ms:0};
+d2State.cache=d2State.cache||{};
+var d2LastPlan=null;
+function d2CacheGet(k){var v=d2State.cache[k];if(v){d2State.stats.cacheHits++;}else d2State.stats.cacheMisses++;return v||null;}
+function d2CacheSet(k,v){d2State.cache[k]=v;var keys=Object.keys(d2State.cache);
+  while(keys.length>64){delete d2State.cache[keys.shift()];}d2Save(d2State);}
+var CARD_SCHEMA={type:'object',properties:{
+  id:{type:'string'},title:{type:'string'},task:{type:'string'},
+  owner:{type:'string',description:'Employee name who owns this card'},
+  depends_on:{type:'array',items:{type:'string'}},
+  example:{type:'string',description:'Example of good output'},
+  checklist:{type:'array',items:{type:'string'}},
+  output_schema:{type:'object',description:'Keys the JSON output must carry, if any'},
+  area:{type:'string',description:'Area lock name; same-area cards never run together'},
+  tier:{type:'string',enum:['Fast','Power','Specialist']},
+  model:{type:'string',description:'Per-task model override only; never changes saved agent'},
+  effort:{type:'string',enum:['Low','Medium','High','Max']},
+  tools:{type:'array',items:{type:'string'},description:'Scoped tool allow-list for this card'}},
+  required:['id','task']};
+var PLAN_PIPELINE={name:'plan_pipeline',
+  description:'Design 2 Dealer/Splitter (optional tool, your choice): split big work into a DAG of Contract Pack cards (owner, dependencies, example, checklist, output schema), validate cycle/missing/duplicate, get ready cards + critical path. Small work needs none of this.',
+  params:{type:'object',properties:{goal:{type:'string'},
+    cards:{type:'array',items:CARD_SCHEMA}},required:['cards']}};
+var RUN_PIPELINE={name:'run_pipeline',
+  description:'Design 2 Guard/Router+Checker (optional tool, your choice): run Contract Pack cards on their owners in dependency order, parallel cap, area locks, watchdog, budget/circuit breaker, exact-hash cache, deterministic checker with targeted retry (max 2, Power escalation once), labelled merge. Provider errors surface clearly, never quality-retried. Per-card model/effort override never changes saved agent/picker; your override wins.',
+  params:{type:'object',properties:{goal:{type:'string'},
+    cards:{type:'array',items:CARD_SCHEMA},
+    parallel:{type:'number',description:'Parallel cap 1-8, default 6'},
+    watchdog_ms:{type:'number'},budget_tokens:{type:'number'},
+    power_model:{type:'string',description:'Model for one Power escalation'}},
+    required:[]}};
+var REBALANCE={name:'rebalance_suggest',
+  description:'Design 2 Rebalancer (suggest-only): look at real Monitor/pipeline numbers and suggest load/model changes. Nothing changes without the user approving.',
+  params:{type:'object',properties:{},required:[]}};
+if(typeof MAIN_TOOLS!=='undefined')MAIN_TOOLS.push(PLAN_PIPELINE,RUN_PIPELINE,REBALANCE);
+function planPipeline(args){
+  args=args||{};var cards=d2NormCards(args.cards);
+  if(!cards.length)return Promise.resolve('plan_pipeline needs cards[].');
+  var v=d2ValidateDag(cards);
+  d2LastPlan={goal:String(args.goal||''),cards:cards,at:Date.now()};
+  d2State.stats.plans++;d2Save(d2State);
+  return Promise.resolve(JSON.stringify({goal:d2LastPlan.goal,valid:v.ok,errors:v.errors,
+    ready:d2ReadyCards(cards,{}).map(function(c){return c.id;}),
+    criticalPath:d2CriticalPath(cards),cards:cards},null,1));
+}
+function tierClone(worker,card,args,escalate){
+  var clone=Object.assign({},worker);
+  /* per-task override only; saved agent/picker untouched, Main override wins */
+  if(card.model)clone.model=card.model;
+  if(EFFORTS.indexOf(card.effort)>=0)clone.effort=card.effort;
+  if(card.tier==='Fast'&&!card.effort)clone.effort='Low';
+  if(card.tier==='Power'&&!card.effort)clone.effort='High';
+  if(escalate){clone.effort='Max';if(args.power_model)clone.model=args.power_model;}
+  return clone;
+}
+function runCard(card,args,depResults,thinkingEl){
+  var worker=findEmployee(card.owner)||agents.filter(function(a){return !a.leader&&isConnected(a);})[0];
+  if(!worker)return Promise.resolve({id:card.id,ok:false,providerError:false,
+    text:'No connected employee for owner "'+card.owner+'".'});
+  var depText=card.depends_on.map(function(d){return '--- '+d+' ---\n'+(depResults[d]||'');}).join('\n');
+  var prompt=card.task+(card.example?'\nExample of good output:\n'+card.example:'')
+    +(card.checklist.length?'\nChecklist:\n- '+card.checklist.join('\n- '):'')
+    +(depText?'\nDependency results:\n'+depText:'');
+  var cacheKey=d2Hash(worker.name+'|'+prompt);
+  var cached=d2CacheGet(cacheKey);
+  if(cached)return Promise.resolve({id:card.id,ok:true,cached:true,text:cached});
+  var tools=EMPLOYEE_TOOLS;
+  if(card.tools)tools=EMPLOYEE_TOOLS.filter(function(t){return card.tools.indexOf(t.name)>=0;});
+  var line=thinkingEl?addActivity(worker.name,card.title,thinkingEl):null;
+  function attempt(n,escalate,feedback){
+    var clone=tierClone(worker,card,args,escalate);
+    var watchdog=Math.max(5000,Number(args.watchdog_ms)||180000);
+    var work=callWithTools(clone,agentSystemPrompt(worker),
+      [{role:'user',content:prompt+(feedback?'\nChecker feedback, fix exactly this:\n'+feedback:'')}],
+      tools,function(t){
+        return t.name==='use_chatbot'?useChatbot(worker,t.args&&t.args.prompt)
+          :t.name==='mcp_call'?mcpCallTool(t.args)
+          :t.name==='draw_diagram'?drawDiagramTool(t.args)
+          :t.name==='draw_chart'?drawChartTool(t.args)
+          :t.name.indexOf('board_')===0?boardTool(t.name,t.args)
+          :Promise.resolve('Unknown tool '+t.name+'.');},10);
+    var timed=Promise.race([work,new Promise(function(_,rej){
+      setTimeout(function(){rej(new Error('watchdog: card '+card.id+' exceeded '+watchdog+'ms'));},watchdog);})]);
+    return timed.then(function(text){
+      var check=d2CheckOutput(card,text);
+      if(check.ok){d2CacheSet(cacheKey,text);
+        if(line){line.classList.add('is-done');line.querySelector('.arr').textContent='✓';}
+        return {id:card.id,ok:true,text:text,retries:n};}
+      if(n<2){d2State.stats.retries++;d2Save(d2State);
+        return attempt(n+1,false,check.fails.join('\n'));}
+      if(!escalate){d2State.stats.escalations++;d2Save(d2State);
+        return attempt(n,true,check.fails.join('\n'));}
+      if(line)line.querySelector('.arr').textContent='✕';
+      return {id:card.id,ok:false,providerError:false,retries:n,
+        text:'Checker failed after retries+escalation: '+check.fails.join('; ')+'\nLast output:\n'+text};
+    }).catch(function(err){
+      /* provider/watchdog errors surface, never quality-retried */
+      if(line)line.querySelector('.arr').textContent='✕';
+      return {id:card.id,ok:false,providerError:true,retries:n,
+        text:worker.name+' could not do it: '+(err&&err.message?err.message:'network error')};
+    });
+  }
+  return attempt(0,false,'');
+}
+function runPipeline(args,thinkingEl){
+  args=args||{};
+  var cards=d2NormCards(args.cards&&args.cards.length?args.cards:(d2LastPlan?d2LastPlan.cards:[]));
+  if(!cards.length)return Promise.resolve('run_pipeline needs cards[] (or call plan_pipeline first).');
+  var v=d2ValidateDag(cards);
+  if(!v.ok)return Promise.resolve('Invalid DAG, nothing run: '+v.errors.join('; '));
+  var cap=Math.max(1,Math.min(8,Number(args.parallel)||6));
+  var budget=Number(args.budget_tokens)||0,started=Date.now();
+  var done={},results={},providerFails=0,queue=cards.slice();
+  d2State.stats.runs++;d2Save(d2State);
+  function wave(){
+    if(providerFails>=3)return Promise.resolve('circuit-breaker');
+    var ready=d2ReadyCards(queue.filter(function(c){return !done[c.id];}),done);
+    if(!ready.length)return Promise.resolve(
+      queue.every(function(c){return done[c.id];})?'done':'blocked');
+    /* queue in batches of 20, parallel cap, area locks */
+    var batch=[],areas={};
+    ready.slice(0,20).forEach(function(c){
+      if(batch.length>=cap)return;
+      if(c.area&&areas[c.area])return;
+      if(c.area)areas[c.area]=1;batch.push(c);});
+    if(budget&&d2State.stats.tokensApprox>budget)
+      return Promise.resolve('budget');
+    return Promise.all(batch.map(function(c){
+      return runCard(c,args,results,thinkingEl).then(function(r){
+        done[c.id]=1;results[c.id]=r.text;
+        d2State.stats.cards++;d2State.stats.ms+=Date.now()-started;
+        d2State.stats.tokensApprox+=Math.ceil(String(r.text).length/4);
+        if(r.ok)d2State.stats.cardsOk++;else d2State.stats.cardsFail++;
+        if(r.providerError)providerFails++;
+        d2Save(d2State);return r;});
+    })).then(wave);
+  }
+  return wave().then(function(how){
+    var merged=cards.map(function(c){
+      return '## '+c.id+' — '+c.title+(done[c.id]?'':' (not run: '+how+')')
+        +'\n'+(results[c.id]||'');}).join('\n\n');
+    return 'Pipeline '+how+' in '+Math.round((Date.now()-started)/1000)+'s, '
+      +cards.filter(function(c){return done[c.id];}).length+'/'+cards.length+' cards.\n\n'+merged;
+  });
+}
+function rebalanceSuggest(){
+  var s=d2State.stats,sug=[];
+  agents.filter(function(a){return !a.leader;}).forEach(function(a){
+    var st=statsOf(a);
+    if(st.calls>=5&&st.ok/st.calls<0.6)sug.push(a.name+': only '+Math.round(st.ok/st.calls*100)+'% calls ok — consider a more reliable model (suggestion only).');
+    if(st.tasks>=5&&st.taskMs/Math.max(1,st.tasksOk)>120000)sug.push(a.name+': slow tasks — consider Fast tier for simple cards (suggestion only).');});
+  if(s.cards&&s.retries>s.cards)sug.push('Checker retries ('+s.retries+') exceed cards ('+s.cards+') — tighten Contract Pack examples/checklists (suggestion only).');
+  if(!sug.length)sug.push('No rebalance suggested from real numbers yet (pipeline cards '+s.cards+', cache hits '+s.cacheHits+').');
+  return Promise.resolve(sug.join('\n'));
+}
+window.__design2={planPipeline:planPipeline,runPipeline:runPipeline,
+  rebalanceSuggest:rebalanceSuggest,stats:function(){return d2State.stats;},
+  clearCache:function(){d2State.cache={};d2Save(d2State);}};
+var _prevCallMain=callMainAgent;
+callMainAgent=function(thinkingEl,voiceCall){
+  var leader=agents[0];
+  return callWithTools(leader,mainSystemPrompt(voiceCall),chatHistory.slice(voiceCall?-30:-20),
+    MAIN_TOOLS,function(t){
+      if(t.name==='plan_pipeline')return planPipeline(t.args);
+      if(t.name==='run_pipeline')return runPipeline(t.args,thinkingEl);
+      if(t.name==='rebalance_suggest')return rebalanceSuggest();
+      if(t.name==='give_task_to_agent')return giveTaskToAgent(t.args.agent,t.args.task,thinkingEl);
+      if(t.name==='create_employee')return createEmployee(t.args,thinkingEl);
+      if(t.name==='update_employee')return updateEmployee(t.args);
+      if(t.name==='site_access')return siteAccess(t.args);
+      if(t.name==='mcp_call')return mcpCallTool(t.args);
+      if(t.name==='draw_diagram')return drawDiagramTool(t.args);
+      if(t.name==='draw_chart')return drawChartTool(t.args);
+      if(t.name.indexOf('board_')===0)return boardTool(t.name,t.args);
+      return Promise.resolve('Unknown tool '+t.name+'.');
+    },10).then(function(text){
+      if(!text)throw new Error('the model returned an empty reply');
+      return text;});
+};
+var D2_INFO='Design 2 access (optional tools, your choice, never rules): plan_pipeline splits big work into DAG Contract Pack cards; run_pipeline runs them on employees (parallel cap, area locks, watchdog, cache, checker retry, labelled merge); rebalance_suggest is suggest-only. Small work: just do it or give_task_to_agent directly. '
+ +'Diagram window: draw_diagram shows in the clean in-chat diagram window; the window is only a viewpoint, the diagram itself can be any size, no viewport limit. When the user asks for a diagram, use draw_diagram instead of mermaid/ASCII text.';
+var _prevMainPrompt2=mainSystemPrompt;
+mainSystemPrompt=function(voiceCall){return _prevMainPrompt2(voiceCall)+'\n'+D2_INFO;};
+/* Monitor: real pipeline telemetry + rebalancer, honest zero */
+if(typeof monitorHTML==='function'){
+  var _prevMonitor=monitorHTML;
+  monitorHTML=function(){
+    var s=d2State.stats;
+    var strip='<section class="panel"><div class="eyebrow">Design 2 pipeline</div>'
+      +'<div class="mon-tiles">'
+      +'<div class="mon-tile"><small>Plans / runs</small><b>'+s.plans+' / '+s.runs+'</b></div>'
+      +'<div class="mon-tile"><small>Cards ok / fail</small><b>'+s.cardsOk+' / '+s.cardsFail+'</b></div>'
+      +'<div class="mon-tile"><small>Retries / escalations</small><b>'+s.retries+' / '+s.escalations+'</b></div>'
+      +'<div class="mon-tile"><small>Cache hits / misses</small><b>'+s.cacheHits+' / '+s.cacheMisses+'</b></div>'
+      +'</div>'+(s.cards?'':'<p class="test-empty">No pipeline cards run yet — honest zero. Main can use plan_pipeline/run_pipeline for big work.</p>')
+      +'<div class="mon-note" id="d2Rebalance"></div></section>';
+    setTimeout(function(){var el=document.getElementById('d2Rebalance');
+      if(el)rebalanceSuggest().then(function(t){el.textContent='Rebalancer: '+t;});},0);
+    return _prevMonitor()+strip;};
+}
+/* Diagram window header: font/labels/return/lens, clean icons */
+var D2_ICONS={
+ font:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20L12 4l7 16M7.5 14h9"/></svg>',
+ labels:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8" cy="8" r="1.6"/></svg>',
+ ret:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14L4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14h-3"/></svg>',
+ lens:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M11 8v6M8 11h6"/></svg>'};
+if(typeof mountConnectedCard==='function'){
+  var _prevMount=mountConnectedCard;
+  mountConnectedCard=function(card,spec){
+    _prevMount(card,spec);
+    var bar=document.createElement('div');bar.className='d2-diag-bar';
+    bar.innerHTML='<b>'+esc(spec.title||'Diagram')+'</b>'
+      +[['font','Font'],['labels','Labels'],['ret','Return'],['lens','Lens']].map(function(b){
+        return '<button type="button" data-d2="'+b[0]+'" title="'+b[1]+'" aria-label="'+b[1]+'">'
+          +D2_ICONS[b[0]]+'<span>'+b[1]+'</span></button>';}).join('');
+    card.insertBefore(bar,card.firstChild);
+    bar.addEventListener('click',function(e){
+      var b=e.target.closest('[data-d2]');if(!b)return;
+      var view=card.querySelector('.board-view'),pan=card.querySelector('.board-pan');
+      if(b.dataset.d2==='font'){card.classList.toggle('d2-hand');b.classList.toggle('on');}
+      if(b.dataset.d2==='labels'){card.classList.toggle('d2-nolabels');b.classList.toggle('on');}
+      if(b.dataset.d2==='ret'&&view){view.scrollLeft=0;view.scrollTop=0;
+        if(pan)pan.style.transform='';delete view.dataset.userMoved;}
+      if(b.dataset.d2==='lens'&&pan){var on=b.classList.toggle('on');
+        pan.style.transform=on?'scale(1.6)':'';pan.style.transformOrigin='top left';}
+    });
+  };
+}
+/* Mermaid fallback: raw mermaid / ASCII dump renders as diagram, not text */
+if(typeof fmtText==='function'){
+  var _prevFmt=fmtText;
+  fmtText=function(s){
+    var out=String(s);
+    if(!/```/.test(out)&&/(^|\n)\s*(?:`?mermaid\s*\n)?\s*(flowchart|graph)\s+(TD|TB|LR|RL|BT)\b/.test(out)){
+      var m=out.match(/(?:`?mermaid\s*\n)?((?:flowchart|graph)\s+(?:TD|TB|LR|RL|BT)[\s\S]*?)(?=\n#{1,3}\s|\nSame diagram|\nCurrently|\nWant me|$)/);
+      if(m){var code=m[1].replace(/\n\s*style\s+.*$/gm,'').trim();
+        out=out.replace(m[0],'```mermaid\n'+code+'\n```')
+          .replace(/#{0,3}\s*Same diagram in plain text:[\s\S]*?(?=\n\*\*Currently|\nCurrently|\nWant me|$)/,'');}
+    }
+    return _prevFmt(out);
+  };
+}
+try{renderChatForTarget();}catch(e){}
+setTimeout(function(){hydrateDiagrams(document);},90);
+})();
+</script>
 </body>
 </html>
