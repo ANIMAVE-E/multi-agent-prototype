@@ -7213,7 +7213,7 @@ function specToElements(spec){
 .rich-preview .pv-fallback{padding:14px;color:#A1A1AA;font-size:13px}
 .board-view::-webkit-scrollbar{display:none;width:0;height:0}
 .board-view:active{cursor:grabbing}
-.board-pan{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+.board-pan{position:absolute;left:0;top:0;transform-origin:0 0}
 </style>
 <script>
 /* BOARD_PAN_V3 delegated: document capture handlers, state on the view
@@ -7230,7 +7230,16 @@ function specToElements(spec){
   }
   function apply(view){
     var st=state(view),pan=view.querySelector('.board-pan');
-    if(pan)pan.style.transform='translate('+st.tx+'px,'+st.ty+'px) scale('+st.scale+')';
+    if(pan){/* SHARP ZOOM: resize SVG geometry (viewBox), never CSS scale
+       (scale rasterizes text/shapes -> blur/pixel distort on pinch) */
+      if(!pan.dataset.baseW){pan.dataset.baseW=pan.offsetWidth||parseFloat(pan.style.width)||0;
+        pan.dataset.baseH=pan.offsetHeight||parseFloat(pan.style.height)||0;}
+      var bw=+pan.dataset.baseW,bh=+pan.dataset.baseH,svg=pan.querySelector('svg');
+      if(bw&&bh){pan.style.width=(bw*st.scale)+'px';pan.style.height=(bh*st.scale)+'px';
+        if(svg){if(!svg.getAttribute('viewBox'))svg.setAttribute('viewBox','0 0 '+bw+' '+bh);
+          svg.setAttribute('preserveAspectRatio','none');
+          svg.style.width=(bw*st.scale)+'px';svg.style.height=(bh*st.scale)+'px';}}
+      pan.style.transform='translate('+st.tx+'px,'+st.ty+'px)';}
     view.dataset.transform='translate('+Math.round(st.tx)+','+Math.round(st.ty)+') scale('+st.scale.toFixed(3)+')';
     view.dataset.zoom=Math.round(st.scale*100)+'%';
   }
@@ -7524,17 +7533,22 @@ if(typeof DRAW_DIAGRAM!=='undefined')
 function centreViews(root){
   (root||document).querySelectorAll('.board-view').forEach(function(view){
     var pan=view.querySelector('.board-pan');if(!pan)return;
-    var h=pan.offsetHeight,vh=view.clientHeight||360;
+    var h=+(pan.dataset.baseH||pan.offsetHeight),vh=view.clientHeight||360;
     pan.style.marginTop=(h&&h<vh?Math.round((vh-h)/2):0)+'px';
     /* initial fit: whole diagram visible centred in fixed window once;
        user then pans/pinch-zooms 10%-1000% freely (never refit) */
-    if(h>vh&&!view.dataset.fitDone&&pan.offsetWidth){
+    if(h>vh&&!view.dataset.fitDone&&(pan.dataset.baseW||pan.offsetWidth)){
       view.dataset.fitDone='1';
       var k=Math.max(0.1,Math.min(1,vh/h));
       if(view._pan){view._pan.scale=k;
-        view._pan.tx=Math.round((view.clientWidth-pan.offsetWidth*k)/2);
+        view._pan.tx=Math.round((view.clientWidth-(+pan.dataset.baseW||pan.offsetWidth)*k)/2);
         view._pan.ty=0;}
-      pan.style.transform='translate('+Math.round((view.clientWidth-pan.offsetWidth*k)/2)+'px,0px) scale('+k+')';
+      pan.dataset.baseW=pan.dataset.baseW||pan.offsetWidth;pan.dataset.baseH=pan.dataset.baseH||pan.offsetHeight;
+      var _bw=+pan.dataset.baseW,_bh=+pan.dataset.baseH,_svg=pan.querySelector('svg');
+      pan.style.width=(_bw*k)+'px';pan.style.height=(_bh*k)+'px';
+      if(_svg){if(!_svg.getAttribute('viewBox'))_svg.setAttribute('viewBox','0 0 '+_bw+' '+_bh);
+        _svg.setAttribute('preserveAspectRatio','none');_svg.style.width=(_bw*k)+'px';_svg.style.height=(_bh*k)+'px';}
+      pan.style.transform='translate('+Math.round((view.clientWidth-_bw*k)/2)+'px,0px)';
       view.dataset.zoom=Math.round(k*100)+'%';}});}
 centreViews(document);
 if(window.MutationObserver)new MutationObserver(function(){centreViews(document);})
@@ -7987,14 +8001,21 @@ function fitViews(root){
   (root||document).querySelectorAll('.board-view').forEach(function(view){
     var pan=view.querySelector('.board-pan');if(!pan||!pan.offsetWidth||!pan.offsetHeight)return;
     var vw=view.clientWidth,vh=view.clientHeight||360;if(!vw)return;
-    var sig=pan.offsetWidth+'x'+pan.offsetHeight+'@'+vw+'x'+vh;
+    var bw=+(pan.dataset.baseW||pan.offsetWidth),bh=+(pan.dataset.baseH||pan.offsetHeight);
+    var sig=bw+'x'+bh+'@'+vw+'x'+vh;
     if(view.dataset.fitSig===sig||view.dataset.userMoved)return;
     view.dataset.fitSig=sig;view.dataset.fitDone='1';
     pan.style.marginTop='0px';
-    var k=Math.max(0.1,Math.min(1,(vw-32)/pan.offsetWidth,(vh-32)/pan.offsetHeight));
-    var tx=Math.round((vw-pan.offsetWidth*k)/2),ty=Math.round((vh-pan.offsetHeight*k)/2);
+    var k=Math.max(0.1,Math.min(1,(vw-32)/bw,(vh-32)/bh));
+    var tx=Math.round((vw-bw*k)/2),ty=Math.round((vh-bh*k)/2);
     if(view._pan){view._pan.scale=k;view._pan.tx=tx;view._pan.ty=ty;}
-    pan.style.transform='translate('+tx+'px,'+ty+'px) scale('+k+')';
+    pan.dataset.baseW=bw;pan.dataset.baseH=bh;
+    pan.style.width=(bw*k)+'px';pan.style.height=(bh*k)+'px';
+    var svg=pan.querySelector('svg');
+    if(svg){if(!svg.getAttribute('viewBox'))svg.setAttribute('viewBox','0 0 '+bw+' '+bh);
+      svg.setAttribute('preserveAspectRatio','none');
+      svg.style.width=(bw*k)+'px';svg.style.height=(bh*k)+'px';}
+    pan.style.transform='translate('+tx+'px,'+ty+'px)';
     view.dataset.transform='translate('+tx+','+ty+') scale('+k.toFixed(3)+')';
     view.dataset.zoom=Math.round(k*100)+'%';});
 }
@@ -8554,9 +8575,15 @@ if(typeof mountConnectedCard==='function'){
       if(b.dataset.d2==='font'){card.classList.toggle('d2-hand');b.classList.toggle('on');}
       if(b.dataset.d2==='labels'){card.classList.toggle('d2-nolabels');b.classList.toggle('on');}
       if(b.dataset.d2==='ret'&&view){view.scrollLeft=0;view.scrollTop=0;
-        if(pan)pan.style.transform='';delete view.dataset.userMoved;}
-      if(b.dataset.d2==='lens'&&pan){var on=b.classList.toggle('on');
-        pan.style.transform=on?'scale(1.6)':'';pan.style.transformOrigin='top left';}
+        delete view.dataset.userMoved;delete view.dataset.fitSig;delete view.dataset.fitDone;}
+      if(b.dataset.d2==='lens'&&pan&&view){var on=b.classList.toggle('on');
+        if(view._pan){view._pan.scale=on?1.6:1;view._pan.tx=0;view._pan.ty=0;
+          var bw=+(pan.dataset.baseW||pan.offsetWidth),bh=+(pan.dataset.baseH||pan.offsetHeight),k=view._pan.scale,svg=pan.querySelector('svg');
+          pan.dataset.baseW=bw;pan.dataset.baseH=bh;
+          pan.style.width=(bw*k)+'px';pan.style.height=(bh*k)+'px';
+          if(svg){if(!svg.getAttribute('viewBox'))svg.setAttribute('viewBox','0 0 '+bw+' '+bh);
+            svg.setAttribute('preserveAspectRatio','none');svg.style.width=(bw*k)+'px';svg.style.height=(bh*k)+'px';}
+          pan.style.transform='translate(0px,0px)';}}
     });
   };
 }
@@ -8578,5 +8605,36 @@ try{renderChatForTarget();}catch(e){}
 setTimeout(function(){hydrateDiagrams(document);},90);
 })();
 </script>
+<style>
+/* DIAGRAM_THEME_SHARP (2026-12-30): dark app = dark diagram variant;
+   light/white mode = reference Clean Architecture Map colours.
+   Letters/edges high contrast both. Vector geometry zoom (no raster). */
+.board-card{background:#0B0B10!important;border:1px solid #27272A!important}
+.board-view{background:radial-gradient(circle,#26262E 1.1px,transparent 1.1px)!important;background-size:22px 22px!important;background-color:#0B0B10!important}
+.d2-diag-bar{background:#111116;border-bottom:1px solid #27272A}
+.d2-diag-bar b{color:#F5F5F7}
+.d2-diag-bar button{background:#18181F;color:#A1A1AA;border-color:#27272A}
+.d2-diag-bar button.on{color:#FBBF24;border-color:#FBBF24;background:rgba(251,191,36,.1)}
+.board-view svg text[fill="#FFFFFF"]{fill:#F5F5F7}
+.board-view svg text[fill="#A1A1AA"]{fill:#A1A1AA}
+.board-view svg text[fill="#E4E4E7"]{fill:#E4E4E7}
+.board-view svg text[fill="#141412"]{fill:#141412}
+.board-view svg text[fill="#FDE68A"]{fill:#FDE68A;stroke:#0B0B10}
+.board-view svg path[stroke="#E4E4E7"]{stroke:#D4D4D8}
+.board-view svg{shape-rendering:geometricPrecision;text-rendering:optimizeLegibility}
+@media (prefers-color-scheme:light){
+.board-card{background:#F6F2E9!important;border:1px solid #D9D1C3!important}
+.board-view{background:radial-gradient(circle,#DDD6C7 1.1px,transparent 1.1px)!important;background-size:22px 22px!important;background-color:#F6F2E9!important}
+.d2-diag-bar{background:#FFFCF6;border-bottom:1px solid #D9D1C3}
+.d2-diag-bar b{color:#141312}
+.d2-diag-bar button{background:#fff;color:#5C574F;border-color:#D9D1C3}
+.d2-diag-bar button.on{color:#B9481F;border-color:#B9481F;background:rgba(185,72,31,.08)}
+.board-view svg text[fill="#FFFFFF"]{fill:#141312}
+.board-view svg text[fill="#A1A1AA"]{fill:#5C574F}
+.board-view svg text[fill="#E4E4E7"]{fill:#3F3A33}
+.board-view svg text[fill="#FDE68A"]{fill:#B9481F;stroke:#F6F2E9}
+.board-view svg path[stroke="#E4E4E7"]{stroke:#5C574F}
+}
+</style>
 </body>
 </html>
