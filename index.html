@@ -3661,7 +3661,16 @@ function callModel(agent,system,messages,withTool,opts){
     delete body.reasoning_effort;
     return attempt();
   });}
-  return (typeof archBackoffTry==='function'?archBackoffTry(tryOnce,agent,opts,0):tryOnce()).then(function(out){
+  function tryChecked(){return tryOnce().then(function(out){
+    /* Empty reply (200 but no text, no tool call) on slow/flaky networks
+       is transient: retry bounded with backoff, same model, no fallback.
+       Ping/test calls (maxTokens) keep their single-shot timing. */
+    if(!(opts&&opts.maxTokens)&&!String(out.text||'').trim()
+        &&!(out.toolCalls&&out.toolCalls.length)){
+      var e=new Error('the model returned an empty reply');
+      e.emptyReply=true;throw e;}
+    return out;});}
+  return (typeof archBackoffTry==='function'?archBackoffTry(tryChecked,agent,opts,0):tryChecked()).then(function(out){
     var st=statsOf(agent);st.calls++;st.ok++;st.ms+=Date.now()-callStarted;st.lastAt=Date.now();
     if(out.usage){st.tokIn+=out.usage.tokIn;st.tokOut+=out.usage.tokOut;}
     if(typeof appendEvent==='function'){
@@ -4189,6 +4198,19 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
          pasted key, not the network and not Meta being unreachable. */
       detail='the API key contains a character that cannot be sent in a request header (usually a smart quote, bullet or hidden character from copying)';
       hint='Open settings and re-paste the plain key itself, then retry.';
+    }else if(err&&err.emptyReply){
+      detail='the model returned an empty reply'
+        +(err.retries?' even after '+err.retries+' automatic '
+          +(err.retries===1?'retry':'retries')+' on the same model':'');
+      hint='This is usually a slow/flaky network or a provider hiccup, not your key. '
+        +'Tap Retry — for long agent work, connect the VM workspace (Leader Settings) '
+        +'so the run continues on the backend even if this browser network drops.';
+    }else if(err&&!err.status&&err.retries){
+      hint='The browser could not reach '+(leader.provider||'the provider')
+        +' even after '+err.retries+' automatic '+(err.retries===1?'retry':'retries')
+        +' (slow network or CORS block) — that does not mean your key is wrong. '
+        +'Tap Retry when the network is steadier; long agent work runs safer on the '
+        +'VM backend (Leader Settings, Workspace) where a browser network drop cannot kill it.';
     }else if(err&&err.status===429){
       hint='This is a rate limit / quota limit on this model + key, not a wrong key. Wait for the time above and tap Retry, or open settings and switch to a Flash model (much higher free quota) and retry.';
     }else hint=(err&&err.status)
@@ -9964,11 +9986,12 @@ function archBackoffDecision(err,attempt){attempt=Number(attempt)||0;
   if(!err||attempt>=2)return {retry:false,delayMs:0,reason:'attempts done'};
   var status=Number(err.status)||0;
   var network=!status&&!err.isTimeout;
-  if(status!==429&&status!==503&&!network)
-    return {retry:false,delayMs:0,reason:'not 429/503/network pre-response'};
-  var delay=Number(err.retryAfterMs)||(500*Math.pow(2,attempt));
+  if(!err.emptyReply&&status!==429&&status!==503&&!network)
+    return {retry:false,delayMs:0,reason:'not 429/503/network/empty-reply'};
+  var delay=Number(err.retryAfterMs)||(1500*Math.pow(2,attempt));
   return {retry:true,delayMs:Math.min(10000,Math.max(0,delay)),
-    reason:status?('HTTP '+status):'network error pre-response'};}
+    reason:err.emptyReply?'model returned an empty reply'
+      :status?('HTTP '+status):'network error pre-response'};}
 function archCapacity(hardware,override){var o=Number(override);
   if(o>0)return Math.max(1,Math.floor(o));
   var h=Number(hardware);return h>0?Math.max(1,Math.floor(h)):4;}
@@ -10313,8 +10336,9 @@ function gate(agent,messages){
 function backoffTry(fn,agent,opts,attempt){
   return fn().catch(function(err){
     var d=archBackoffDecision(err,attempt);
-    if(!d.retry)throw err;
-    if(opts&&opts.deadlineAt&&Date.now()+d.delayMs>opts.deadlineAt)throw err;
+    if(!d.retry){err.retries=attempt;throw err;}
+    if(opts&&opts.deadlineAt&&Date.now()+d.delayMs>opts.deadlineAt){
+      err.retries=attempt;throw err;}
     appendEvent('provider_backoff',agent?agent.name:'agent',
       d.reason+'; retry '+(attempt+1)+' in '+d.delayMs+'ms; same model/provider '+(agent?agent.model:''));
     return new Promise(function(res){setTimeout(res,d.delayMs);})
@@ -11730,6 +11754,16 @@ function needsBackendRun(text){
   var t=String(text||'').trim().toLowerCase();
   if(!t)return false;
   if(/\b(vm|backend|workspace|employee|employees|delegate|delegation|team of|spawn)\b/.test(t))return true;
+  /* Long agent work belongs on the VM backend: a browser network drop
+     must not kill it. Repo/audit/review/codebase work and work addressed
+     to a named employee route backend when a workspace is configured. */
+  if(/\b(repo|repository|codebase|audit|review|refactor|migrate|upgrade)\b[^.]{0,80}\b(code|repo|repository|project|app|website|files?|everything|all)\b/.test(t))return true;
+  if(/\b(audit|review|check|scan|analyse|analyze|inspect)\b[^.]{0,40}\b(repo|repository|codebase|project)\b/.test(t))return true;
+  try{
+    var named=(typeof agents!=='undefined'?agents:[]).filter(function(a){
+      return !a.leader&&a.name&&t.indexOf(String(a.name).toLowerCase())>=0;})[0];
+    if(named&&/\b(do|build|make|create|fix|check|review|audit|write|run|test|work|task|complete|finish)\b/.test(t))return true;
+  }catch(e){}
   if(/\b(build|create|make|develop|implement|code|program|script|deploy|fix|debug|refactor|generate|design)\b[^.]{0,80}\b(website|web ?site|web ?page|app|application|project|file|folder|dashboard|page|api|server|bot|game|tool|ui|interface|html|css|javascript|python|code)\b/.test(t))return true;
   if(/\b(run|execute|install|test|check|write|edit|update|delete|rename|move|copy)\b[^.]{0,60}\b(file|folder|project|command|script|code|tests?|server|website|app)\b/.test(t))return true;
   if(t.length>700&&/\b(build|create|make|task|work|project|website|app|file|code|research|analyse|analyze|plan)\b/.test(t))return true;

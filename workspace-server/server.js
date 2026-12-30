@@ -1400,6 +1400,18 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
           reason: 'provider/network error surfaced as-is (no fallback)' });
       throw e;
     }
+    /* Empty reply (no text, no tool call) is transient on flaky provider
+       networks: bounded retry, same model, no silent fallback. */
+    for (let emptyTry = 0; !String(out.text || '').trim()
+        && !(out.toolCalls && out.toolCalls.length) && emptyTry < 2; emptyTry++) {
+      const wait = 1500 * Math.pow(2, emptyTry);
+      runEvent(run, 'provider_backoff', agent.name,
+        'model returned an empty reply; retry ' + (emptyTry + 1)
+        + ' in ' + wait + 'ms; same model/provider ' + (agent.model || ''));
+      await new Promise((res) => setTimeout(res, wait));
+      out = await callProvider(agent, system, messages,
+        withTools ? tools : [], run.id);
+    }
     const chosen = (out.toolCalls || []).map((t) => t.name);
     runEvent(run, 'model_call', agent.name,
       chosen.length ? 'decided to call ' + chosen.join(', ')

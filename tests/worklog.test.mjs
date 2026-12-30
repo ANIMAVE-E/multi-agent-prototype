@@ -84,5 +84,20 @@ for(const s of ["'model_call'","'tool_done'",'wlFilesFromArgs','wlArgsSummary',
   ok('server wired: '+s,server.includes(s));
 ok('reset-stats tap handler not blocked by React',!html.includes('if(window.React&&window.ReactDOM)return; /* React onClick owns it */')&&html.includes('statsResetNote'));
 ok('composer marker untouched',html.includes('composer (exact card)'));
+
+// empty/network failure: bounded backoff retry, same model, honest end message
+const archPure=html.split('/*ARCH_PURE_START*/')[1].split('/*ARCH_PURE_END*/')[0];
+const A=new Function(archPure+';return{archBackoffDecision};')();
+ok('empty reply retried',A.archBackoffDecision({emptyReply:true},0).retry);
+ok('empty reply bounded at 2',!A.archBackoffDecision({emptyReply:true},2).retry);
+ok('network retried with backoff',A.archBackoffDecision({message:'Failed to fetch'},1).delayMs===3000);
+ok('auth still not retried',!A.archBackoffDecision({status:401},0).retry);
+for(const s of ['e.emptyReply=true','err.retries=attempt',
+  'even after ','automatic ','connect the VM workspace',
+  'Long agent work belongs on the VM backend','named employee'])
+  ok('retry wired: '+s,html.includes(s)||s==='named employee'&&html.includes('work addressed'));
+ok('server empty-reply retry',server.includes('provider_backoff')
+  &&server.includes('empty reply; retry'));
+
 console.log(fails?fails+' FAIL':'ALL PASS');
 process.exit(fails?1:0);
