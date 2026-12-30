@@ -128,7 +128,7 @@ try{
   ok('web token device-only storage',html.includes("multi-agent-github"));
   ok('github logo 20px in chip + static fallback',
     html.includes('#shelfGithub svg{flex:0 0 auto;display:block;width:20px;height:20px}')
-    && (html.match(/width="20" height="20" viewBox="0 0 24 24"/g)||[]).length>=2);
+    && (html.match(/width="20" height="20" viewBox="0 0 16 16"/g)||[]).length>=2);
   ok('paste repo link field + clone',html.includes('id="ghRepoLink"')
     &&html.includes('id="ghCloneLink"')&&html.includes('function parseRepoLink'));
   ok('connected repo stored + leader informed',html.includes('multi-agent-connected-repo')
