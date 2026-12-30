@@ -31,9 +31,9 @@ class AppUpdateManagerTest {
     }
 
     @Test
-    fun updateVersionUrl_matchesExpectedGithubRawEndpoint() {
+    fun updateVersionUrl_matchesExpectedNoCacheEndpoint() {
         assertEquals(
-            "https://raw.githubusercontent.com/ANIMAVE-E/multi-agent-prototype/main/app-update/version.json",
+            "https://multi-agent-prototype.vercel.app/app-update/version.json",
             AppUpdateManager.UPDATE_VERSION_URL
         )
     }

@@ -60,8 +60,12 @@ class AppUpdateManager(
 
     suspend fun checkForUpdates(currentVersionCode: Int): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
+            // Cache-buster: raw.githubusercontent serves version.json with
+            // Cache-Control max-age=300, so a check right after an OTA push
+            // can read the previous version and wrongly say "latest".
+            val separator = if (versionUrl.contains('?')) "&" else "?"
             val request = Request.Builder()
-                .url(versionUrl)
+                .url("$versionUrl${separator}t=${System.currentTimeMillis()}")
                 .header("Accept", "application/json")
                 .header("Cache-Control", "no-cache")
                 .header("User-Agent", "MultiAgent-Android/${BuildConfig.VERSION_NAME}")
@@ -234,7 +238,9 @@ class AppUpdateManager(
     }
 
     companion object {
+        // Vercel serves this with Cache-Control: no-cache, must-revalidate,
+        // unlike raw.githubusercontent (max-age=300 CDN cache).
         const val UPDATE_VERSION_URL =
-            "https://raw.githubusercontent.com/ANIMAVE-E/multi-agent-prototype/main/app-update/version.json"
+            "https://multi-agent-prototype.vercel.app/app-update/version.json"
     }
 }
