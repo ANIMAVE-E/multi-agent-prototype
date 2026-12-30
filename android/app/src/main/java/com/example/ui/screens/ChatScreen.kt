@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import android.view.MotionEvent
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.provider.OpenableColumns
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
@@ -104,6 +106,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.offset
@@ -1408,6 +1412,7 @@ private data class DiagramEdgeVisual(
 private fun CodePreviewCard(block: CodeBlock, title: String = "", modifier: Modifier = Modifier) {
     val semantic = MultiAgentThemeTokens.semantic
     var showPreview by remember(block.code) { mutableStateOf(true) }
+    var fullScreen by remember(block.code) { mutableStateOf(false) }
     val previewLines = remember(block.code) { previewLinesFromCode(block.code) }
     Surface(
         shape = RoundedCornerShape(14.dp), color = semantic.inputContainer,
@@ -1431,6 +1436,10 @@ private fun CodePreviewCard(block: CodeBlock, title: String = "", modifier: Modi
                         .background(if (semantic.isDark) Color.White.copy(alpha = 0.08f) else semantic.pillContainer)
                         .padding(2.dp)
                 ) {
+                    IconButton(onClick = { fullScreen = true }, modifier = Modifier.size(34.dp).testTag("code_preview_fullscreen")) {
+                        Icon(Icons.Outlined.OpenInFull, contentDescription = "Full screen preview",
+                            tint = semantic.textSecondary, modifier = Modifier.size(17.dp))
+                    }
                     IconButton(onClick = { showPreview = true }, modifier = Modifier.size(34.dp).testTag("code_preview_toggle")) {
                         Icon(Icons.Outlined.Visibility, contentDescription = "Preview",
                             tint = if (showPreview) semantic.textPrimary else semantic.textSecondary, modifier = Modifier.size(18.dp))
@@ -1447,22 +1456,7 @@ private fun CodePreviewCard(block: CodeBlock, title: String = "", modifier: Modi
                 // Real rendered web page preview inside the card. This is a
                 // preview surface for agent-generated page code only; the app
                 // UI itself is fully native Compose.
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            webViewClient = WebViewClient()
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = false
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.loadWithOverviewMode = true
-                            settings.useWideViewPort = true
-                            setBackgroundColor(android.graphics.Color.WHITE)
-                        }
-                    },
-                    update = { wv -> wv.loadDataWithBaseURL(null, previewHtml, "text/html", "utf-8", null) },
-                    modifier = Modifier.fillMaxWidth().height(380.dp).testTag("code_preview_web")
-                )
+                WebPreviewSurface(previewHtml, Modifier.fillMaxWidth().height(380.dp).testTag("code_preview_web"))
             } else if (showPreview) {
                 Column(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 360.dp)
@@ -1503,6 +1497,76 @@ private fun CodePreviewCard(block: CodeBlock, title: String = "", modifier: Modi
             }
         }
     }
+    if (fullScreen) {
+        val previewHtml = remember(block.code, block.language) { buildPreviewHtml(block) }
+        Dialog(onDismissRequest = { fullScreen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(title.ifBlank { block.language.ifBlank { "Preview" } },
+                            color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { fullScreen = false }, modifier = Modifier.size(40.dp).testTag("code_preview_fullscreen_close")) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Close full screen", tint = Color.Black, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    if (previewHtml.isNotBlank()) {
+                        WebPreviewSurface(previewHtml, Modifier.fillMaxWidth().weight(1f).testTag("code_preview_web_full"))
+                    } else {
+                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                            Text(block.code, color = Color.Black, fontSize = 12.sp, fontFamily = JetBrainsMonoFamily)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Agent-generated page preview surface. Drag/scroll/zoom work inside the
+ * card: touch is not stolen by the chat list, pinch zoom is enabled, and
+ * the page loads once (recomposition must not reset scroll position). */
+@Composable
+private fun WebPreviewSurface(previewHtml: String, modifier: Modifier = Modifier) {
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                webViewClient = WebViewClient()
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.loadWithOverviewMode = true
+                settings.useWideViewPort = true
+                settings.setSupportZoom(true)
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                isVerticalScrollBarEnabled = true
+                isHorizontalScrollBarEnabled = true
+                isNestedScrollingEnabled = true
+                setBackgroundColor(android.graphics.Color.WHITE)
+                setOnTouchListener { v, e ->
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    false
+                }
+            }
+        },
+        update = { wv ->
+            if (wv.tag != previewHtml) {
+                wv.tag = previewHtml
+                wv.loadDataWithBaseURL(null, previewHtml, "text/html", "utf-8", null)
+            }
+        },
+        onRelease = { wv -> wv.stopLoading(); wv.destroy() },
+        modifier = modifier
+    )
 }
 
 @Composable
