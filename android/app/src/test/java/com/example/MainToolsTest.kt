@@ -24,7 +24,7 @@ class MainToolsTest {
   var call=0; val payloads=mutableListOf<JSONObject>()
   val mock=OkHttpClient.Builder().addInterceptor(Interceptor{chain->
    val req=chain.request(); val buf=Buffer(); req.body?.writeTo(buf); payloads.add(JSONObject(buf.readUtf8())); call++
-   val body=if(call==1) """{"output":[{"type":"function_call","call_id":"c1","name":"create_employee","arguments":"{\"name\":\"Nova\",\"persona\":\"helper\"}"}],"usage":{"input_tokens":5,"output_tokens":5}}"""
+   val body=if(call==1) """{"output":[{"type":"function_call","call_id":"c1","name":"create_employee","arguments":"{\"name\":\"Nova\",\"role\":\"Researcher\",\"model\":\"muse-spark-1.1\",\"effort\":\"Low\",\"persona\":\"helper\"}"}],"usage":{"input_tokens":5,"output_tokens":5}}"""
     else """{"output_text":"Created Nova.","output":[{"type":"message","content":[{"type":"output_text","text":"Created Nova."}]}],"usage":{"input_tokens":5,"output_tokens":5}}"""
    Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(body.toResponseBody("application/json".toMediaType())).build()
   }).build()
@@ -34,7 +34,7 @@ class MainToolsTest {
   val thread=ChatThreadEntity("t1","New chat",main.id,1L,1L); db.chatDao().upsertThread(thread)
   val out=repo.sendMessageWithDelegation(thread,main,listOf(main),"create one employee")
   val tools=payloads[0].getJSONArray("tools"); val names=(0 until tools.length()).map{tools.getJSONObject(it).getString("name")}
-  assertTrue(names.containsAll(listOf("create_employee","update_employee","delete_employee","give_task_to_agent","plan_pipeline","run_pipeline","site_access","show_output","draw_diagram","draw_chart","mcp_call")))
+  assertTrue(names.containsAll(listOf("create_employee","update_employee","delete_employee","give_task_to_agent","inspect_run","continue_run","create_artifact","publish_artifact","site_access","show_output","draw_diagram","draw_chart","mcp_call","app_action")))
   assertEquals("auto",payloads[0].getString("tool_choice"))
   assertTrue(db.agentDao().getAll().any{it.name=="Nova" && !it.isLeader})
   assertEquals("Created Nova.",out.replyMessage.content)
@@ -59,7 +59,8 @@ class MainToolsTest {
   val thread=ChatThreadEntity("t2","New chat",alex.id,1L,1L); db.chatDao().upsertThread(thread)
   val out=repo.sendMessageWithDelegation(thread,alex,listOf(alex),"draw the dia gram")
   val tools=payloads[0].getJSONArray("tools"); val names=(0 until tools.length()).map{tools.getJSONObject(it).getString("name")}
-  assertTrue(names.containsAll(listOf("draw_diagram","show_output","draw_chart","mcp_call","app_action")))
+  assertTrue(names.containsAll(listOf("draw_diagram","show_output","draw_chart","mcp_call","create_artifact")))
+  assertFalse(names.contains("app_action"))
   assertFalse(names.contains("create_employee"))
   assertTrue(payloads[0].toString().contains("dia gram"))
   assertNotNull(out.replyMessage.diagramJson)

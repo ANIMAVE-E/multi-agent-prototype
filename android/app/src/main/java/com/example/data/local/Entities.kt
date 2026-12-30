@@ -161,3 +161,32 @@ data class McpServerEntity(
     val isBoardConnector: Boolean = false,
     val boardSurface: String = "Web board"
 )
+
+@Entity(tableName = "artifacts", indices = [Index("threadId"), Index("visibility")])
+data class ArtifactEntity(
+    @PrimaryKey val id: String,
+    val threadId: String,
+    val type: String,
+    val title: String = "",
+    val content: String,
+    val path: String = "",
+    val version: Int = 1,
+    val provenance: String = "",
+    val visibility: String = "internal", // internal | published
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Entity(tableName = "run_traces", indices = [Index("runId"), Index("threadId")])
+data class RunTraceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val runId: String,
+    val threadId: String,
+    val stepIndex: Int,
+    val actor: String,
+    val action: String,
+    val status: String,
+    val detail: String = "",
+    val tokens: Int = 0,
+    val createdAt: Long
+)

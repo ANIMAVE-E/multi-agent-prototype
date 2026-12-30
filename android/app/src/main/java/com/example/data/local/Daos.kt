@@ -185,3 +185,27 @@ interface PipelineRunDao {
     @Query("DELETE FROM pipeline_runs")
     suspend fun clearAll()
 }
+
+@Dao
+interface ArtifactDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(artifact: ArtifactEntity)
+    @Query("SELECT * FROM artifacts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ArtifactEntity?
+    @Query("SELECT * FROM artifacts WHERE threadId = :threadId ORDER BY createdAt DESC")
+    suspend fun getByThread(threadId: String): List<ArtifactEntity>
+    @Query("DELETE FROM artifacts")
+    suspend fun clearAll()
+}
+
+@Dao
+interface RunTraceDao {
+    @Insert
+    suspend fun insert(step: RunTraceEntity)
+    @Query("SELECT * FROM run_traces WHERE runId = :runId ORDER BY stepIndex ASC")
+    suspend fun getByRun(runId: String): List<RunTraceEntity>
+    @Query("SELECT * FROM run_traces WHERE threadId = :threadId ORDER BY createdAt DESC LIMIT 1")
+    suspend fun latestForThread(threadId: String): RunTraceEntity?
+    @Query("DELETE FROM run_traces")
+    suspend fun clearAll()
+}

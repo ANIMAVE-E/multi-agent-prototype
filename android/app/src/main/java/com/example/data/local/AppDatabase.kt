@@ -16,9 +16,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ChatMessageEntity::class,
         TelemetryEventEntity::class,
         McpServerEntity::class,
-        PipelineRunEntity::class
+        PipelineRunEntity::class,
+        ArtifactEntity::class,
+        RunTraceEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -28,6 +30,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun telemetryDao(): TelemetryDao
     abstract fun mcpDao(): McpDao
     abstract fun pipelineRunDao(): PipelineRunDao
+    abstract fun artifactDao(): ArtifactDao
+    abstract fun runTraceDao(): RunTraceDao
 
     companion object {
         @Volatile
@@ -71,6 +75,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS artifacts (id TEXT NOT NULL PRIMARY KEY, threadId TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL, path TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, provenance TEXT NOT NULL DEFAULT '', visibility TEXT NOT NULL DEFAULT 'internal', createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_artifacts_threadId ON artifacts (threadId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_artifacts_visibility ON artifacts (visibility)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS run_traces (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, runId TEXT NOT NULL, threadId TEXT NOT NULL, stepIndex INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', tokens INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_run_traces_runId ON run_traces (runId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_run_traces_threadId ON run_traces (threadId)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -78,7 +93,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "multi_agent_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

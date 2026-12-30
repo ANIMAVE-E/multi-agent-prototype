@@ -7,7 +7,9 @@ import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatThreadEntity
 import com.example.data.local.McpServerEntity
 import com.example.data.local.ModelEntryEntity
+import com.example.data.local.ArtifactEntity
 import com.example.data.local.PipelineRunEntity
+import com.example.data.local.RunTraceEntity
 import com.example.data.local.TelemetryEventEntity
 import com.example.data.network.AgentToolDefinition
 import com.example.data.network.ChatCompletionResult
@@ -326,23 +328,27 @@ class MultiAgentRepository(
     }
 
     internal fun mainAgentTools(): List<AgentToolDefinition> = listOf(
-        AgentToolDefinition("create_employee","Create a new Employee agent in this app. Use when user asks to create/add an employee. Defaults inherit Leader provider/model/key if not given.", """{"type":"object","properties":{"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["name"]}"""),
-        AgentToolDefinition("update_employee","Update an existing Employee (name/persona/context/provider/model/effort/chatbotLink).", """{"type":"object","properties":{"employee":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"chatbotLink":{"type":"string"}},"required":["employee"]}"""),
-        AgentToolDefinition("delete_employee","Delete an Employee by name. Leader cannot be deleted.", """{"type":"object","properties":{"employee":{"type":"string"}},"required":["employee"]}"""),
-        AgentToolDefinition("give_task_to_agent","Assign a single task directly to a configured Employee.", """{"type":"object","properties":{"employee":{"type":"string"},"task":{"type":"string"},"tier":{"type":"string","enum":["FAST","POWER","SPECIALIST"]},"modelOverride":{"type":"string"},"effortOverride":{"type":"string"}},"required":["employee","task"]}"""),
-        AgentToolDefinition("plan_pipeline","Split work into DAG Contract Packs and validate dependencies/cycles/critical path.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}}},"required":["tasks"]}"""),
-        AgentToolDefinition("run_pipeline","Execute a validated DAG pipeline in parallel with locks, checker retries, cache.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""),
-        AgentToolDefinition("site_access","Read full app access information: agents (keys masked), models, MCP servers, threads.", """{"type":"object","properties":{},"required":[]}"""),
-        AgentToolDefinition("show_output","Show output in the universal in-chat window: diagram/chart/table/code/html/react/image/video. For kind=diagram, content is node/edge lines (see draw_diagram); arrow-chain/mermaid text in chat does not render, this tool does. For a web page/website/landing page/UI page request, call this with kind=html and content = one complete self-contained HTML file (inline CSS+JS) in the same turn; that renders a real live preview card with Preview/Code toggle. kind=react with a full component also renders. Code dumped in chat text or describing a page does not create a page. The window is only a viewpoint: output can be any size, user pans/zooms 10-1000%, nothing is fitted or cut.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
-        AgentToolDefinition("draw_diagram","Draw a diagram in the in-chat diagram window. Content format: one node/edge per line, e.g. A[Title|detail line] -->|wire label| B{Decision?} and B --> C[Next|detail]. Rich cards with title+detail, labelled wires, diamond for decisions. The window is only a viewpoint, never a limit: draw freely at full scale, however big, any direction; user pans/zooms 10-1000%. Use whenever user asks draw/make/show diagram/flowchart/architecture, including misspellings like 'dia gram'. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render; never claim rendered in output window without calling this tool.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
-        AgentToolDefinition("draw_chart","Draw a chart in the in-chat output window. Content: label:value lines.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
-        AgentToolDefinition("app_action","Control the app itself: delete_chat (current or threadId), new_chat, clear_chat, clear_diagram, clear_chart, clear_output (remove diagram/chart/output window card from this chat, text stays), open_section (chat/employees/monitor/mcp/guide), open_settings (employee name or main), set_own_model, set_own_effort.", """{"type":"object","properties":{"action":{"type":"string","enum":["delete_chat","new_chat","clear_chat","clear_diagram","clear_chart","clear_output","open_section","open_settings","set_own_model","set_own_effort"]},"threadId":{"type":"string"},"section":{"type":"string"},"employee":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"}},"required":["action"]}"""),
+        AgentToolDefinition("create_employee","Create a new Employee agent. name, role, model and effort are required choices; provider/baseUrl/persona/context/chatbotLink are optional data. Same-provider key inheritance is a runtime fact.", """{"type":"object","properties":{"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["name","role","model","effort"]}"""),
+        AgentToolDefinition("update_employee","Update an existing Employee (name/role/persona/context/provider/model/effort/chatbotLink).", """{"type":"object","properties":{"employee":{"type":"string"},"name":{"type":"string"},"role":{"type":"string"},"persona":{"type":"string"},"context":{"type":"string"},"provider":{"type":"string"},"baseUrl":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string","enum":["Low","Medium","High","Max"]},"chatbotLink":{"type":"string"}},"required":["employee"]}"""),
+        AgentToolDefinition("delete_employee","Delete an Employee by name. Leader deletion is not available. confirm=true records user consent.", """{"type":"object","properties":{"employee":{"type":"string"},"confirm":{"type":"boolean"}},"required":["employee"]}"""),
+        AgentToolDefinition("give_task_to_agent","Assign a task to a configured Employee. Result returns with an internal artifact_id. max_steps bounds the run.", """{"type":"object","properties":{"employee":{"type":"string"},"task":{"type":"string"},"modelOverride":{"type":"string"},"effortOverride":{"type":"string"},"max_steps":{"type":"integer"}},"required":["employee","task"]}"""),
+        AgentToolDefinition("inspect_run","Read the recorded step trace for a run_id (latest run in this chat when omitted).", """{"type":"object","properties":{"run_id":{"type":"string"}},"required":[]}"""),
+        AgentToolDefinition("continue_run","Load a previous run trace by run_id so work continues from recorded state.", """{"type":"object","properties":{"run_id":{"type":"string"}},"required":["run_id"]}"""),
+        AgentToolDefinition("create_artifact","Store an artifact (type/title/content). Visibility internal is Leader-visible; published is user-visible.", """{"type":"object","properties":{"type":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"visibility":{"type":"string","enum":["internal","published"]}},"required":["type","content"]}"""),
+        AgentToolDefinition("publish_artifact","Publish an internal artifact by artifact_id; its content renders as the in-chat card, unchanged.", """{"type":"object","properties":{"artifact_id":{"type":"string"}},"required":["artifact_id"]}"""),
+        AgentToolDefinition("plan_pipeline","Optional: validate a DAG of Contract Packs (dependencies/cycles/critical path).", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}}},"required":["tasks"]}"""),
+        AgentToolDefinition("run_pipeline","Optional: execute a validated DAG pipeline in parallel with checker/cache.", """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"owner":{"type":"string"},"instruction":{"type":"string"}}}},"maxConcurrency":{"type":"integer"},"tokenBudget":{"type":"integer"}},"required":[]}"""),
+        AgentToolDefinition("site_access","Read app access data: agents with model datasheets and full persona (keys masked), artifacts, runs, MCP servers, threads, limits.", """{"type":"object","properties":{},"required":[]}"""),
+        AgentToolDefinition("show_output","Render output in the in-chat window and store it as a published artifact. kind=html with a complete self-contained HTML file, or kind=react with a full component, renders a Preview/Code card. kind=diagram content is node/edge lines. The window is a viewpoint: any size, pan/zoom 10-1000%.", """{"type":"object","properties":{"kind":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"url":{"type":"string"}},"required":["kind","content"]}"""),
+        AgentToolDefinition("draw_diagram","Render a diagram card. Content format: one node/edge per line, e.g. A[Title|detail] -->|label| B{Decision?}. 'dia gram' is a diagram request spelling. Text diagrams are text; this function renders the card. Window is a viewpoint, pan/zoom 10-1000%.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
+        AgentToolDefinition("draw_chart","Render a chart card. Content: label:value lines.", """{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"}},"required":["content"]}"""),
+        AgentToolDefinition("app_action","App actions: delete_chat/new_chat/clear_chat (confirm=true records user consent for delete/clear), clear_diagram/clear_chart/clear_output, open_section, open_settings, set_own_model, set_own_effort.", """{"type":"object","properties":{"action":{"type":"string","enum":["delete_chat","new_chat","clear_chat","clear_diagram","clear_chart","clear_output","open_section","open_settings","set_own_model","set_own_effort"]},"threadId":{"type":"string"},"section":{"type":"string"},"employee":{"type":"string"},"model":{"type":"string"},"effort":{"type":"string"},"confirm":{"type":"boolean"}},"required":["action"]}"""),
         AgentToolDefinition("mcp_call","Call a tool on a connected MCP server.", """{"type":"object","properties":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object","properties":{}}},"required":["server","tool"]}""")
     )
 
-    /** Employees get the same output tools as Main (draw/show), not Leader-only tools. */
+    /** Employees: output + internal artifacts + MCP. No app_action, no Leader tools. */
     internal fun employeeTools(): List<AgentToolDefinition> =
-        mainAgentTools().filter { it.name in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "app_action") }
+        mainAgentTools().filter { it.name in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact") }
 
     internal fun buildTurnsForRequest(
         activeAgent: AgentEntity,
@@ -354,41 +360,10 @@ class MultiAgentRepository(
     ): List<SimpleChatTurn> {
         val turns = mutableListOf<SimpleChatTurn>()
 
-        // Rule-free system turn: strictly Identity + Access information only
         val systemContent = if (activeAgent.isLeader) {
-            val identity = "Identity: ${activeAgent.name} (${activeAgent.role}, provider: ${activeAgent.provider}, model: ${activeAgent.selectedModel.ifBlank { "unset" }})."
-            val empAccess = if (configuredEmployees.isNotEmpty()) {
-                val roster = configuredEmployees.joinToString("; ") { emp ->
-                    val extras = buildList {
-                        add(emp.role)
-                        add("model: ${emp.selectedModel}")
-                        add("effort: ${emp.thinkingEffort}")
-                        if (emp.persona.isNotBlank()) add("persona: ${emp.persona.take(60)}")
-                        if (emp.customContext.isNotBlank()) add("context: ${emp.customContext.take(60)}")
-                        if (emp.chatbotLink.isNotBlank()) add("chatbot: configured")
-                    }.joinToString(", ")
-                    "${emp.name} ($extras)"
-                }
-                "Access: Configured employees: $roster. Tools available to you in this session: create_employee, update_employee, delete_employee, give_task_to_agent, plan_pipeline, run_pipeline, site_access, show_output, draw_diagram, draw_chart, mcp_call, app_action. You can create employees yourself with create_employee."
-            } else {
-                "Access: Direct endpoint (${activeAgent.provider}); no employees configured. Tools available to you in this session: create_employee, update_employee, delete_employee, give_task_to_agent, plan_pipeline, run_pipeline, site_access, show_output, draw_diagram, draw_chart, mcp_call, app_action. You can create employees yourself with create_employee."
-            }
-            val mcpAccess = if (enabledMcpServers.isNotEmpty()) {
-                val mcpList = enabledMcpServers.joinToString("; ") {
-                    "${it.name} (${it.discoveredToolsPreview.ifBlank { it.transport }})"
-                }
-                " MCP: $mcpList."
-            } else ""
-            "$identity\n$empAccess$mcpAccess\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - draw_diagram with node/edge content renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWeb page function: when the user asks to create/make/build a web page, website, landing page, React page or UI page, show_output with kind=html and content as one complete self-contained HTML file (inline CSS and JS), or kind=react with the full component, renders the real page in a preview card with Preview/Code icon toggle. Code text in chat alone renders as a code card. Page design is independent of this app: its colours, layout and style belong to the page topic, separate from the app interface.\nWork information: For very big work, work is usually done by splitting it into parts, giving parts to employees in parallel where independent, checking each part, and merging into one final result. Small work is usually done directly. This is information about how work is done here."
+            AgentRuntime.leaderManifest(activeAgent, configuredEmployees, enabledMcpServers)
         } else {
-            buildString {
-                append("Identity: ${activeAgent.name} (${activeAgent.role}, provider: ${activeAgent.provider}, model: ${activeAgent.selectedModel.ifBlank { "unset" }}).")
-                append("\nAccess: Leader is $leaderName.")
-                if (activeAgent.persona.isNotBlank()) append(" Persona: ${activeAgent.persona.trim()}.")
-                if (activeAgent.customContext.isNotBlank()) append(" Context: ${activeAgent.customContext.trim()}.")
-                append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - draw_diagram with node/edge content renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWeb page function: when the user asks to create/make/build a web page, website, landing page, React page or UI page, show_output with kind=html and content as one complete self-contained HTML file (inline CSS and JS), or kind=react with the full component, renders the real page in a preview card with Preview/Code icon toggle. Code text in chat alone renders as a code card. Page design is independent of this app: its colours, layout and style belong to the page topic, separate from the app interface.")
-                append("\nTools available to you in this session: draw_diagram, show_output, draw_chart, mcp_call, app_action (clear_diagram/clear_chart/clear_output removes the diagram/chart/output window from this chat).")
-            }
+            AgentRuntime.employeeManifest(activeAgent, leaderName)
         }
 
         if (systemContent.isNotBlank()) {
@@ -481,6 +456,15 @@ class MultiAgentRepository(
         ).toMutableList()
 
         val toolsToOffer = if (activeAgent.isLeader) mainAgentTools() else employeeTools()
+        val runId = "run-" + UUID.randomUUID().toString().take(8)
+        var traceStep = 0
+        suspend fun trace(actor: String, action: String, status: String, detail: String = "", tokens: Int = 0) {
+            traceStep++
+            runCatching { db.runTraceDao().insert(RunTraceEntity(runId = runId, threadId = thread.id,
+                stepIndex = traceStep, actor = actor, action = action, status = status,
+                detail = detail.take(300), tokens = tokens, createdAt = System.currentTimeMillis())) }
+        }
+        trace(activeAgent.name, "run_start", "started", safePrompt.take(120))
 
         val primaryRes = client.sendChatCompletion(
             agent = activeAgent,
@@ -530,7 +514,13 @@ class MultiAgentRepository(
         run {
             var lastValidatedPlan: PlanValidationResult? = null
             var round = 0
-            while (round < 6) {
+            while (round < AgentRuntime.MAX_STEPS) {
+                AgentRuntime.limitError(0, round + 1, totalPromptTok + totalCompletionTok)?.let { limitMsg ->
+                    trace(activeAgent.name, "limit", "stopped", limitMsg)
+                    finalContent = (finalContent.ifBlank { "Run paused." }) + "\n\n[$limitMsg · run_id=$runId · continue_run available]"
+                    round = AgentRuntime.MAX_STEPS
+                }
+                if (round >= AgentRuntime.MAX_STEPS) break
                 val nativeTools = currentRes.toolCalls
                 val textTool = if (nativeTools.isEmpty()) extractTextToolCall(currentRes.content) else null
                 val pendingTools = if (nativeTools.isNotEmpty()) nativeTools else listOfNotNull(textTool)
@@ -584,8 +574,9 @@ class MultiAgentRepository(
 
                 var lastToolMergedSummary: String? = null
                 for (toolReq in pendingTools) {
+                    trace(activeAgent.name, toolReq.name, "called")
                     val toolOutput: String = if (!activeAgent.isLeader &&
-                        toolReq.name.trim().lowercase() !in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "app_action")
+                        toolReq.name.trim().lowercase() !in setOf("draw_diagram", "show_output", "draw_chart", "mcp_call", "create_artifact")
                     ) {
                         JSONObject().put("error", "Tool '${toolReq.name}' is not available to Employees").toString()
                     } else when (toolReq.name.trim().lowercase()) {
@@ -600,7 +591,7 @@ class MultiAgentRepository(
                                 .ifBlank { args.optString("prompt") }
                             val modelOverride = args.optString("modelOverride").trim().ifBlank { null }
                             val effortOverride = args.optString("effortOverride").trim().ifBlank { null }
-                            val tier = ModelTier.fromStringOrNull(args.optString("tier"))
+                            val maxSteps = args.optInt("max_steps", AgentRuntime.MAX_STEPS).coerceIn(1, AgentRuntime.MAX_STEPS)
                             val targetEmp = PipelinePlanner.resolveOwnerAgent(targetName, configuredEmployees)
 
                             if (targetEmp == null) {
@@ -614,7 +605,7 @@ class MultiAgentRepository(
                                     taskText = taskText,
                                     modelOverride = modelOverride,
                                     effortOverride = effortOverride,
-                                    tier = tier,
+                                    tier = null,
                                     allModels = allModelsSnapshot
                                 )
                                 totalPromptTok += empOutcome.promptTokens
@@ -630,8 +621,19 @@ class MultiAgentRepository(
                                         webpageJsonFromReply(empOutcome.content)?.let { diagramJson = it }
                                     }
                                     delegationSummary = "Delegated to ${targetEmp.name} · ${empOutcome.latencyMs}ms"
+                                    val artType = webpageJsonFromReply(empOutcome.content)?.let { JSONObject(it).optString("kind", "text") } ?: "text"
+                                    val artContent = webpageJsonFromReply(empOutcome.content)?.let { JSONObject(it).optString("content") } ?: empOutcome.content
+                                    val artifact = ArtifactEntity(id = "art-" + UUID.randomUUID().toString().take(8),
+                                        threadId = thread.id, type = artType, title = targetEmp.name + " result",
+                                        content = artContent, provenance = targetEmp.name + "/" + empOutcome.effectiveModel,
+                                        visibility = "internal", createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
+                                    runCatching { db.artifactDao().upsert(artifact) }
+                                    trace(targetEmp.name, "artifact_internal", "stored", artifact.id)
                                     JSONObject()
                                         .put("success", true)
+                                        .put("artifact_id", artifact.id)
+                                        .put("artifact_visibility", "internal")
+                                        .put("max_steps", maxSteps)
                                         .put("employee", targetEmp.name)
                                         .put("model", empOutcome.effectiveModel)
                                         .put("viaChatbot", empOutcome.viaChatbot)
@@ -662,7 +664,51 @@ class MultiAgentRepository(
                                     .put("url", argsObj.optString("url"))
                                     .toString()
                             }
-                            JSONObject().put("success", true).put("shown", argsObj.optString("kind", "diagram")).toString()
+                            val shownKind = argsObj.optString("kind", "diagram")
+                            val artifact = ArtifactEntity(id = "art-" + UUID.randomUUID().toString().take(8),
+                                threadId = thread.id, type = shownKind, title = argsObj.optString("title"),
+                                content = argsObj.optString("content"), provenance = activeAgent.name,
+                                visibility = "published", createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
+                            runCatching { db.artifactDao().upsert(artifact) }
+                            JSONObject().put("success", true).put("shown", shownKind).put("artifact_id", artifact.id).toString()
+                        }
+
+                        "inspect_run", "continue_run" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val rid = a.optString("run_id").trim().ifBlank {
+                                db.runTraceDao().latestForThread(thread.id)?.runId ?: runId
+                            }
+                            val steps = db.runTraceDao().getByRun(rid)
+                            if (steps.isEmpty()) JSONObject().put("success", false).put("error", "run not found: $rid").toString()
+                            else JSONObject(AgentRuntime.traceJson(rid, steps)).put("success", true)
+                                .put("mode", if (toolReq.name == "continue_run") "continue" else "inspect").toString()
+                        }
+
+                        "create_artifact" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val visibility = if (activeAgent.isLeader) a.optString("visibility", "internal") else "internal"
+                            val artifact = ArtifactEntity(id = "art-" + UUID.randomUUID().toString().take(8),
+                                threadId = thread.id, type = a.optString("type", "text"), title = a.optString("title"),
+                                content = a.optString("content"), provenance = activeAgent.name,
+                                visibility = visibility, createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
+                            db.artifactDao().upsert(artifact)
+                            if (visibility == "published") diagramJson = AgentRuntime.publishedCardJson(artifact)
+                            JSONObject(AgentRuntime.artifactJson(artifact)).put("success", true).toString()
+                        }
+
+                        "publish_artifact" -> {
+                            val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
+                            val artifact = db.artifactDao().getById(a.optString("artifact_id").trim())
+                            if (artifact == null) JSONObject().put("success", false).put("error", "artifact not found").toString()
+                            else {
+                                val published = artifact.copy(visibility = "published", updatedAt = System.currentTimeMillis())
+                                db.artifactDao().upsert(published)
+                                diagramJson = if (published.type == "diagram") {
+                                    MermaidDiagram.diagramJsonFromToolContent(published.content, published.title)
+                                        ?: AgentRuntime.publishedCardJson(published)
+                                } else AgentRuntime.publishedCardJson(published)
+                                JSONObject(AgentRuntime.artifactJson(published)).put("success", true).put("published", true).toString()
+                            }
                         }
 
                         "plan_pipeline" -> {
@@ -706,7 +752,13 @@ class MultiAgentRepository(
                         "create_employee" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val allNow = db.agentDao().getAll()
-                            val empName = a.optString("name").trim().ifBlank { "Employee ${allNow.count { !it.isLeader } + 1}" }
+                            val missing = listOf("name", "role", "model", "effort").filter { a.optString(it).isBlank() }
+                            if (missing.isNotEmpty()) {
+                                JSONObject().put("success", false).put("error", "required choices missing: ${missing.joinToString(",")}").toString()
+                            } else if (AgentRuntime.limitError(allNow.count { !it.isLeader }, 0, 0) != null) {
+                                JSONObject().put("success", false).put("error", AgentRuntime.limitError(allNow.count { !it.isLeader }, 0, 0)).toString()
+                            } else {
+                            val empName = a.optString("name").trim()
                             val provider = a.optString("provider").trim().ifBlank { activeAgent.provider }
                             val preset = com.example.data.network.ProviderPresets.findByName(provider)
                             val sameProvider = provider.equals(activeAgent.provider, true)
@@ -717,15 +769,16 @@ class MultiAgentRepository(
                                 provider = preset?.name ?: provider,
                                 baseUrl = a.optString("baseUrl").trim().ifBlank { if (sameProvider) activeAgent.baseUrl else (preset?.defaultBaseUrl ?: "") },
                                 apiKey = if (sameProvider) activeAgent.apiKey else "",
-                                selectedModel = a.optString("model").trim().ifBlank { if (sameProvider) activeAgent.selectedModel else "" },
-                                thinkingEffort = a.optString("effort").trim().ifBlank { "Low" },
+                                selectedModel = a.optString("model").trim(),
+                                thinkingEffort = a.optString("effort").trim(),
                                 persona = a.optString("persona"), customContext = a.optString("context"),
                                 chatbotLink = a.optString("chatbotLink"), sortOrder = allNow.size
                             )
                             db.agentDao().upsert(entity)
                             if (entity.selectedModel.isNotBlank()) runCatching { addManualModel(entity.id, entity.selectedModel, true) }
                             delegationSummary = "Created employee ${entity.name}"
-                            JSONObject().put("success", true).put("created", entity.name).put("provider", entity.provider).put("model", entity.selectedModel).put("configured", entity.isConfigured).toString()
+                            JSONObject().put("success", true).put("created", entity.name).put("provider", entity.provider).put("model", entity.selectedModel).put("effort", entity.thinkingEffort).put("configured", entity.isConfigured).toString()
+                            }
                         }
                         "update_employee" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
@@ -749,14 +802,19 @@ class MultiAgentRepository(
                         "delete_employee" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val target = PipelinePlanner.resolveOwnerAgent(a.optString("employee"), db.agentDao().getAll().filter { !it.isLeader })
-                            if (target == null) JSONObject().put("success", false).put("error", "Employee not found").toString()
+                            if (AgentRuntime.consentRequired("delete_employee", a.optBoolean("confirm", false)))
+                                JSONObject().put("success", false).put("error", "consent_required: user confirmation needed, then confirm=true").toString()
+                            else if (target == null) JSONObject().put("success", false).put("error", "Employee not found").toString()
                             else JSONObject().put("success", deleteAgent(target.id)).put("deleted", target.name).toString()
                         }
                         "site_access" -> {
                             val agentsNow = db.agentDao().getAll()
                             val arr = org.json.JSONArray()
-                            agentsNow.forEach { ag -> arr.put(JSONObject().put("name", ag.name).put("role", ag.role).put("provider", ag.provider).put("model", ag.selectedModel).put("effort", ag.thinkingEffort).put("configured", ag.isConfigured).put("apiKey", if (ag.apiKey.isBlank()) "not set" else "set (masked)")) }
-                            JSONObject().put("agents", arr).put("mcpServers", org.json.JSONArray(enabledMcp.map { it.name })).put("threads", org.json.JSONArray(db.chatDao().observeThreadsSnapshot().map { JSONObject().put("id", it.id).put("title", it.title) })).put("currentThreadId", thread.id).put("tools", org.json.JSONArray(mainAgentTools().map { it.name })).toString()
+                            agentsNow.forEach { ag -> arr.put(JSONObject().put("name", ag.name).put("role", ag.role).put("provider", ag.provider).put("model", ag.selectedModel).put("effort", ag.thinkingEffort).put("configured", ag.isConfigured).put("datasheet", AgentRuntime.modelDatasheet(ag)).put("persona", ag.persona).put("context", ag.customContext).put("apiKey", if (ag.apiKey.isBlank()) "not set" else "set (masked)")) }
+                            val artifacts = org.json.JSONArray(db.artifactDao().getByThread(thread.id).map { JSONObject(AgentRuntime.artifactJson(it)) })
+                            JSONObject().put("agents", arr).put("artifacts", artifacts).put("run_id", runId)
+                                .put("limits", JSONObject().put("max_employees", AgentRuntime.MAX_EMPLOYEES).put("max_steps", AgentRuntime.MAX_STEPS).put("run_token_budget", AgentRuntime.RUN_TOKEN_BUDGET))
+                                .put("mcpServers", org.json.JSONArray(enabledMcp.map { it.name })).put("threads", org.json.JSONArray(db.chatDao().observeThreadsSnapshot().map { JSONObject().put("id", it.id).put("title", it.title) })).put("currentThreadId", thread.id).put("tools", org.json.JSONArray(mainAgentTools().map { it.name })).toString()
                         }
                         "draw_diagram", "draw_chart" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
@@ -778,13 +836,12 @@ class MultiAgentRepository(
                         "app_action" -> {
                             val a = runCatching { JSONObject(toolReq.argumentsJson) }.getOrNull() ?: JSONObject()
                             val act = a.optString("action")
-                            if (!activeAgent.isLeader && act !in setOf(
-                                    "clear_diagram", "clear_chart", "clear_output",
-                                    "open_section", "set_own_model", "set_own_effort"
-                                )
-                            ) {
+                            if (!activeAgent.isLeader) {
                                 JSONObject().put("success", false)
-                                    .put("error", "app_action '$act' is Leader-only").toString()
+                                    .put("error", "app_action is Leader-only").toString()
+                            } else if (AgentRuntime.consentRequired(act, a.optBoolean("confirm", false))) {
+                                JSONObject().put("success", false)
+                                    .put("error", "consent_required: user confirmation needed, then confirm=true").toString()
                             } else when (act) {
                                 "clear_diagram", "clear_chart", "clear_output" -> {
                                     val tid = a.optString("threadId").trim().ifBlank { thread.id }
@@ -908,6 +965,7 @@ class MultiAgentRepository(
             }
         }
 
+        trace(activeAgent.name, "run_finish", "completed", delegationSummary ?: "", totalPromptTok + totalCompletionTok)
         val replyMsg = ChatMessageEntity(
             id = UUID.randomUUID().toString(),
             threadId = replyThreadId.ifBlank { thread.id },
@@ -989,11 +1047,9 @@ class MultiAgentRepository(
             (chatbotAttemptsCounter.getAndIncrement() % 10 != 9)
 
         val sysPrompt = buildString {
-            append("Identity: ${resolved.name} (${resolved.role}, model: ${resolved.selectedModel}, effort: ${resolved.thinkingEffort}).\n")
-            append("Leader: $leaderName assigned this task. Result goes to $leaderName.")
-            append("\nOutput information: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - draw_diagram with node/edge content renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWeb page function: when the user asks to create/make/build a web page, website, landing page, React page or UI page, show_output with kind=html and content as one complete self-contained HTML file (inline CSS and JS), or kind=react with the full component, renders the real page in a preview card with Preview/Code icon toggle. Code text in chat alone renders as a code card. Page design is independent of this app: its colours, layout and style belong to the page topic, separate from the app interface.")
-            if (resolved.persona.isNotBlank()) append("\nPersona: ${resolved.persona.trim()}")
-            if (resolved.customContext.isNotBlank()) append("\nContext: ${resolved.customContext.trim()}")
+            append(AgentRuntime.employeeManifest(resolved, leaderName))
+            append("\nTask assignment: Leader $leaderName. Result returns as an internal artifact.")
+            append("\nOutput facts: diagrams/charts/tables/code are shown in the in-chat output window via draw_diagram/draw_chart/show_output. When the user asks to draw/make/show a diagram, flowchart or architecture map - including misspellings like 'dia gram', 'diagramm' or 'digram' - draw_diagram with node/edge content renders the diagram window. Mermaid, ASCII or arrow-chain text (A \u2192 B \u2192 C) in chat does not render as a diagram, and saying 'rendered in the output window' without calling the tool shows nothing. The window is only a viewpoint - draw freely at full scale, any size, user pans/zooms 10-1000%.\nWeb page function: when the user asks to create/make/build a web page, website, landing page, React page or UI page, show_output with kind=html and content as one complete self-contained HTML file (inline CSS and JS), or kind=react with the full component, renders the real page in a preview card with Preview/Code icon toggle. Code text in chat alone renders as a code card. Page design is independent of this app: its colours, layout and style belong to the page topic, separate from the app interface.")
         }
 
         suspend fun invoke(turns: List<SimpleChatTurn>): ChatCompletionResult {
@@ -1154,6 +1210,8 @@ class MultiAgentRepository(
         db.telemetryDao().clearAll()
         db.mcpDao().clearAll()
         db.pipelineRunDao().clearAll()
+        runCatching { db.artifactDao().clearAll() }
+        runCatching { db.runTraceDao().clearAll() }
         sharedContextCache.clear()
         db.agentDao().clearAll()
         db.agentDao().upsertAll(AppDatabase.defaultAgentSeeds())
