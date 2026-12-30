@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+const s=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+let pass=0,fail=0;const ok=(c,n)=>{c?pass++:(fail++,console.log('FAIL',n));};
+ok(s.includes('MONITOR_VM_CONSISTENCY'),'consistency css');
+ok((s.match(/mon-reset-btn/g)||[]).length>=4,'reset visible tabs+overview+agents');
+ok(s.includes('last reset'),'last reset time shown');
+ok(s.includes('vm-log-tiles')&&s.includes('Samples in log'),'vm full log compact tiles');
+ok(s.includes('full metrics history + all events'),'full log content not cut');
+ok(s.includes('#vmRefresh,#vmDownload{min-height:44px'),'refresh/download same size');
+ok(s.includes('.wl-filters{display:grid'),'filters grid');
+ok(!s.includes('id="monitor" data-mon-tab="overview"><div class="eyebrow">'),'overview hidden header gone');
+console.log(pass+' PASS, '+fail+' FAIL');process.exit(fail?1:0);

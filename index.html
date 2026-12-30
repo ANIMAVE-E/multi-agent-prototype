@@ -3001,14 +3001,12 @@ function monitorHTML(){
       +'</div></article>';
   }).join('');
   var lastReset=null;try{lastReset=localStorage.getItem('multi-agent-stats-reset-at');}catch(e){}
-  return '<section class="panel" id="monitor" data-mon-tab="overview"><div class="eyebrow">Live overview</div>'
-    +'<div class="panel-h"><h2>Monitor</h2><span class="sub">Real tracked data — nothing faked'
-    +(lastReset?' · stats reset '+esc(new Date(Number(lastReset)).toLocaleString()):'')
-    +'</span><span class="sp"></span>'
-    +'<button type="button" class="btn2" data-act="reset-stats">Reset stats</button></div>'
-    +(lastReset?'<p class="mon-note" id="statsResetNote">Stats last reset '
-      +esc(new Date(Number(lastReset)).toLocaleString())
-      +' — counters below count from then.</p>':'')
+  return '<section class="panel" id="monitor" data-mon-tab="overview">'
+    +'<div class="mon-reset-bar"><div class="mon-reset-txt"><h2>Monitor</h2>'
+    +'<span id="statsResetNote">'+(lastReset
+      ?'Stats last reset '+esc(new Date(Number(lastReset)).toLocaleString())+' — counters count from then.'
+      :'Reset stats to start a fresh measurement from zero.')+'</span></div>'
+    +'<button type="button" class="btn2 mon-reset-btn" data-act="reset-stats">Reset stats</button></div>'
     +'<div class="delegation-strip"><span>Delegation Status</span><span class="delegation-val" id="delegationVal">Leader coordinating '+(agents.length-1)+' employee'+(agents.length===2?'':'s')+'</span></div>'
     +'<div class="mon-tiles">'+tiles.map(function(t){
       return '<div class="mon-tile"><small>'+t[0]+'</small><b>'+t[1]+'</b></div>';}).join('')+'</div>'
@@ -3016,7 +3014,10 @@ function monitorHTML(){
     +(tot.calls||tot.tasks?'':'<p class="test-empty">No work tracked yet. Chat with the Main Agent or run Test in Employees — calls, tokens, tasks and efficiency will appear here from real use.</p>')
     +'</section>'
     +'<section class="panel" id="monitorAgents" data-mon-tab="agents">'
-    +'<div class="panel-h"><h2>Agents</h2><span class="sub">Who is doing what, per agent</span></div>'
+    +'<div class="mon-reset-bar"><div class="mon-reset-txt"><b>Agents</b>'
+    +'<span>Who is doing what, per agent'
+    +(lastReset?' · last reset '+esc(new Date(Number(lastReset)).toLocaleString()):'')+'</span></div>'
+    +'<button type="button" class="btn2 mon-reset-btn" data-act="reset-stats">Reset stats</button></div>'
     +'<div class="mon-grid">'+cards+'</div></section>';
 }
 function bottomHTML(){
@@ -4139,12 +4140,12 @@ function siteAccess(args){
       .then(function(t){return 'Bridge '+b.url+' health: '+t;})
       .catch(function(err){return 'Bridge '+b.url+' unreachable: '+(err&&err.message?err.message:'network error');});}
   if(act==='clear_saved_data'){
-    try{localStorage.removeItem(STORE_KEY);}catch(e){}
+    var _keep={};['multi-agent-workspace','multi-agent-github','multi-agent-connected-repo'].forEach(function(k){try{_keep[k]=localStorage.getItem(k);}catch(e){}});try{localStorage.removeItem(STORE_KEY);}catch(e){}Object.keys(_keep).forEach(function(k){try{if(_keep[k]!=null)localStorage.setItem(k,_keep[k]);}catch(e){}});
     agents=[defaultAgent()];nextId=2;effort='Low';targetId=1;
     histories={1:[]};chatThreads=[];currentChatByAgent={};nextChatId=1;chatHistory=histFor(agents[0]);loadedDraft='';
     if(typeof ask!=='undefined'&&ask)ask.value='';
     renderAgents();renderShelf();renderDrawer();syncComposer();flushState();
-    return Promise.resolve('All saved data cleared: agents, keys and chats removed from this browser.');}
+    return Promise.resolve('Cleared: agents, API keys and chats. Kept connected: VM workspace settings/connection and GitHub connection (incl. connected repo).');}
   return Promise.resolve('Unknown site_access action "'+act+'".');
 }
 
@@ -4810,13 +4811,13 @@ var clearArmed=false,clearTimer=null;
 $('clearDataBtn').onclick=function(){
   var b=this;
   if(!clearArmed){
-    clearArmed=true;b.textContent='Tap again to clear everything';
+    clearArmed=true;b.textContent='Tap again: clear agents, API keys & chats only — VM + GitHub stay connected';
     clearTimeout(clearTimer);
     clearTimer=setTimeout(function(){clearArmed=false;b.textContent='Clear saved data';},3500);
     return;
   }
   clearTimeout(clearTimer);clearArmed=false;b.textContent='Clear saved data';
-  try{localStorage.removeItem(STORE_KEY);}catch(e){}
+  var _keep={};['multi-agent-workspace','multi-agent-github','multi-agent-connected-repo'].forEach(function(k){try{_keep[k]=localStorage.getItem(k);}catch(e){}});try{localStorage.removeItem(STORE_KEY);}catch(e){}Object.keys(_keep).forEach(function(k){try{if(_keep[k]!=null)localStorage.setItem(k,_keep[k]);}catch(e){}});
   agents=[defaultAgent()];nextId=2;effort='Low';targetId=1;
   histories={1:[]};chatThreads=[];currentChatByAgent={};nextChatId=1;chatHistory=histFor(agents[0]);loadedDraft='';
   ask.value='';controlsSig='';controlsTargetShown=0;shelfSig='';
@@ -4826,7 +4827,7 @@ renderAgents();renderShelf();syncComposer();
    forever — check each unverified one once, right now, and show the
    exact outcome on its card. */
 agents.forEach(function(a){if(validChatLink(a)&&!a.botTest)verifyChatbot(a,false);});flushState();
-  toast('Saved data cleared — agents, keys and chat removed from this browser.');
+  toast('Cleared agents, API keys & chats. VM and GitHub stay connected.');
 };
 
 /* ---------- provider auto-config ----------
@@ -10860,9 +10861,13 @@ function monitorTabsHTML(){
     return '<button type="button" role="tab" aria-selected="'+(tab===id)+'" '
       +'class="mon-tab'+(tab===id?' is-on':'')+'" data-mon-tab-btn="'+id+'">'
       +label+(extra?' <span class="mon-tab-badge">'+extra+'</span>':'')+'</button>';}
+  var lastReset=null;try{lastReset=localStorage.getItem('multi-agent-stats-reset-at');}catch(e){}
   return '<nav class="panel mon-tabs" id="monTabs" aria-label="Monitor sections">'
-    +'<div class="mon-tabs-head"><h2>Monitor</h2>'
-    +'<span class="sub">Real tracked data — nothing faked</span></div>'
+    +'<div class="mon-tabs-head"><div class="mon-tabs-title"><h2>Monitor</h2>'
+    +'<span class="sub">Real tracked data — nothing faked'
+    +(lastReset?' · last reset '+esc(new Date(Number(lastReset)).toLocaleString()):' · not reset yet')
+    +'</span></div>'
+    +'<button type="button" class="btn2 mon-reset-btn" data-act="reset-stats">Reset stats</button></div>'
     +'<div class="mon-tab-row" role="tablist">'
     +btn('overview','Overview')
     +btn('agents','Agents')
@@ -11297,7 +11302,7 @@ function vmRender(state){
       +'</div>'
       +((net.interfaces||[]).map(function(i){return '<div class="vm-sub">'
           +esc(i.name)+' · rx '+vmFmtBytes(i.rxBytes)+' · tx '+vmFmtBytes(i.txBytes)+'</div>';}).join(''))
-      +'<div style="margin-top:10px"><button type="button" class="btn2" id="vmNetSpeed"'
+      +'<div class="vm-action-row"><button type="button" class="btn2" id="vmNetSpeed"'
       +(vmSpeed.network&&vmSpeed.network.running?' disabled':'')+'>'
       +(vmSpeed.network&&vmSpeed.network.running?'Testing network…':'Network speed test')+'</button> '
       +'<span class="vm-sub">'
@@ -11315,7 +11320,7 @@ function vmRender(state){
       +vmTile('Root free',vmFmtBytes(rootDisk.availableBytes)+' free of '+vmFmtBytes(rootDisk.totalBytes),
           rootDisk.totalBytes?rootDisk.usedBytes/rootDisk.totalBytes*100:null)
       +'</div>'
-      +'<div style="margin-top:10px"><button type="button" class="btn2" id="vmDiskSpeed"'
+      +'<div class="vm-action-row"><button type="button" class="btn2" id="vmDiskSpeed"'
       +(vmSpeed.disk&&vmSpeed.disk.running?' disabled':'')+'>'
       +(vmSpeed.disk&&vmSpeed.disk.running?'Testing disk…':'Disk speed test')+'</button> '
       +'<span class="vm-sub">'
@@ -11342,19 +11347,29 @@ function vmRender(state){
             +'</td></tr>';}).join('')+'</table>'
         :'<p class="vm-empty">Process list unavailable.</p>')
       +'</div>'
-      +'<div class="vm-card"><h3>Full log (stored on the VM)</h3>'
-      +'<p class="vm-empty">The VM keeps sampling its own metrics into '
+      +'<div class="vm-card vm-log-card"><h3>Full log (stored on the VM)</h3>'
+      +'<div class="mon-tiles vm-log-tiles">'
+      +vmTile('Stored in','.vm-log/metrics.jsonl (workspace root)')
+      +vmTile('Kept','Rotated · 7 days · metrics + every workspace event')
+      +vmTile('Samples in log',String((s.period&&s.period.samples)||0))
+      +vmTile('Last activity',((s.events&&s.events.lastActivityAt)||'none')
+        +' ('+((s.events&&s.events.lastActivityType)||'-')+')')
+      +'</div>'
+      +'<p class="vm-log-note">The VM keeps sampling its own metrics into '
       +'<b>.vm-log/metrics.jsonl</b> inside the workspace root (rotated, 7 days kept), '
       +'together with every workspace event. Download gives one file: overview '
-      +'(avg/peak CPU &amp; RAM, load, work speed, last activity) + full metrics history + all events. '
-      +'</p><div style="margin-top:10px"><button type="button" class="btn2" id="vmExport">'
-      +'Export backend data (no keys)</button> <span class="vm-sub">'
-      +'Runs/agents/logs bundle to move to a permanent server; this VM can then be deleted.</span></div>'
-      +'<p class="vm-empty">Last activity: '+esc((s.events&&s.events.lastActivityAt)||'none')
-      +' ('+esc((s.events&&s.events.lastActivityType)||'-')+') · samples in log: '
-      +esc(String((s.period&&s.period.samples)||0))+'</p></div>';
+      +'(avg/peak CPU &amp; RAM, load, work speed, last activity) + full metrics history + all events.</p>'
+      +'<div class="vm-action-row"><button type="button" class="btn2" id="vmExport">'
+      +'Export backend data (no keys)</button><span class="vm-sub">'
+      +'Runs/agents/logs bundle to move to a permanent server; this VM can then be deleted.</span></div></div>';
   }
-  el.innerHTML=head+body;
+  var runStatus=(typeof window.__backendStatusHTML==='function')
+    ?window.__backendStatusHTML():'';
+  el.innerHTML=head+runStatus+body;
+  var vs=document.getElementById('vmRunStop');
+  if(vs&&typeof window.__backendStop==='function')
+    vs.onclick=function(){vs.disabled=true;vs.textContent='Stopping…';
+      window.__backendStop();};
   var r=document.getElementById('vmRefresh');
   if(r)r.onclick=function(){vmFetch(true);};
   var dl=document.getElementById('vmDownload');
@@ -11584,31 +11599,59 @@ function refreshBackendBusy(){
   var cur=null;try{cur=currentThreadFor(targetAgent());}catch(e){}
   chatBusy=!!(cur&&threadBackendRun(cur));
   syncComposer();renderBackendPill();}
+function backendStatusInfo(){
+  var cur=null;try{cur=currentThreadFor(targetAgent());}catch(e){}
+  var st=cur?threadBackendRun(cur):null;
+  var all=backendRunList();
+  var others=all.filter(function(x){return x!==st;}).length;
+  return {st:st,all:all,others:others,
+    text:!all.length?'':(st?('Working on VM'+(st.bridgeLive?' · live':' · reconnecting…'))
+      :'Working on VM in another chat')
+      +(others&&st?' · +'+others+' other chat'+(others>1?'s':''):'')};}
+window.__backendStatusHTML=function(){
+  var info=backendStatusInfo();if(!info.all.length)return '';
+  return '<div class="vm-card vm-run-card" id="vmRunStatus">'
+    +'<span class="vm-run-dot"></span><div class="vm-run-txt"><b>'
+    +esc(info.text)+'</b><span>'+info.all.length+' active run'
+    +(info.all.length>1?'s':'')+' on the VM — browser is only the viewer; '
+    +'refresh, close or phone off will not stop it.</span></div>'
+    +(info.st?'<button type="button" class="btn2 vm-run-stop" id="vmRunStop">■ Stop</button>':'')
+    +'</div>';};
+window.__backendStop=function(){
+  var info=backendStatusInfo();if(!info.st)return;
+  workspaceFetch('POST','/runs/'+encodeURIComponent(info.st.id)+'/control',
+    {action:'cancel'},15000)
+    .catch(function(){toast('Cancel could not reach the VM — check connection.');});};
 function renderBackendPill(){
+  /* Main Working-on-VM capsule lives inside the VM section (not floating
+     in the middle of chat). Chat keeps only a small Stop button. */
   var pill=document.getElementById('backendStatusPill');
   if(!pill){
     pill=document.createElement('div');pill.id='backendStatusPill';
-    pill.setAttribute('style','position:fixed;left:50%;transform:translateX(-50%);'
-      +'bottom:calc(env(safe-area-inset-bottom,0px) + 118px);z-index:60;display:none;'
-      +'align-items:center;gap:8px;padding:5px 6px 5px 12px;border-radius:999px;'
-      +'background:rgba(20,20,24,.82);color:#e8e8ec;font-size:12px;'
-      +'backdrop-filter:blur(8px);box-shadow:0 4px 18px rgba(0,0,0,.35)');
+    pill.setAttribute('style','position:fixed;right:14px;'
+      +'bottom:calc(env(safe-area-inset-bottom,0px) + 118px);z-index:60;display:none');
     document.body.appendChild(pill);}
-  var cur=null;try{cur=currentThreadFor(targetAgent());}catch(e){}
-  var st=cur?threadBackendRun(cur):null;
-  var others=backendRunList().filter(function(x){return x!==st;}).length;
-  if(!st&&!others){pill.style.display='none';pill.innerHTML='';return;}
-  pill.style.display='flex';
-  pill.innerHTML='<span style="width:7px;height:7px;border-radius:50%;background:#4ade80"></span>'
-    +'<span>'+(st?('Working on VM'+(st.bridgeLive?' · live':' · reconnecting…')):'Working on VM in another chat')
-    +(others&&st?' · +'+others+' other chat'+(others>1?'s':''):'')+'</span>'
-    +(st?'<button type="button" id="backendCancelBtn" style="border:0;border-radius:999px;'
-      +'padding:4px 12px;background:#dc2626;color:#fff;font-size:12px;font-weight:600;cursor:pointer">■ Stop</button>':'');
+  var info=backendStatusInfo();
+  var vmCard=document.getElementById('vmRunStatus');
+  if(vmCard&&typeof window.__backendStatusHTML==='function'){
+    var html=window.__backendStatusHTML();
+    if(html){var tmp=document.createElement('div');tmp.innerHTML=html;
+      vmCard.replaceWith(tmp.firstChild);
+      var vs=document.getElementById('vmRunStop');
+      if(vs)vs.onclick=function(){vs.disabled=true;
+        vs.textContent='Stopping…';window.__backendStop();};}
+    else vmCard.remove();}
+  if(!info.st){pill.style.display='none';pill.innerHTML='';return;}
+  pill.style.display='block';
+  pill.innerHTML='<button type="button" id="backendCancelBtn" '
+    +'aria-label="Stop work running on VM" style="border:0;border-radius:999px;'
+    +'min-height:36px;padding:6px 14px;background:#dc2626;color:#fff;'
+    +'font-size:12px;font-weight:700;cursor:pointer;'
+    +'box-shadow:0 4px 18px rgba(0,0,0,.35)">■ Stop</button>';
   var btn=document.getElementById('backendCancelBtn');
   if(btn)btn.onclick=function(){
     btn.disabled=true;btn.textContent='Stopping…';
-    workspaceFetch('POST','/runs/'+encodeURIComponent(st.id)+'/control',
-      {action:'cancel'},15000).catch(function(){toast('Cancel could not reach the VM — check connection.');});};}
+    window.__backendStop();};}
 function delivered(){try{return JSON.parse(localStorage.getItem(DELIVERED_KEY)||'[]');}catch(e){return[];}}
 function markDelivered(id){try{var d=delivered();if(d.indexOf(id)<0)d.push(id);
   localStorage.setItem(DELIVERED_KEY,JSON.stringify(d.slice(-50)));}catch(e){}}
@@ -12150,5 +12193,109 @@ document.addEventListener('click',function(e){
 setTimeout(function(){renderSyncStatus();if(chatSyncConfig())syncNow();},1500);
 })();
 </script>
+<style>/* MONITOR_VM_CONSISTENCY: one card system for Monitor + VM (Design 1).
+   Same grid, gap, padding, radius, typography everywhere. Composer untouched.
+   APK note: apply identical card/filter/reset consistency in Kotlin UI. */
+:root{--ma-card-bg:#111116;--ma-card-border:#27272A;--ma-card-radius:16px;--ma-card-pad:14px;--ma-gap:10px}
+#monitor,#monitorAgents,#archMonitor,#workLog,#monTabs,#vm{box-sizing:border-box}
+#monitor .mon-tile,#archMonitor .mon-tile,#vm .mon-tile,
+#monitorAgents .mon-card,.wl-who-card,.wl-row,.wl-repeats,
+#vm .vm-card,#vm .vm-core{
+  background:var(--ma-card-bg)!important;border:1px solid var(--ma-card-border)!important;
+  border-radius:var(--ma-card-radius)!important;padding:var(--ma-card-pad)!important;
+  box-sizing:border-box;min-width:0;margin:0}
+#vm .vm-card{margin-top:var(--ma-gap)}
+#vm .vm-card:first-of-type{margin-top:var(--ma-gap)}
+.mon-tiles{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:var(--ma-gap)!important;margin:var(--ma-gap) 0!important}
+.mon-tile{display:flex;flex-direction:column;justify-content:flex-start;gap:3px;min-height:64px}
+.mon-tile small{font:600 10px/14px Inter,sans-serif!important;letter-spacing:.08em;text-transform:uppercase;color:#71717A!important}
+.mon-tile b{font:600 13.5px/19px Inter,sans-serif!important;color:#fff;overflow-wrap:anywhere}
+.mon-tile .vm-bar{margin-top:auto}
+#vm .vm-card h3,.wl-head h3,.wl-h{font:600 14px/19px Inter,sans-serif!important;color:#fff;margin:0 0 8px!important}
+#vm .vm-card .mon-tiles{margin:0 0 4px!important}
+.vm-sub,.mon-note{font:400 12px/17px Inter,sans-serif!important;color:#A1A1AA!important}
+.vm-empty{font:400 13px/19px Inter,sans-serif!important;color:#A1A1AA;margin:0}
+.vm-log-note{font:400 12.5px/18px Inter,sans-serif;color:#A1A1AA;margin:8px 0 0}
+.vm-log-tiles{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+.vm-run-card{display:flex;align-items:center;gap:10px}
+.vm-run-dot{width:9px;height:9px;border-radius:50%;background:#4ADE80;flex:none}
+.vm-run-txt{flex:1;min-width:0;display:grid;gap:2px}
+.vm-run-txt b{font:600 13.5px/19px Inter,sans-serif;color:#fff}
+.vm-run-txt span{font:400 12px/17px Inter,sans-serif;color:#A1A1AA}
+.vm-run-stop{min-height:44px!important;padding:0 16px!important;border-radius:999px!important;flex:none;background:#DC2626!important;color:#fff!important;border-color:#DC2626!important}
+.vm-action-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.vm-action-row .btn2{flex:none}
+.vm-action-row .vm-sub{flex:1;min-width:160px;margin:0}
+.vm-cores{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:var(--ma-gap)!important;margin-top:0!important}
+.vm-core small{font:600 10px/14px Inter,sans-serif!important;letter-spacing:.08em;text-transform:uppercase;color:#71717A!important}
+.vm-core b{font:600 13.5px/19px Inter,sans-serif!important;color:#fff}
+.vm-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.vm-table th,.vm-table td{padding:7px 8px!important;text-align:left;vertical-align:top}
+.vm-table th{font:600 10px/14px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#71717A}
+#vm .vm-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#vm .vm-head h2{font-size:16px;margin:0}
+#vm .vm-head .sub{color:#71717A;font-size:12px}
+#vm .vm-head .sp{flex:1}
+#vmRefresh,#vmDownload{min-height:44px!important;padding:0 16px!important;font-size:13px!important;border-radius:999px!important;flex:none}
+#vm .btn2{min-height:44px;padding:0 16px;font-size:13px;border-radius:999px}
+/* Overview */
+#monitor .delegation-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  background:var(--ma-card-bg);border:1px solid var(--ma-card-border);border-radius:var(--ma-card-radius);
+  padding:var(--ma-card-pad);margin:0 0 var(--ma-gap);font:600 12.5px/18px Inter,sans-serif;color:#E4E4E7}
+#monitor .delegation-val{font-weight:500;color:#A1A1AA;text-align:right;overflow-wrap:anywhere}
+.mon-flow{display:grid!important;grid-template-columns:1fr 14px 1fr 14px 1fr 14px 1fr!important;gap:2px!important;margin:0 0 var(--ma-gap)!important;align-items:stretch}
+.mon-flow .node{background:var(--ma-card-bg)!important;border:1px solid var(--ma-card-border)!important;border-radius:12px!important;padding:9px 4px!important;min-width:0}
+#archMonitor .mon-note{margin-top:8px;overflow-wrap:anywhere}
+#monitor .test-empty,#archMonitor .test-empty,#workLog .test-empty{
+  background:var(--ma-card-bg);border:1px solid var(--ma-card-border);border-radius:var(--ma-card-radius);
+  padding:var(--ma-card-pad);margin:var(--ma-gap) 0 0;font:400 13px/19px Inter,sans-serif;color:#A1A1AA}
+/* Reset: clearly visible */
+.mon-tabs-head{display:flex!important;align-items:center!important;gap:10px;flex-wrap:nowrap}
+.mon-tabs-title{flex:1;min-width:0}
+.mon-tabs-title h2{margin:0;font-size:16px}
+.mon-tabs-title .sub{display:block;color:#71717A;font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.mon-reset-bar{display:flex;align-items:center;gap:10px;background:var(--ma-card-bg);
+  border:1px solid var(--ma-card-border);border-radius:var(--ma-card-radius);
+  padding:var(--ma-card-pad);margin:0 0 var(--ma-gap)}
+.mon-reset-txt{flex:1;min-width:0;display:grid;gap:2px}
+.mon-reset-txt b,.mon-reset-txt h2{font:600 14px/19px Inter,sans-serif;color:#fff;margin:0}
+.mon-reset-txt span{font:400 12px/17px Inter,sans-serif;color:#A1A1AA;overflow-wrap:anywhere}
+.mon-reset-btn{min-height:44px!important;padding:0 16px!important;font-size:13px!important;border-radius:999px!important;flex:none;white-space:nowrap}
+/* Agents cards keep, equalised */
+.mon-grid{display:grid!important;gap:var(--ma-gap)!important}
+@media(min-width:900px){.mon-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Detailed Log filters: clean aligned grid */
+.wl-filters{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:var(--ma-gap)!important;align-items:end;margin:16px 0 var(--ma-gap)!important}
+.wl-filters label{display:grid!important;gap:5px;font:600 11px/14px Inter,sans-serif;color:#A1A1AA;min-width:0}
+.wl-filters select,.wl-filters input{width:100%;min-height:44px!important;box-sizing:border-box;
+  background:var(--ma-card-bg)!important;color:#E4E4E7;border:1px solid var(--ma-card-border)!important;
+  border-radius:12px!important;padding:0 12px!important;font:500 13px Inter,sans-serif}
+.wl-filters .wl-search{grid-column:1/-1;min-width:0}
+.wl-filters .btn2{grid-column:1/-1;min-height:44px!important;border-radius:12px!important;justify-content:center}
+.wl-who{display:grid!important;gap:var(--ma-gap)!important;margin-top:8px}
+.wl-rows{display:grid!important;gap:var(--ma-gap)!important}
+.wl-head{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;justify-content:space-between}
+.wl-dl{display:flex;gap:8px;flex-wrap:wrap}
+.wl-dl .btn2{min-height:44px!important;padding:0 16px!important;border-radius:999px!important}
+@media(min-width:760px){
+  .wl-who{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .wl-filters{grid-template-columns:1fr 1.4fr 1fr 1.6fr auto!important}
+  .wl-filters .wl-search{grid-column:auto}
+  .wl-filters .btn2{grid-column:auto;border-radius:999px!important;white-space:nowrap}
+}
+@media(min-width:900px){
+  .mon-tiles{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  #vm .vm-card .mon-tiles{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  .vm-log-tiles{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  .vm-cores{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+}
+@media(max-width:480px){
+  .wl-dl{width:100%}.wl-dl .btn2{flex:1;justify-content:center}
+  #vmRefresh,#vmDownload{flex:1;justify-content:center}
+  #vm .vm-head .sp{display:none}
+  #vm .vm-head .sub{width:100%}
+  .mon-reset-btn{padding:0 13px!important}
+}
+</style>
 </body>
 </html>
