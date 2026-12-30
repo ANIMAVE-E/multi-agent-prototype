@@ -9733,6 +9733,7 @@ window.__arch={appendEvent:appendEvent,events:function(){return archEvents.slice
   blackboard:function(){return archBB;},queueInfo:queueInfo,
   activeRuns:activeRunList,intervene:intervene,
   config:function(){return Object.assign({},archCfg);}};
+rerender(); /* arch panel must show on fresh Monitor open, not only after a run */
 })();
 </script>
 
