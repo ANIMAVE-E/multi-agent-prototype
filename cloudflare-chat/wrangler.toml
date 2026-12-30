@@ -1,0 +1,9 @@
+name = "multi-agent-chat-sync"
+main = "worker.js"
+compatibility_date = "2026-12-30"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "multi-agent-chats"
+# Fill after: npx wrangler d1 create multi-agent-chats
+database_id = "REPLACE_WITH_D1_DATABASE_ID"

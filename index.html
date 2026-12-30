@@ -2175,7 +2175,7 @@ function loadState(){
     data.chatThreads.forEach(function(t){
       if(!t||!agents.some(function(a){return a.id===Number(t.agentId);}))return;
       var msgs=Array.isArray(t.messages)?t.messages.filter(function(m){return m&&(m.role==='user'||m.role==='assistant')&&typeof m.content==='string';}).map(function(m){return {role:m.role,content:m.content,model:typeof m.model==='string'?m.model:''};}):[];
-      chatThreads.push({id:Number(t.id)||nextChatId,agentId:Number(t.agentId),title:typeof t.title==='string'?t.title:'',created:Number(t.created)||0,updated:Number(t.updated)||0,messages:msgs,archived:!!t.archived,parentThreadId:t.parentThreadId||null,forkedFromRunId:t.forkedFromRunId||null});
+      chatThreads.push({id:Number(t.id)||nextChatId,agentId:Number(t.agentId),title:typeof t.title==='string'?t.title:'',created:Number(t.created)||0,updated:Number(t.updated)||0,messages:msgs,activities:Array.isArray(t.activities)?t.activities.filter(function(x){return x&&typeof x.label==='string';}).slice(-200):[],archived:!!t.archived,parentThreadId:t.parentThreadId||null,forkedFromRunId:t.forkedFromRunId||null});
       nextChatId=Math.max(nextChatId,(Number(t.id)||0)+1);
     });
     if(data.currentChatByAgent&&typeof data.currentChatByAgent==='object')currentChatByAgent=data.currentChatByAgent;
@@ -2198,20 +2198,65 @@ function saveState(){
   clearTimeout(saveTimer);
   saveTimer=setTimeout(flushState,150);
 }
+/* Chat persistence (on-device only, never the VM): chatThreads is the one
+   canonical copy. The old format ALSO wrote histories duplicating every
+   current chat, doubling state size until localStorage quota silently
+   rejected saves and new messages vanished on refresh. Now: write once;
+   on quota, free non-chat log space first, then re-testable model-test
+   results, then trim oldest messages from the oldest chats — always with
+   an honest toast, never silent loss. */
+var storageWarnAt=0;
+function stateSnapshot(opts){
+  opts=opts||{};
+  var threads=chatThreads.map(function(t){
+    var msgs=t.messages;
+    if(opts.trim){
+      var isCurrent=Number(currentChatByAgent[t.agentId])===t.id;
+      var keep=isCurrent?Math.max(20,opts.keep||20):(opts.keepOld||0);
+      if(msgs.length>keep)msgs=msgs.slice(msgs.length-keep);
+    }
+    return {id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,
+      updated:t.updated,messages:msgs,activities:(t.activities||[]).slice(-200),
+      archived:!!t.archived,
+      parentThreadId:t.parentThreadId||null,
+      forkedFromRunId:t.forkedFromRunId||null};});
+  var savedAgents=opts.dropModelTests?agents.map(function(a){
+    var c=Object.assign({},a);c.modelTests=null;return c;}):agents;
+  return JSON.stringify({agents:savedAgents,nextId:nextId,targetId:targetId,
+    histories:{},chatThreads:threads,
+    currentChatByAgent:currentChatByAgent,nextChatId:nextChatId,
+    draft:(typeof ask!=='undefined'&&ask)?ask.value:''});
+}
+function trySaveState(opts){
+  try{localStorage.setItem(STORE_KEY,stateSnapshot(opts));return true;}
+  catch(e){return false;}
+}
 function flushState(){
   clearTimeout(saveTimer);saveTimer=null;
-  var savedHistories={};
-  agents.forEach(function(a){savedHistories[a.id]=histFor(a);});
-  try{
-    localStorage.setItem(STORE_KEY,JSON.stringify({
-      agents:agents,nextId:nextId,targetId:targetId,
-      histories:savedHistories,chatThreads:chatThreads.map(function(t){return {id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,updated:t.updated,messages:t.messages,archived:!!t.archived,parentThreadId:t.parentThreadId||null,forkedFromRunId:t.forkedFromRunId||null};}),currentChatByAgent:currentChatByAgent,nextChatId:nextChatId,
-      draft:(typeof ask!=='undefined'&&ask)?ask.value:''
-    }));
-  }catch(e){
-    if(!storageWarned){storageWarned=true;
-      toast('This browser is blocking saved data — a refresh will clear the page.');}
+  if(trySaveState()){storageWarned=false;return true;}
+  /* quota: free non-chat space (event payloads, checkpoint, board edits,
+     wakeups) before touching any chat */
+  ['multi-agent-event-payloads-v1','multi-agent-run-checkpoint-v1',
+   'multi-agent-board-edits','multi-agent-wakeups-v1'].forEach(function(k){
+    try{localStorage.removeItem(k);}catch(e){}});
+  if(trySaveState()){
+    toast('Browser storage was full — freed old log space so your chat could save.');
+    storageWarned=false;return true;}
+  if(trySaveState({dropModelTests:true})){
+    toast('Browser storage was full — cleared saved model-test results so your chat could save. Chats are safe.');
+    storageWarned=false;return true;}
+  var ladders=[{trim:true,keep:200,keepOld:50,dropModelTests:true},
+    {trim:true,keep:100,keepOld:10,dropModelTests:true},
+    {trim:true,keep:40,keepOld:0,dropModelTests:true},
+    {trim:true,keep:20,keepOld:0,dropModelTests:true}];
+  for(var i=0;i<ladders.length;i++){
+    if(trySaveState(ladders[i])){
+      toast('Browser storage is full — saved your recent chats, but the oldest messages in old chats had to be trimmed. Delete old chats to free space.');
+      storageWarned=false;return true;}
   }
+  if(Date.now()-storageWarnAt>60000){storageWarnAt=Date.now();
+    toast('Chat could NOT save: browser storage is completely full. Delete old chats, then send again — do not refresh yet.');}
+  storageWarned=true;return false;
 }
 document.addEventListener('visibilitychange',function(){
   if(document.visibilityState==='hidden'&&saveTimer)flushState();
@@ -3178,12 +3223,17 @@ function initChat(agent){
 function renderChatForTarget(){
   var a=targetAgent(),hist=histFor(a);
   $('chatSub').textContent='Talk to '+a.name+' · '+threadTitle(currentThreadFor(a));
-  if(!hist.length){initChat(a);return;}
+  if(!hist.length&&!(currentThreadFor(a).activities||[]).length){initChat(a);return;}
   chatBoxEl.innerHTML='';
-  hist.forEach(function(m){
+  var acts=(currentThreadFor(a).activities||[]).slice();
+  hist.forEach(function(m,idx){
+    acts.filter(function(x){return (x.atMsg||0)===idx;}).forEach(function(x){
+      chatBoxEl.appendChild(activityEl(x.actor,x.label,x.done));});
     if(m.role==='user')addUserMsg(m.content);
     else if(m.role==='assistant')addAgentMsg(m.content,{model:m.model||''},a);
   });
+  acts.filter(function(x){return (x.atMsg||0)>=hist.length;}).forEach(function(x){
+    chatBoxEl.appendChild(activityEl(x.actor,x.label,x.done));});
 }
 function addUserMsg(text){
   var e=$('chatEmpty');if(e)e.remove();
@@ -3605,7 +3655,21 @@ function callModel(agent,system,messages,withTool,opts){
     saveState();throw err;
   });
 }
+function activityEl(agentName,task,done){
+  var d=document.createElement('div');d.className='activity'+(done?' is-done':'');
+  d.innerHTML='<span class="arr" aria-hidden="true">'+(done?'✓':'→')+'</span><span class="task"><b>'
+    +esc(agentName)+'</b> · '+esc(task)+'</span>';
+  return d;}
 function addActivity(agentName,task,thinkingEl){
+  /* persist trace per chat (on-device) so switch/reload keeps who did what */
+  try{
+    var th=currentThreadFor(targetAgent());
+    th.activities=th.activities||[];
+    th.activities.push({actor:String(agentName),label:String(task).slice(0,300),
+      done:false,at:Date.now(),atMsg:th.messages.length});
+    if(th.activities.length>200)th.activities=th.activities.slice(-200);
+    saveState();
+  }catch(e){}
   var d=document.createElement('div');d.className='activity';
   d.innerHTML='<span class="arr" aria-hidden="true">→</span><span class="task"><b>'
     +esc(agentName)+'</b> · '+esc(task)+'</span>';
@@ -7023,6 +7087,17 @@ function highlightCode(code,lang){
   }
   return out+esc(code.slice(last));
 }
+function isRenderableHtml(code){
+  var c=String(code||'');
+  if(/\.part\b/i.test(c.slice(0,200)))return false;
+  var body=c.replace(/<head[\s\S]*?<\/head>/gi,'')
+    .replace(/<style[\s\S]*?<\/style>/gi,'')
+    .replace(/<script[\s\S]*?<\/script>/gi,'')
+    .replace(/<!--\s\S]*?-->/g,'');
+  var text=body.replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').trim();
+  if(text.length>=2)return true;
+  return /<(img|canvas|video|svg|button|input|select|textarea)[\s>]/i.test(body);
+}
 function isHtmlCode(lang,code){
   if(/^(html|htm)$/i.test(lang||''))return true;
   return /<!doctype\s+html|<html[\s>]|<body[\s>]|<head[\s>]|<div[\s>]|<script[\s>]|<style[\s>]|<canvas[\s>]|<button[\s>]|<h[1-6][\s>]|<p[\s>]|<section[\s>]|<main[\s>]/i.test(code||'');
@@ -7030,15 +7105,18 @@ function isHtmlCode(lang,code){
 function richCardHTML(kind,lang,code){
   if(kind==='chart'){try{return '<div class="rich-card chart-card">'+chartSVG(JSON.parse(code))+'</div>';}
     catch(e){return '<div class="rich-card"><pre>'+esc(code)+'</pre></div>';}}
-  var isHtml=isHtmlCode(lang,code);
-  var label=isHtml&&!/^(html|htm)$/i.test(lang||'')?'html':(lang||'code');
+  var htmlLike=isHtmlCode(lang,code);
+  var isHtml=htmlLike&&isRenderableHtml(code);
+  var label=isHtml?'html':(htmlLike?'html · partial, code only':(lang||'code'));
   var ico=function(paths){return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';};
   var eyeIco=ico('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>');
   var codeIco=ico('<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>');
   var copyIco=ico('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
   var dlIco=ico('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>');
   return '<div class="rich-card code-card" data-raw="'+encodeURIComponent(code)+'"><div class="rich-bar"><b>'+esc(label)+'</b>'
-    +(isHtml?'<span class="rich-toggle" role="group" aria-label="Preview or code">'
+    +(isHtml?'<button type="button" class="rich-icon-btn" data-rich="expand" title="Full screen preview" aria-label="Full screen preview">'
+      +ico('<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>')+'</button>'
+      +'<span class="rich-toggle" role="group" aria-label="Preview or code">'
       +'<button type="button" class="rich-icon-btn" data-rich="preview" title="Preview" aria-label="Preview" aria-pressed="false">'+eyeIco+'</button>'
       +'<button type="button" class="rich-icon-btn is-active" data-rich="code" title="Code" aria-label="Code" aria-pressed="true">'+codeIco+'</button></span>':'')
     +'<button type="button" class="rich-icon-btn" data-rich="copy" title="Copy" aria-label="Copy">'+copyIco+'</button>'
@@ -7094,6 +7172,26 @@ document.addEventListener('click',function(e){
     var a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([code],{type:'text/plain'}));
     a.download='code.'+ext;a.click();
+  }else if(b.dataset.rich==='expand'){
+    var doc2=/<html[\s>]/i.test(code)?code:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>'+code+'</body></html>';
+    var ov=document.createElement('div');ov.id='previewFullscreen';
+    ov.setAttribute('style','position:fixed;inset:0;z-index:200;background:#fff;display:flex;flex-direction:column');
+    ov.innerHTML='<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:#111114;color:#fff">'
+      +'<b style="flex:1;font-size:14px">Preview</b>'
+      +'<button type="button" data-pvzoom="-1" aria-label="Zoom out" style="width:38px;height:38px;border-radius:10px;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:18px">−</button>'
+      +'<button type="button" data-pvzoom="1" aria-label="Zoom in" style="width:38px;height:38px;border-radius:10px;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:18px">+</button>'
+      +'<button type="button" data-pvclose aria-label="Close preview" style="width:38px;height:38px;border-radius:10px;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:18px">×</button></div>'
+      +'<div data-pvscroll style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch">'
+      +'<iframe sandbox="allow-scripts" title="Full screen preview" style="width:100%;height:100%;min-height:100%;border:0;background:#fff;display:block;transform-origin:0 0"></iframe></div>';
+    document.body.appendChild(ov);
+    var fr2=ov.querySelector('iframe');fr2.srcdoc=doc2;
+    var zoom=1;
+    ov.querySelector('[data-pvclose]').onclick=function(){ov.remove();};
+    Array.prototype.forEach.call(ov.querySelectorAll('[data-pvzoom]'),function(zb){
+      zb.onclick=function(){
+        zoom=Math.max(.5,Math.min(3,zoom+(Number(zb.dataset.pvzoom)>0?.25:-.25)));
+        fr2.style.width=(100/zoom)+'%';fr2.style.height=(100/zoom)+'%';
+        fr2.style.transform='scale('+zoom+')';};});
   }else if(b.dataset.rich==='preview'||b.dataset.rich==='code'){
     /* Same window: preview replaces code in place (never opens below it) */
     var pv=card.querySelector('.rich-preview');
@@ -8900,9 +8998,12 @@ function showOutputTool(args){
   if(!content)return Promise.resolve('show_output needs content, or diagram nodes/mermaid, or chart data.');
   var spec=arrowChainSpec(content);
   if(spec&&(kind==='diagram'||/diagram|flow/i.test(String(args.title||''))))return drawDiagramTool(Object.assign({title:args.title||'Diagram'},spec));
-  var fence=kind==='table'?content:'```'+(kind||'text')+'\n'+content+'\n```';
+  var partialHtml=kind==='html'&&typeof isRenderableHtml==='function'&&!isRenderableHtml(content);
+  var fence=kind==='table'?content:'```'+(partialHtml?'code':(kind||'text'))+'\n'+content+'\n```';
   try{var hist=histFor(targetAgent());hist.push({role:'assistant',content:fence,model:targetAgent().model});flushState();addAgentMsg(fence,{},targetAgent());hydrateDiagrams(document);}catch(e){}
-  return Promise.resolve('Output card shown in chat. Now explain it briefly.');
+  return Promise.resolve(partialHtml
+    ?'Shown as code only: that HTML is partial/not renderable, so no preview was claimed. For a website preview, show_output the complete assembled HTML file.'
+    :'Output card shown in chat. Now explain it briefly.');
 }
 window.__showOutputTool=showOutputTool;
 var SHOW_OUTPUT={name:'show_output',
@@ -9432,6 +9533,21 @@ function workspaceSettingsHTML(){
     +'<button type="button" class="btn2 primary" id="wsSave">Save workspace</button>'
     +'<button type="button" class="btn2" id="wsTest">Test connection</button>'
     +(cfg?'<button type="button" class="btn2" id="wsClear">Clear</button>':'')
+    +'</div></section>'
+    +'<section class="mcp-card" id="chatSyncSettings" aria-label="Chat sync settings">'
+    +'<h3>Chat sync (Cloudflare)</h3>'
+    +'<div class="mcp-url">Full chats saved on your Cloudflare Worker + D1, '
+    +'not on the VM. Provider keys are never synced. Same token on another '
+    +'device = same chats there.</div>'
+    +'<div class="mcp-form">'
+    +'<label>Chat-sync Worker URL<input id="csUrl" value="'+esc((typeof chatSyncConfig==='function'&&chatSyncConfig())?chatSyncConfig().url:'')+'" placeholder="https://multi-agent-chat-sync.example.workers.dev" inputmode="url" autocomplete="off"></label>'
+    +'<label>Sync token (masked)<input id="csToken" type="password" value="'+esc((typeof chatSyncConfig==='function'&&chatSyncConfig())?chatSyncConfig().token:'')+'" placeholder="Generate or paste token" autocomplete="off"></label></div>'
+    +'<div class="mcp-status" id="csStatus" role="status">'
+    +esc(typeof chatSyncStatusText==='function'?chatSyncStatusText():'Not configured.')+'</div>'
+    +'<div class="mcp-actions">'
+    +'<button type="button" class="btn2 primary" id="csSave">Save chat sync</button>'
+    +'<button type="button" class="btn2" id="csGen">Generate token</button>'
+    +'<button type="button" class="btn2" id="csNow">Sync now</button>'
     +'</div></section>';}
 function workspaceSaveFromSettings(){
   var urlEl=$('wsUrl'),tokenEl=$('wsToken'),st=$('wsStatus');
@@ -9603,7 +9719,17 @@ function appendEvent(type,actor,detail,ref){
   archSeq=archNextSeq(archEvents,archSeq)-1+1;
   var ev={id:uid('ev'),seq:archSeq,ts:Date.now(),type:String(type||'event'),
     actor:String(actor||'system'),detail:t.detail,ref:refOut};
-  archEvents.push(ev);save(EV_KEY,archEvents);
+  /* bound log storage so it can never starve chat persistence of quota:
+     payloads capped ~300KB total (oldest dropped), events last 3000 */
+  var payKeys=Object.keys(archPayloads),paySize=0;
+  payKeys.forEach(function(k){paySize+=String(archPayloads[k]).length;});
+  while(paySize>300000&&payKeys.length){
+    var oldK=payKeys.shift();
+    paySize-=String(archPayloads[oldK]).length;delete archPayloads[oldK];
+    save(PAY_KEY,archPayloads);}
+  archEvents.push(ev);
+  if(archEvents.length>3000)archEvents=archEvents.slice(-3000);
+  save(EV_KEY,archEvents);
   return ev;}
 function wakeup(text){archWakeups.push({at:Date.now(),text:String(text)});
   save(WAKE_KEY,archWakeups);appendEvent('wakeup','system',text);}
@@ -10648,7 +10774,42 @@ window.__runCheckpoint={load:cpLoad,clear:cpClear,
 (function(){
 'use strict';
 var DELIVERED_KEY='multi-agent-backend-delivered-v1';
-var activeBackendRun=null; /* {id,seq,thinking,agent,hist,timer} */
+var backendRuns={}; /* runId -> {id,seq,thinking,agent,hist,thread,timer}
+   Parallel chats: each chat thread can have its own backend run; results
+   land in that thread. Status is a small pill above the composer, never
+   a chat bubble. */
+function backendRunList(){return Object.keys(backendRuns).map(function(k){return backendRuns[k];});}
+function threadBackendRun(thread){
+  return backendRunList().filter(function(st){return st.thread===thread;})[0]||null;}
+function refreshBackendBusy(){
+  var cur=null;try{cur=currentThreadFor(targetAgent());}catch(e){}
+  chatBusy=!!(cur&&threadBackendRun(cur));
+  syncComposer();renderBackendPill();}
+function renderBackendPill(){
+  var pill=document.getElementById('backendStatusPill');
+  if(!pill){
+    pill=document.createElement('div');pill.id='backendStatusPill';
+    pill.setAttribute('style','position:fixed;left:50%;transform:translateX(-50%);'
+      +'bottom:calc(env(safe-area-inset-bottom,0px) + 118px);z-index:60;display:none;'
+      +'align-items:center;gap:8px;padding:5px 6px 5px 12px;border-radius:999px;'
+      +'background:rgba(20,20,24,.82);color:#e8e8ec;font-size:12px;'
+      +'backdrop-filter:blur(8px);box-shadow:0 4px 18px rgba(0,0,0,.35)');
+    document.body.appendChild(pill);}
+  var cur=null;try{cur=currentThreadFor(targetAgent());}catch(e){}
+  var st=cur?threadBackendRun(cur):null;
+  var others=backendRunList().filter(function(x){return x!==st;}).length;
+  if(!st&&!others){pill.style.display='none';pill.innerHTML='';return;}
+  pill.style.display='flex';
+  pill.innerHTML='<span style="width:7px;height:7px;border-radius:50%;background:#4ade80"></span>'
+    +'<span>'+(st?'Working on VM':'Working on VM in another chat')
+    +(others&&st?' · +'+others+' other chat'+(others>1?'s':''):'')+'</span>'
+    +(st?'<button type="button" id="backendCancelBtn" style="border:0;border-radius:999px;'
+      +'padding:4px 12px;background:#dc2626;color:#fff;font-size:12px;font-weight:600;cursor:pointer">■ Stop</button>':'');
+  var btn=document.getElementById('backendCancelBtn');
+  if(btn)btn.onclick=function(){
+    btn.disabled=true;btn.textContent='Stopping…';
+    workspaceFetch('POST','/runs/'+encodeURIComponent(st.id)+'/control',
+      {action:'cancel'},15000).catch(function(){toast('Cancel could not reach the VM — check connection.');});};}
 function delivered(){try{return JSON.parse(localStorage.getItem(DELIVERED_KEY)||'[]');}catch(e){return[];}}
 function markDelivered(id){try{var d=delivered();if(d.indexOf(id)<0)d.push(id);
   localStorage.setItem(DELIVERED_KEY,JSON.stringify(d.slice(-50)));}catch(e){}}
@@ -10685,7 +10846,7 @@ function syncEmployeeFromBackend(ev){
     agents.push(n);histFor(n);
   }
   renderAgents();renderShelf();renderDrawer();saveState();}
-function backendEventLine(ev,thinking){
+function backendEventLine(ev,thinking,state){
   if(ev.type==='employee_created'||ev.type==='employee_updated'
     ||ev.type==='employee_deleted')syncEmployeeFromBackend(ev);
   if(typeof appendEvent==='function'
@@ -10694,6 +10855,7 @@ function backendEventLine(ev,thinking){
        'run_resumed','run_finished','run_failed'].indexOf(ev.type)>=0)
     appendEvent('backend_'+ev.type,ev.actor,ev.detail);
   if(!thinking)return;
+  if(state&&state.thread&&currentThreadFor(state.agent)!==state.thread)return;
   if(ev.type==='delegation'||ev.type==='employee_created'
     ||ev.type==='tool_call'){
     var label=ev.type==='tool_call'?ev.detail
@@ -10702,6 +10864,9 @@ function backendEventLine(ev,thinking){
     if(ev.type!=='delegation')line.classList.add('is-done');
   }
   if(ev.type==='delegation_done'||ev.type==='delegation_failed'){
+    try{var th2=state&&state.thread;
+      if(th2&&th2.activities){for(var ai=th2.activities.length-1;ai>=0;ai--){
+        if(!th2.activities[ai].done){th2.activities[ai].done=true;break;}}saveState();}}catch(e){}
     var lines=chatBoxEl.querySelectorAll('.activity:not(.is-done)');
     if(lines.length){var last=lines[lines.length-1];
       last.classList.add('is-done');
@@ -10710,34 +10875,36 @@ function backendEventLine(ev,thinking){
   }}
 function finishBackendRun(state,run){
   if(state.timer)clearInterval(state.timer);
-  activeBackendRun=null;chatBusy=false;currentAttachments=[];syncComposer();
+  delete backendRuns[state.id];currentAttachments=[];
   if(state.thinking)state.thinking.remove();
   markDelivered(run.id);
   var agent=state.agent,hist=state.hist;
   (run.artifacts||[]).forEach(function(art){
     if(state.shownArtifacts&&state.shownArtifacts[art.id])return;
-    var fence='```'+(art.kind==='html'?'html':art.kind==='code'?'':'')
+    var fence='```'+(art.kind==='html'&&!/\.part\b/i.test(art.title||'')?'html':art.kind==='code'?'':'code')
       +'\n'+art.content+'\n```';
     hist.push({role:'assistant',content:(art.title?'**'+art.title+'**\n':'')+fence,
       model:agent.model});
-    if(targetAgent()===agent)
+    if(state.thread&&currentThreadFor(agent)===state.thread)
       addAgentMsg((art.title?'**'+art.title+'**\n':'')+fence,{model:agent.model},agent);
   });
+  var inThisChat=!state.thread||currentThreadFor(agent)===state.thread;
   if(run.status==='done'||run.status==='cancelled'){
-    var reply=run.result||'';
+    var reply=run.status==='cancelled'?'Stopped — work cancelled.':(run.result||'');
     hist.push({role:'assistant',content:reply,model:agent.model});saveState();
-    if(targetAgent()===agent)addAgentMsg(reply,{model:agent.model},agent);
+    if(inThisChat)addAgentMsg(reply,{model:agent.model},agent);
+    else toast('Reply ready in another chat.');
     if(state.onReply)state.onReply(reply,null);
   }else{
     saveState();
     var detail=run.error||'backend run failed';
-    if(targetAgent()===agent)addAgentMsg(
-      'Backend run on the VM could not finish — '+detail
-      +'. The run log is in the VM section (Download full log).',
-      {error:true},agent);
+    var plain=/overloaded|HTTP (429|503)/i.test(detail)
+      ?'The model provider is overloaded right now — wait a bit and send again. Nothing is wrong with your VM or chat.'
+      :'Backend run on the VM could not finish — '+detail+'. Send again, or check the VM section if it keeps happening.';
+    if(inThisChat)addAgentMsg(plain,{error:true},agent);else toast(plain);
     if(state.onReply)state.onReply(null,new Error(detail));
   }
-  renderAgents();renderDrawer();}
+  renderAgents();renderDrawer();refreshBackendBusy();}
 function pollBackendRun(state){
   workspaceFetch('GET','/runs/'+encodeURIComponent(state.id)
       +'?since='+state.seq,null,20000)
@@ -10745,17 +10912,17 @@ function pollBackendRun(state){
       var run=r.run;
       (run.events||[]).forEach(function(ev){
         state.seq=Math.max(state.seq,ev.seq);
-        backendEventLine(ev,state.thinking);});
+        backendEventLine(ev,state.thinking,state);});
       (run.artifacts||[]).forEach(function(art){
         if(!state.shownArtifacts[art.id]&&run.status!=='done'
           &&run.status!=='failed'&&run.status!=='cancelled'){
           /* show live, remember so finish does not duplicate */
           state.shownArtifacts[art.id]=1;
-          var fence='```'+(art.kind==='html'?'html':'')+'\n'+art.content+'\n```';
+          var fence='```'+(art.kind==='html'&&!/\.part\b/i.test(art.title||'')?'html':'code')+'\n'+art.content+'\n```';
           state.hist.push({role:'assistant',
             content:(art.title?'**'+art.title+'**\n':'')+fence,model:state.agent.model});
           saveState();
-          if(targetAgent()===state.agent)
+          if(!state.thread||currentThreadFor(state.agent)===state.thread)
             addAgentMsg((art.title?'**'+art.title+'**\n':'')+fence,
               {model:state.agent.model},state.agent);
         }});
@@ -10766,44 +10933,41 @@ function pollBackendRun(state){
       /* viewer offline/refreshing never stops the backend run */
       if(state.thinking){
         var t=state.thinking.querySelector('.text');
-        if(t)t.innerHTML='<span class="thinking"><i></i><i></i><i></i></span>'
-          +' <span class="vm-sub">Backend run continues on the VM; reconnecting…</span>';}
+        if(t)t.innerHTML='<span class="thinking"><i></i><i></i><i></i></span>';}
     });}
-function attachBackendRun(id,agent,hist,onReply,thinking){
+function attachBackendRun(id,agent,hist,onReply,thinking,thread){
   var state={id:id,seq:0,agent:agent,hist:hist,onReply:onReply||null,
-    thinking:thinking||addAgentMsg('',{thinking:true},agent),
+    thread:thread||currentThreadFor(agent),
+    thinking:thinking||((!thread||currentThreadFor(agent)===thread)
+      ?addAgentMsg('',{thinking:true},agent):null),
     shownArtifacts:{},timer:null};
-  activeBackendRun=state;chatBusy=true;syncComposer();
-  var t=state.thinking.querySelector('.text');
-  if(t)t.innerHTML='<span class="thinking"><i></i><i></i><i></i></span>'
-    +' <span class="vm-sub">Running on VM backend — you can refresh, close '
-    +'the browser, or switch the phone off; work continues there.</span>';
+  backendRuns[id]=state;refreshBackendBusy();
   pollBackendRun(state);
   state.timer=setInterval(function(){pollBackendRun(state);},2000);
   return state;}
 function startBackendRun(userText,isRetry,agent,onReply,attachments){
-  var leader=agent,hist=histFor(leader);
+  var leader=agent,thread=currentThreadFor(leader),hist=thread.messages;
   if(!isRetry){
     var atts=attachments||[];currentAttachments=atts;
     addUserMsg(userText+(atts.length?'\n📎 '+atts.map(function(a){return a.name;}).join(', '):''));
     hist.push({role:'user',content:userText+attachmentContext(atts)});
     saveState();renderDrawer();}
   var thinking=addAgentMsg('',{thinking:true},leader);
-  chatBusy=true;syncComposer();
+  chatBusy=true;syncComposer();renderBackendPill();
   var history=hist.slice(0,-1).slice(-20).map(function(m){
     return {role:m.role,content:String(m.content||'')};});
   var system=leader.leader?mainSystemPrompt(false):agentSystemPrompt(leader);
   workspaceFetch('POST','/runs',{
-      userText:userText,agentId:leader.id,history:history,system:system,
+      userText:userText,agentId:leader.id,threadId:thread.id,
+      history:history,system:system,
       agents:agents.map(agentSnapshot)},30000)
     .then(function(r){
-      thinking.remove();
-      attachBackendRun(r.run.id,leader,hist,onReply,null);
+      attachBackendRun(r.run.id,leader,hist,onReply,thinking,thread);
       if(typeof appendEvent==='function')
         appendEvent('backend_run_started',leader.name,
           'run '+r.run.id+' executing on VM backend');})
     .catch(function(e){
-      thinking.remove();chatBusy=false;syncComposer();
+      thinking.remove();refreshBackendBusy();
       var msg=workspaceScrub(e&&e.message?e.message:String(e));
       if(/404/.test(msg)){
         addAgentMsg('The configured workspace server is an older version '
@@ -10823,7 +10987,7 @@ if(typeof askMainAgent==='function'){
     var cfg=(typeof workspaceConfig==='function')?workspaceConfig():null;
     var voice=!!onReply;
     if(cfg&&!voice&&leader.apiKey&&leader.model&&leader.baseUrl
-      &&!chatBusy){
+      &&!threadBackendRun(currentThreadFor(leader))){
       startBackendRun(userText,isRetry,leader,onReply,attachments);
       return;}
     if(!cfg&&!voice&&!isRetry&&typeof toast==='function')
@@ -10833,47 +10997,235 @@ if(typeof askMainAgent==='function'){
 /* Monitor pause/cancel/steer also control the backend run */
 document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('[data-arch-act]');
-  if(!b||!activeBackendRun)return;
+  if(!b||!backendRunList().length)return;
   var act=b.dataset.archAct;
   if(['pause','resume','cancel'].indexOf(act)<0)return;
-  workspaceFetch('POST','/runs/'+encodeURIComponent(activeBackendRun.id)
-    +'/control',{action:act},15000).catch(function(){});},true);
-/* reconnect on load: active run continues; finished-while-away delivered */
+  backendRunList().forEach(function(st){
+    workspaceFetch('POST','/runs/'+encodeURIComponent(st.id)
+      +'/control',{action:act},15000).catch(function(){});});},true);
+/* reconnect on load: every active run continues; finished-while-away
+   results are delivered into their own chat thread */
 setTimeout(function(){
   var cfg=(typeof workspaceConfig==='function')?workspaceConfig():null;
-  if(!cfg||activeBackendRun||chatBusy)return;
+  if(!cfg)return;
   workspaceFetch('GET','/runs/active',null,15000).then(function(r){
-    if(activeBackendRun||chatBusy)return;
-    var active=(r.active||[])[0];
-    if(active){
+    (r.active||[]).forEach(function(active){
+      if(backendRuns[active.id])return;
       var agent=agents.filter(function(a){return a.name===active.agentName;})[0]
         ||agents[0];
-      toast('Reconnected to work running on the VM backend.');
-      attachBackendRun(active.id,agent,histFor(agent),null,null);
-      return;}
-    var done=(r.recent||[]).filter(function(run){
+      var thread=chatThreads.filter(function(t){
+        return t.id===Number(active.threadId)&&t.agentId===agent.id;})[0]
+        ||currentThreadFor(agent);
+      attachBackendRun(active.id,agent,thread.messages,null,null,thread);});
+    if((r.active||[]).length)toast('Reconnected to work running on the VM.');
+    (r.recent||[]).filter(function(run){
       return ['done','failed','cancelled'].indexOf(run.status)>=0
-        &&delivered().indexOf(run.id)<0;})[0];
-    if(done){
+        &&delivered().indexOf(run.id)<0
+        &&!backendRuns[run.id];}).forEach(function(done){
       var agent2=agents.filter(function(a){return a.name===done.agentName;})[0]
         ||agents[0];
-      var hist=histFor(agent2);
-      /* only deliver if this chat does not already end with that result */
+      var thread2=chatThreads.filter(function(t){
+        return t.id===Number(done.threadId)&&t.agentId===agent2.id;})[0]
+        ||currentThreadFor(agent2);
+      var hist=thread2.messages;
       var last=hist[hist.length-1];
       if(!(last&&last.role==='assistant'&&last.content===done.result)){
-        hist.push({role:'user',content:done.userText});
-        var state={id:done.id,seq:0,agent:agent2,hist:hist,onReply:null,
-          thinking:null,shownArtifacts:{},timer:null};
+        if(!(last&&last.role==='user'&&last.content===done.userText))
+          hist.push({role:'user',content:done.userText});
+        var state={id:done.id,seq:0,agent:agent2,hist:hist,thread:thread2,
+          onReply:null,thinking:null,shownArtifacts:{},timer:null};
         workspaceFetch('GET','/runs/'+encodeURIComponent(done.id)+'?since=0',
           null,20000).then(function(rr){finishBackendRun(state,rr.run);})
           .catch(function(){markDelivered(done.id);});
-        toast('Work finished on the VM while you were away — result added to chat.');
       }else markDelivered(done.id);
-    }
+    });
   }).catch(function(){});
 },1200);
-window.__backendRuns={active:function(){return activeBackendRun?activeBackendRun.id:null;},
+/* switching chats updates busy/pill for that chat */
+if(typeof switchThread==='function'){
+  var prevSwitchThread=switchThread;
+  switchThread=function(t){prevSwitchThread(t);refreshBackendBusy();};}
+/* composer stays usable while a backend run works in this chat:
+   typing + Enter/send steers the run; 'stop' cancels it. (Root cause of
+   dead send: chatBusy disabled the send button and submit returned.) */
+if(typeof syncComposer==='function'){
+  var prevSyncComposer=syncComposer;
+  syncComposer=function(){prevSyncComposer();
+    requestAnimationFrame(function(){
+      var cur=null;try{cur=currentThreadFor(targetAgent());}catch(e){}
+      if(cur&&threadBackendRun(cur)&&ask.value.trim())send.disabled=false;});};}
+ask.addEventListener('input',function(){syncComposer();},{passive:true});
+function steerOrStopBackendRun(text){
+  var cur=currentThreadFor(targetAgent());
+  var st=threadBackendRun(cur);if(!st)return false;
+  addUserMsg(text);
+  cur.messages.push({role:'user',content:text});saveState();renderDrawer();
+  if(/^(stop|cancel|ruko|band karo)\.?$/i.test(text.trim())){
+    workspaceFetch('POST','/runs/'+encodeURIComponent(st.id)+'/control',
+      {action:'cancel'},15000)
+      .then(function(){toast('Stopping the work on the VM…');})
+      .catch(function(){toast('Stop could not reach the VM — check connection.');});
+  }else{
+    workspaceFetch('POST','/runs/'+encodeURIComponent(st.id)+'/control',
+      {action:'steer',text:text},15000)
+      .then(function(){toast('Sent to the running work.');})
+      .catch(function(){toast('Could not reach the VM — message saved in chat.');});
+  }
+  return true;}
+form.addEventListener('submit',function(e){
+  var cur=null;try{cur=currentThreadFor(targetAgent());}catch(err){}
+  if(cur&&threadBackendRun(cur)&&ask.value.trim()){
+    e.preventDefault();e.stopImmediatePropagation();
+    var text=ask.value.trim();ask.value='';syncComposer();saveState();
+    steerOrStopBackendRun(text);
+  }
+},true);
+window.__backendRuns={active:function(){return backendRunList().map(function(st){return st.id;});},
   start:startBackendRun};
+})();
+</script>
+<script>
+/* ---------- chat sync to Cloudflare (full chats, never keys, never VM) --
+   Local save first (instant, existing localStorage), background push/pull
+   to the user's Cloudflare Worker when configured. Merge by chat id;
+   longer/newer message list wins; delete tombstones propagate. Offline:
+   dirty flag persists and retries. */
+(function(){
+'use strict';
+var CS_KEY='multi-agent-chat-sync',CS_DIRTY='multi-agent-chat-sync-dirty',
+  CS_DELETED='multi-agent-chat-sync-deleted',CS_SINCE='multi-agent-chat-sync-since';
+var syncTimer=null,syncing=false,lastSyncAt=0,lastSyncError='';
+function chatSyncConfig(){
+  try{var c=JSON.parse(localStorage.getItem(CS_KEY)||'null');
+    if(c&&c.url&&c.token)return {url:String(c.url).replace(/\/+$/,''),token:String(c.token)};}catch(e){}
+  return null;}
+window.chatSyncConfig=chatSyncConfig;
+function chatSyncStatusText(){
+  var cfg=chatSyncConfig();
+  if(!cfg)return 'Not configured — chats save on this device only.';
+  if(lastSyncError)return 'Chat sync error: '+lastSyncError+' (chats still saved on this device; will retry).';
+  if(lastSyncAt)return 'Chat sync on · last synced '+new Date(lastSyncAt).toLocaleTimeString()+'.';
+  return 'Chat sync configured · waiting for first sync.';}
+window.chatSyncStatusText=chatSyncStatusText;
+function renderSyncStatus(){
+  var el=document.getElementById('chatSyncStatus');
+  if(!chatSyncConfig()){if(el)el.remove();return;}
+  if(!el){el=document.createElement('div');el.id='chatSyncStatus';
+    el.setAttribute('style','position:fixed;left:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 118px);z-index:59;'
+      +'font-size:11px;color:#a1a1aa;background:rgba(20,20,24,.72);padding:3px 9px;border-radius:999px;backdrop-filter:blur(8px)');
+    document.body.appendChild(el);}
+  el.textContent=lastSyncError?'☁ sync retrying…'
+    :(syncing?'☁ syncing…':'☁ chats synced');}
+function csFetch(method,path,body){
+  var cfg=chatSyncConfig();if(!cfg)return Promise.reject(new Error('not configured'));
+  return fetch(cfg.url+path,{method:method,
+    headers:{'Authorization':'Bearer '+cfg.token,'Content-Type':'application/json'},
+    body:body?JSON.stringify(body):undefined}).then(function(r){
+      return r.text().then(function(t){var j=null;try{j=JSON.parse(t);}catch(e){}
+        if(!r.ok)throw new Error((j&&j.error)||('HTTP '+r.status));
+        return j;});});}
+function deletedIds(){try{return JSON.parse(localStorage.getItem(CS_DELETED)||'[]');}catch(e){return[];}}
+function pushChats(){
+  var payload={chats:chatThreads.map(function(t){return {
+      id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,
+      updated:t.updated||Date.now(),messages:t.messages,
+      activities:(t.activities||[]).slice(-200)};}),
+    deleted:deletedIds(),artifacts:[]};
+  return csFetch('POST','/sync/push',payload);}
+function mergeRemote(remote){
+  var changed=false;
+  (remote.chats||[]).forEach(function(rc){
+    var local=chatThreads.filter(function(t){return t.id===Number(rc.id);})[0];
+    if(rc.deleted){
+      if(local){chatThreads=chatThreads.filter(function(t){return t!==local;});
+        agents.forEach(function(a){if(Number(currentChatByAgent[a.id])===local.id){
+          delete currentChatByAgent[a.id];currentThreadFor(a);}});
+        changed=true;}
+      return;}
+    if(!agents.some(function(a){return a.id===Number(rc.agentId);}))return;
+    if(!local){
+      chatThreads.push({id:Number(rc.id),agentId:Number(rc.agentId),
+        title:rc.title||'',created:rc.created||0,updated:rc.updated||0,
+        messages:rc.messages||[],activities:rc.activities||[],archived:false});
+      nextChatId=Math.max(nextChatId,Number(rc.id)+1);changed=true;return;}
+    var remoteMsgs=rc.messages||[];
+    if(remoteMsgs.length>local.messages.length
+      ||((rc.updated||0)>(local.updated||0)&&remoteMsgs.length>=local.messages.length
+        &&JSON.stringify(remoteMsgs)!==JSON.stringify(local.messages))){
+      local.messages=remoteMsgs;local.activities=rc.activities||local.activities||[];
+      local.title=rc.title||local.title;local.updated=rc.updated||local.updated;
+      histories[local.agentId]=currentThreadFor(
+        agents.filter(function(a){return a.id===local.agentId;})[0]||agents[0]).messages;
+      changed=true;}
+  });
+  if(changed){flushState();renderDrawer();
+    if(document.body.dataset.view==='chat')renderChatForTarget();}
+  return changed;}
+function pullChats(){
+  var since=Number(localStorage.getItem(CS_SINCE))||0;
+  return csFetch('GET','/sync/pull?since='+since).then(function(r){
+    mergeRemote(r);
+    try{localStorage.setItem(CS_SINCE,String(r.at||Date.now()));}catch(e){}
+    return r;});}
+function syncNow(){
+  if(!chatSyncConfig()||syncing)return Promise.resolve(false);
+  syncing=true;renderSyncStatus();
+  return pushChats().then(pullChats).then(function(){
+    lastSyncAt=Date.now();lastSyncError='';
+    try{localStorage.removeItem(CS_DIRTY);localStorage.removeItem(CS_DELETED);}catch(e){}
+    syncing=false;renderSyncStatus();return true;
+  }).catch(function(e){
+    lastSyncError=String(e&&e.message||e);
+    try{localStorage.setItem(CS_DIRTY,'1');}catch(_){}
+    syncing=false;renderSyncStatus();return false;});}
+window.__chatSync={syncNow:syncNow,config:chatSyncConfig,status:chatSyncStatusText};
+function scheduleSync(){
+  if(!chatSyncConfig())return;
+  try{localStorage.setItem(CS_DIRTY,'1');}catch(e){}
+  clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,2000);}
+/* local save first, then background sync */
+if(typeof saveState==='function'){
+  var prevSaveState=saveState;
+  saveState=function(){prevSaveState();scheduleSync();};}
+if(typeof deleteThread==='function'){
+  var prevDeleteThread=deleteThread;
+  deleteThread=function(t){
+    try{var d=deletedIds();if(d.indexOf(t.id)<0)d.push(t.id);
+      localStorage.setItem(CS_DELETED,JSON.stringify(d));}catch(e){}
+    prevDeleteThread(t);scheduleSync();};}
+window.addEventListener('online',function(){syncNow();});
+setInterval(function(){
+  if(chatSyncConfig()&&localStorage.getItem(CS_DIRTY))syncNow();},30000);
+/* settings buttons (delegation; sheet re-renders) */
+document.addEventListener('click',function(e){
+  var id=e.target&&e.target.id;
+  if(id==='csGen'){
+    var bytes=new Uint8Array(32);crypto.getRandomValues(bytes);
+    var tok=[].map.call(bytes,function(b){return b.toString(16).padStart(2,'0');}).join('');
+    var el=document.getElementById('csToken');if(el)el.value=tok;
+    toast('Token generated — Save, then use the same token on other devices.');
+  }else if(id==='csSave'){
+    var url=(document.getElementById('csUrl')||{}).value||'';
+    var token=(document.getElementById('csToken')||{}).value||'';
+    url=url.trim().replace(/\/+$/,'');token=token.trim();
+    var st=document.getElementById('csStatus');
+    if(!url||!token){try{localStorage.removeItem(CS_KEY);}catch(_){}
+      if(st)st.textContent='Chat sync cleared — chats save on this device only.';
+      renderSyncStatus();return;}
+    if(token.length<24){if(st)st.textContent='Token too short — tap Generate token.';return;}
+    try{localStorage.setItem(CS_KEY,JSON.stringify({url:url,token:token}));}catch(_){}
+    if(st)st.textContent='Saved on this device. Syncing…';
+    syncNow().then(function(ok){
+      var st2=document.getElementById('csStatus');
+      if(st2)st2.textContent=chatSyncStatusText();
+      toast(ok?'Chats synced to Cloudflare.':'Chat sync saved; will retry when reachable.');});
+  }else if(id==='csNow'){
+    syncNow().then(function(){
+      var st=document.getElementById('csStatus');
+      if(st)st.textContent=chatSyncStatusText();});
+  }
+});
+setTimeout(function(){renderSyncStatus();if(chatSyncConfig())syncNow();},1500);
 })();
 </script>
 </body>

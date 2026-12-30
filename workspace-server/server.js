@@ -718,6 +718,7 @@ function runEvent(run, type, actor, detail, data) {
 }
 function publicRun(run, since) {
   return { id: run.id, status: run.status, userText: run.userText,
+    threadId: run.threadId || null,
     agentName: run.agentName, createdAt: run.createdAt, updatedAt: run.updatedAt,
     result: run.result || null, error: run.error || null,
     paused: !!run.paused, seq: run.seq,
@@ -753,7 +754,8 @@ function usageOf(json) {
   return { tokIn: u.input_tokens || u.prompt_tokens || u.promptTokenCount || 0,
     tokOut: u.output_tokens || u.completion_tokens || u.candidatesTokenCount || 0 };
 }
-async function callProvider(agent, system, messages, tools) {
+const runAborts = new Map(); /* runId -> Set<AbortController> for real cancel */
+async function callProvider(agent, system, messages, tools, runId) {
   const ep = providerEndpoint(agent);
   const eff = String(agent.effort || 'Low').toLowerCase();
   let body;
@@ -786,6 +788,10 @@ async function callProvider(agent, system, messages, tools) {
   async function attempt() {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 240000);
+    if (runId) {
+      if (!runAborts.has(runId)) runAborts.set(runId, new Set());
+      runAborts.get(runId).add(ctrl);
+    }
     try {
       const r = await fetch(ep.url, { method: 'POST', headers: ep.headers,
         body: JSON.stringify(body), signal: ctrl.signal });
@@ -793,8 +799,13 @@ async function callProvider(agent, system, messages, tools) {
       let json = null; try { json = JSON.parse(text); } catch (_) {}
       if (!r.ok) {
         const msg = (json && json.error && (json.error.message || json.error)) || text.slice(0, 400);
-        const err = new Error('provider HTTP ' + r.status + ': ' + msg);
-        err.status = r.status; throw err;
+        const err = new Error((r.status === 429 || r.status === 503)
+          ? 'model provider overloaded (HTTP ' + r.status + ') — try again in a bit'
+          : 'provider HTTP ' + r.status + ': ' + msg);
+        err.status = r.status;
+        const ra = Number(r.headers.get('retry-after'));
+        if (ra > 0) err.retryAfterMs = Math.min(ra * 1000, 10000);
+        throw err;
       }
       if (ep.kind === 'responses') {
         const items = (json && json.output) || [];
@@ -822,20 +833,37 @@ async function callProvider(agent, system, messages, tools) {
         toolCalls: (msg.tool_calls || []).map((t) => {
           let args = {}; try { args = JSON.parse(t.function.arguments || '{}'); } catch (_) {}
           return { id: t.id, name: t.function && t.function.name, args }; }) };
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer);
+      if (runId && runAborts.has(runId)) runAborts.get(runId).delete(ctrl); }
   }
-  try { return await attempt(); } catch (err) {
+  /* bounded transient retry (Architecture rule): 429/503 or network
+     pre-response failure, max 2 retries, backoff, Retry-After capped 10s.
+     Same model, no fallback. Timeout aborts are not retried. */
+  async function attemptTransient(retriesLeft) {
+    try { return await attempt(); } catch (err) {
+      const transient = err.status === 429 || err.status === 503
+        || (!err.status && err.name !== 'AbortError'
+          && /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|socket/i
+            .test(String(err.message || err)));
+      if (!transient || retriesLeft <= 0) throw err;
+      const wait = err.retryAfterMs
+        || Math.min(1500 * Math.pow(2, 2 - retriesLeft), 6000);
+      await new Promise((res) => setTimeout(res, wait));
+      return attemptTransient(retriesLeft - 1);
+    }
+  }
+  try { return await attemptTransient(2); } catch (err) {
     /* effort step-down on 400/422, same as web; no other retry/fallback */
     if ((err.status === 400 || err.status === 422)) {
       if (body.reasoning_effort && body.reasoning_effort !== 'low') {
-        body.reasoning_effort = 'low'; return attempt();
+        body.reasoning_effort = 'low'; return attemptTransient(2);
       }
-      if (body.reasoning_effort) { delete body.reasoning_effort; return attempt(); }
-      if (body.thinking) { delete body.thinking; return attempt(); }
+      if (body.reasoning_effort) { delete body.reasoning_effort; return attemptTransient(2); }
+      if (body.thinking) { delete body.thinking; return attemptTransient(2); }
       if (body.reasoning && body.reasoning.effort !== 'low') {
-        body.reasoning.effort = 'low'; return attempt();
+        body.reasoning.effort = 'low'; return attemptTransient(2);
       }
-      if (body.reasoning) { delete body.reasoning; return attempt(); }
+      if (body.reasoning) { delete body.reasoning; return attemptTransient(2); }
     }
     throw err;
   }
@@ -869,7 +897,7 @@ const SHARED_TOOLS = WS_TOOLS.concat([
     params: { type: 'object', properties: { topic: { type: 'string' } }, required: [] } },
   { name: 'peer_message', description: 'Send a message to another agent in this run (recorded; they see it in the run log/blackboard).',
     params: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'] } },
-  { name: 'show_output', description: 'Show output to the user in chat: kind diagram/chart/table/code/html/text with title and content. Stored as a run artifact and delivered to the chat.',
+  { name: 'show_output', description: 'Show output to the user in chat: kind diagram/chart/table/code/html/text with title and content. For a website preview use kind html with the COMPLETE assembled HTML file only — partial fragments (.part, style/script only) are shown as code with no preview. Stored as a run artifact and delivered to the chat.',
     params: { type: 'object', properties: { kind: { type: 'string' }, title: { type: 'string' },
       content: { type: 'string' } }, required: ['content'] } },
 ]);
@@ -1059,7 +1087,17 @@ async function runTool(run, agent, t) {
     return 'Message recorded for ' + args.to + ' (visible in run log/blackboard).';
   }
   if (t.name === 'show_output' || t.name === 'draw_diagram' || t.name === 'draw_chart') {
-    const art = { id: 'art-' + (++run.artifactSeq), kind: args.kind ||
+    let artKind = args.kind ||
+        (t.name === 'draw_diagram' ? 'diagram' : t.name === 'draw_chart' ? 'chart' : 'text');
+    if (artKind === 'html') {
+      const c = String(args.content || '');
+      const visible = c.replace(/<head[\s\S]*?<\/head>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<[^>]+>/g, ' ').trim();
+      if (/\.part\b/i.test(String(args.title || '')) || visible.length < 2) artKind = 'code';
+    }
+    const art = { id: 'art-' + (++run.artifactSeq), kind: artKind ||
         (t.name === 'draw_diagram' ? 'diagram' : t.name === 'draw_chart' ? 'chart' : 'text'),
       title: String(args.title || ''), content: String(args.content || ''),
       author: agent.name, ts: new Date().toISOString() };
@@ -1199,7 +1237,7 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
     if (steers) steers.forEach((s) =>
       messages.push({ role: 'user', content: '[User steer during run] ' + s }));
     const withTools = round < maxRounds;
-    const out = await callProvider(agent, system, messages, withTools ? tools : []);
+    const out = await callProvider(agent, system, messages, withTools ? tools : [], run.id);
     run.usage[agent.name] = run.usage[agent.name] || { calls: 0, tokIn: 0, tokOut: 0 };
     run.usage[agent.name].calls++;
     run.usage[agent.name].tokIn += out.usage.tokIn || 0;
@@ -1248,6 +1286,11 @@ async function executeRun(run, resumeNote) {
       runEvent(run, 'run_finished', leader.name, text.slice(0, 500));
     }
   } catch (e) {
+    if (run.cancelled) {
+      run.status = 'cancelled'; run.result = 'Run cancelled.';
+      runEvent(run, 'run_cancelled', run.agentName, 'cancelled by user');
+      persistRun(run); return;
+    }
     run.status = 'failed'; run.error = String(e.message || e).slice(0, 1000);
     runEvent(run, 'run_failed', run.agentName, run.error);
   }
@@ -1504,11 +1547,17 @@ const server = http.createServer(async (req, res) => {
         id: 'run-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex'),
         status: 'queued', userText: String(body.userText).slice(0, 20000),
         agentId: leader.id, agentName: leader.name,
+        threadId: Number(body.threadId) || null,
         system: String(body.system || 'You are the main agent, the orchestrator and leader of this team.').slice(0, 60000)
           + '\n[Backend run: this work executes on the workspace VM. The user may '
           + 'refresh, close the browser, or switch the phone off — work continues '
           + 'here and the result is delivered when they reconnect. Tools available '
           + 'here: give_task_to_agent, create/update/delete_employee, workspace_*, '
+          + 'You CAN create Employees yourself with create_employee — choose each '
+          + 'Employee model and effort per work, reusing a configured API key '
+          + '(source_agent) — then delegate with give_task_to_agent. When the '
+          + 'user asks for Employees or the work benefits, create and use them '
+          + 'yourself; do not ask the user to create them. '
           + 'blackboard, peer_message, show_output, plan/run_pipeline, site_access '
           + '(state only). Browser-only tools (MCP, board, chatbot bridge, model '
           + 'testing) are unavailable in this run and will say so honestly.]',
@@ -1549,6 +1598,10 @@ const server = http.createServer(async (req, res) => {
       if (act === 'pause') { run.paused = true; runEvent(run, 'intervention', 'user', 'pause'); }
       else if (act === 'resume') { run.paused = false; runEvent(run, 'intervention', 'user', 'resume'); }
       else if (act === 'cancel') { run.cancelled = true; run.paused = false;
+        /* abort in-flight provider calls so cancel is immediate, not
+           only between rounds */
+        const ctrls = runAborts.get(run.id);
+        if (ctrls) ctrls.forEach((c) => { try { c.abort(); } catch (_) {} });
         runEvent(run, 'intervention', 'user', 'cancel'); }
       else if (act === 'steer' && String(body.text || '').trim()) {
         run.steers.push(String(body.text).slice(0, 4000));

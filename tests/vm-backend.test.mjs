@@ -29,6 +29,8 @@ const freePort = () => new Promise((resolve) => {
 
 /* mock OpenAI-compatible provider */
 let slowMode = false;
+let flakyCalls = 0;
+const effortBodies = {}; let stepDownCalls = 0;
 const provider = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (c) => raw += c);
@@ -45,6 +47,57 @@ const provider = http.createServer((req, res) => {
       tool_calls: [{ id, type: 'function',
         function: { name, arguments: JSON.stringify(args) } }] });
     const respond = () => {
+      if (String(body.model || '').startsWith('effort-')) {
+        effortBodies[body.model] = body;
+        if (req.url.endsWith('/responses')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ output_text: 'ok', output: [], usage: {} }));
+        }
+        if (req.url.endsWith('/messages')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ content: [{ type: 'text', text: 'ok' }], usage: {} }));
+        }
+        return reply({ role: 'assistant', content: 'ok' });
+      }
+      if (body.model === 'stepdown-model') {
+        stepDownCalls++;
+        effortBodies['stepdown-' + stepDownCalls] = body;
+        if (body.reasoning_effort === 'high') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ error: { message: 'reasoning_effort high not supported' } }));
+        }
+        return reply({ role: 'assistant', content: 'ok after step-down' });
+      }
+      if (body.model === 'meta-leader') {
+        const outs = (body.input || []).filter((m) => m.type === 'function_call_output').length;
+        const fc = (id, name, args) => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ output: [{ type: 'function_call',
+            call_id: id, name, arguments: JSON.stringify(args) }], usage: {} }));
+        };
+        if (outs === 0) return fc('m1', 'create_employee',
+          { name: 'Alpha', role: 'Builder', model: 'emp-model', effort: 'Low' });
+        if (outs === 1) return fc('m2', 'create_employee',
+          { name: 'Beta', role: 'Checker', model: 'emp-model', effort: 'Medium' });
+        if (outs === 2) return fc('m3', 'give_task_to_agent',
+          { agent: 'Alpha', task: 'Say alpha done' });
+        if (outs === 3) return fc('m4', 'give_task_to_agent',
+          { agent: 'Beta', task: 'Say beta done' });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ output_text: 'Both employees done.', output: [], usage: {} }));
+      }
+      if (body.model === 'flaky-model') {
+        flakyCalls++;
+        if (flakyCalls <= 2) {
+          res.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '1' });
+          return res.end(JSON.stringify({ error: { message: 'temporarily overloaded' } }));
+        }
+        return reply({ role: 'assistant', content: 'Hi after retry.' });
+      }
+      if (body.model === 'down-model') {
+        res.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '1' });
+        return res.end(JSON.stringify({ error: { message: 'temporarily overloaded' } }));
+      }
       if (body.model === 'main-model') {
         if (toolResults === 0) return tool('c1', 'create_employee',
           { name: 'Coder', role: 'Builder', model: 'emp-model', effort: 'Low' });
@@ -174,6 +227,31 @@ try {
     r.json.run.status);
   slowMode = false;
 
+  /* provider 503: bounded auto-retry, then plain error (tracker 93) */
+  const flakyAgents = [{ id: 1, name: 'Main Agent', leader: true, provider: 'OpenRouter',
+    baseUrl: `http://127.0.0.1:${providerPort}/v1`, apiKey: SECRET,
+    kind: 'openai', model: 'flaky-model', effort: 'Low' }];
+  r = await req('POST', '/runs', { userText: 'hi', agentId: 1,
+    system: 'You are the main agent.', history: [], agents: flakyAgents });
+  const flakyId = r.json.run.id;
+  for (let i = 0; i < 30; i++) { await sleep(500);
+    r = await req('GET', `/runs/${flakyId}?since=0`);
+    if (['done', 'failed'].includes(r.json.run.status)) break; }
+  check('503 auto-retried then done', r.json.run.status === 'done'
+    && /Hi after retry/.test(r.json.run.result || '') && flakyCalls === 3,
+    r.json.run.status + ' calls=' + flakyCalls);
+  const downAgents = [{ ...flakyAgents[0], model: 'down-model' }];
+  r = await req('POST', '/runs', { userText: 'hi', agentId: 1,
+    system: 'You are the main agent.', history: [], agents: downAgents });
+  const downId = r.json.run.id;
+  for (let i = 0; i < 30; i++) { await sleep(500);
+    r = await req('GET', `/runs/${downId}?since=0`);
+    if (['done', 'failed'].includes(r.json.run.status)) break; }
+  check('503 final error plain overloaded', r.json.run.status === 'failed'
+    && /provider overloaded/.test(r.json.run.error || '')
+    && !/download|full log/i.test(r.json.run.error || ''),
+    r.json.run.error || '');
+
   r = await req('GET', '/metrics');
   check('gpu honest state', r.json.metrics.gpu
     && typeof r.json.metrics.gpu.available === 'boolean');
@@ -190,6 +268,86 @@ try {
   r = await req('POST', '/import', bundle);
   check('import accepted (existing skipped)', r.json.ok && r.json.imported === 0);
 
+  /* effort payloads per provider format, mock-captured (no real spend) */
+  const effortCases = [
+    ['Meta', 'responses', false, 'effort-meta'],
+    ['OpenAI', 'openai', false, 'effort-openai'],
+    ['OpenRouter', 'openai', false, 'effort-openrouter'],
+    ['Google Gemini', 'openai', true, 'effort-gemini'],
+    ['Anthropic', 'anthropic', false, 'effort-anthropic'],
+    ['Groq', 'openai', false, 'effort-groq'],
+  ];
+  for (const [provider, kind, gemini, model] of effortCases) {
+    for (const effort of ['Low', 'Medium', 'High', 'Max']) {
+      const a = [{ id: 1, name: 'Main Agent', leader: true, provider,
+        baseUrl: `http://127.0.0.1:${providerPort}/v1`, apiKey: SECRET,
+        kind, gemini, model: model + '-' + effort.toLowerCase(), effort }];
+      r = await req('POST', '/runs', { userText: 'hi', agentId: 1,
+        system: 'sys', history: [], agents: a });
+      const id = r.json.run.id;
+      for (let i = 0; i < 20; i++) { await sleep(250);
+        r = await req('GET', `/runs/${id}?since=0`);
+        if (['done', 'failed'].includes(r.json.run.status)) break; }
+    }
+  }
+  const eb = (m) => effortBodies[m] || {};
+  check('effort Meta responses reasoning.effort L/M/H/Max',
+    ['low', 'medium', 'high', 'max'].every((e) =>
+      eb('effort-meta-' + e).reasoning && eb('effort-meta-' + e).reasoning.effort === e),
+    JSON.stringify(['low','medium','high','max'].map((e) => eb('effort-meta-' + e).reasoning)));
+  check('effort OpenAI reasoning_effort L/M/H/Max->high',
+    eb('effort-openai-low').reasoning_effort === 'low'
+    && eb('effort-openai-medium').reasoning_effort === 'medium'
+    && eb('effort-openai-high').reasoning_effort === 'high'
+    && eb('effort-openai-max').reasoning_effort === 'high');
+  check('effort OpenRouter reasoning_effort L/M/H/Max->high',
+    eb('effort-openrouter-low').reasoning_effort === 'low'
+    && eb('effort-openrouter-max').reasoning_effort === 'high');
+  check('effort Gemini reasoning_effort L/M/H/Max->high',
+    eb('effort-gemini-low').reasoning_effort === 'low'
+    && eb('effort-gemini-medium').reasoning_effort === 'medium'
+    && eb('effort-gemini-high').reasoning_effort === 'high'
+    && eb('effort-gemini-max').reasoning_effort === 'high');
+  check('effort Anthropic thinking budget 1024/4096/8192/16384',
+    eb('effort-anthropic-low').thinking.budget_tokens === 1024
+    && eb('effort-anthropic-medium').thinking.budget_tokens === 4096
+    && eb('effort-anthropic-high').thinking.budget_tokens === 8192
+    && eb('effort-anthropic-max').thinking.budget_tokens === 16384);
+  check('effort other OpenAI-compatible: no fake field',
+    !('reasoning_effort' in eb('effort-groq-high')));
+  const sdAgents = [{ id: 1, name: 'Main Agent', leader: true, provider: 'OpenAI',
+    baseUrl: `http://127.0.0.1:${providerPort}/v1`, apiKey: SECRET,
+    kind: 'openai', model: 'stepdown-model', effort: 'High' }];
+  r = await req('POST', '/runs', { userText: 'hi', agentId: 1,
+    system: 'sys', history: [], agents: sdAgents });
+  const sdId = r.json.run.id;
+  for (let i = 0; i < 20; i++) { await sleep(250);
+    r = await req('GET', `/runs/${sdId}?since=0`);
+    if (['done', 'failed'].includes(r.json.run.status)) break; }
+  check('effort 400 step-down high->low then done',
+    r.json.run.status === 'done' && stepDownCalls === 2
+    && effortBodies['stepdown-1'].reasoning_effort === 'high'
+    && effortBodies['stepdown-2'].reasoning_effort === 'low',
+    r.json.run.status + ' calls=' + stepDownCalls);
+
+  /* Meta-format Leader creates 2 employees + delegates both */
+  const metaAgents = [{ id: 1, name: 'Main Agent', leader: true, provider: 'Meta',
+    baseUrl: `http://127.0.0.1:${providerPort}/v1`, apiKey: SECRET,
+    kind: 'responses', model: 'meta-leader', effort: 'Low' }];
+  r = await req('POST', '/runs', { userText: 'Make two employees and delegate',
+    agentId: 1, system: 'You are the main agent.', history: [], agents: metaAgents });
+  const metaId = r.json.run.id;
+  for (let i = 0; i < 40; i++) { await sleep(500);
+    r = await req('GET', `/runs/${metaId}?since=0`);
+    if (['done', 'failed'].includes(r.json.run.status)) break; }
+  check('Meta leader creates 2 employees + delegates',
+    r.json.run.status === 'done'
+    && r.json.run.agents.some((a) => a.name === 'Alpha')
+    && r.json.run.agents.some((a) => a.name === 'Beta')
+    && /Both employees done/.test(r.json.run.result || ''),
+    r.json.run.status + ' ' + (r.json.run.error || '')
+    + ' agents=' + r.json.run.agents.map((a) => a.name).join(','));
+
   /* web wiring static checks */
   for (const s of ['data-view="vm"', 'id="vm"', 'VM_SECTION',
     "workspaceFetch('GET','/metrics?history=360'",
@@ -197,7 +355,7 @@ try {
     'multi-agent-run-checkpoint-v1', 'run_resumed',
     'auto-resumed after page refresh',
     "workspaceFetch('POST','/runs'", "'/runs/active'",
-    'Running on VM backend', 'workspace_metrics','Reset stats','reset-stats',
+    'Working on VM', 'workspace_metrics','Reset stats','reset-stats',
     'Network speed test','Disk speed test','No GPU detected',
     '/stats/reset','Export backend data'])
     check('web wired: ' + s, html.includes(s));
