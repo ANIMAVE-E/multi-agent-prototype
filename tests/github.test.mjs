@@ -118,6 +118,11 @@ try{
   /* web wiring */
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
   ok('web shelf github chip',html.includes('id="shelfGithub"'));
+  ok('github chip initialised + labelled + clickable',
+    html.includes('githubChipLabel();')&&
+    html.includes("$('shelfGithub').onclick")&&
+    html.includes('<span>GitHub</span>')&&
+    html.includes('#shelfGithub span{display:inline'));
   ok('web github sheet + clone button',html.includes('Clone to VM')&&html.includes('openGithubSheet'));
   ok('web github tool for main+employees',html.includes("MAIN_TOOLS.push(GITHUB_TOOL)")&&html.includes("EMPLOYEE_TOOLS.push(GITHUB_TOOL)"));
   ok('web token device-only storage',html.includes("multi-agent-github"));

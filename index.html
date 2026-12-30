@@ -1046,6 +1046,10 @@ details.step>p{padding:0 14px 14px 49px}
 }
 @media(prefers-reduced-motion:reduce){.filter-btn .chev .ico{transition:none}}
 @media(max-width:470px){.as-shelf__chip span{display:none}}
+/* GitHub chip: always clearly visible + labelled, mobile too */
+#shelfGithub{flex:0 0 auto;border:1px solid var(--kc-shelf-edge);border-radius:999px;padding:5px 9px;color:var(--kc-text)}
+#shelfGithub span{display:inline;white-space:nowrap}
+#shelfGithub.is-on{border-color:#3fb95066;color:#3fb950}
 
 
 /* ============================================================
@@ -2026,7 +2030,7 @@ html[data-design="1"] body[data-view="mcp"] #menuBtn.menu-circle{display:grid}
   <div class="as-shelf">
     <span class="agent-switch-wrap" style="position:relative;display:inline-flex"><button type="button" class="as-shelf__chip" id="shelfAgent" title="Switch agent" aria-label="Switch agent" aria-haspopup="true" aria-expanded="false"></button><div class="model-menu agent-menu" id="agentMenu" hidden></div></span>
     <button type="button" class="as-shelf__chip" id="shelfProject" title="Project" aria-label="Project"></button>
-    <button type="button" class="as-shelf__chip" id="shelfGithub" title="GitHub" aria-label="GitHub connect"></button>
+    <button type="button" class="as-shelf__chip" id="shelfGithub" title="GitHub" aria-label="GitHub connect"><span>GitHub</span></button>
     <span class="as-shelf__sp"></span>
     <div class="as-pick" style="position:relative">
       <button type="button" class="as-mbtn" id="modelBtn" aria-haspopup="true" aria-expanded="false"></button>
@@ -9625,6 +9629,8 @@ function githubChipLabel(){
   el.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.27.41.36 1.31 0 .94-.01 1.9-.02 2.72 0 .27.18.59.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>'
     +'<span>'+esc(cfg?cfg.login||'GitHub':'GitHub')+'</span>';
   el.classList.toggle('is-on',!!cfg);}
+githubChipLabel();
+if($('shelfGithub'))$('shelfGithub').onclick=function(e){e.stopPropagation();openGithubSheet();};
 function openGithubSheet(){
   closeGithubSheet();
   var cfg=githubConfig();
