@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping build Multi Agent Prototype.
+Thanks for helping build Multi Agent Web.
 
 ## Ground rules
 
@@ -28,6 +28,6 @@ Thanks for helping build Multi Agent Prototype.
 
 - Provider compatibility (payload quirks, effort parameters, model lists)
 - Monitor / VM section polish and analytics
-- Android app parity with web
+- Web parity with the Android app (separate repo: ANIMAVE-E/multi-agent)
 - Workspace-server hardening and docs
 - Tests, especially mocked provider flows

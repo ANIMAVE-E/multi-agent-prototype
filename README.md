@@ -1,4 +1,4 @@
-# Multi Agent Prototype
+# Multi Agent Web
 
 A multi-agent AI workspace you run with **your own API keys**. One **Main
 Agent (Leader)** talks with you, creates **Employee** agents for the work,
@@ -6,7 +6,10 @@ and coordinates them. Each Employee has its own provider, API key, model,
 effort level, role/persona and separate chatbot link.
 
 **Live demo:** https://multi-agent-prototype.vercel.app/
-**Android app repo:** https://github.com/ANIMAVE-E/multi-agent
+**Android app (Multi Agent Android):** https://github.com/ANIMAVE-E/multi-agent
+
+This repository is the **web** version only. The Android app lives in its
+own repository above.
 
 ## Architecture
 
@@ -18,12 +21,9 @@ Merger → Main Final → Final Result, with Shared Context & Semantic Cache,
 Scoped Workspace & Tool Sandbox, Closed-Loop Monitor & Rebalancer and a
 Targeted Retry-Fix Loop. Interactive version: `docs/architecture.html`.
 
-![Web desktop](docs/screenshots/web-desktop.png)
-
-<p>
-  <img src="docs/screenshots/web-phone.png" alt="Web phone" width="300">
-  <img src="docs/screenshots/web-monitor.png" alt="Monitor" width="300">
-</p>
+Screenshots (desktop, phone, Monitor) are in `docs/screenshots/` as
+`.png.b64` — decode with `base64 -d file.png.b64 > file.png`, or just open
+the live demo.
 
 ## Why
 
@@ -58,8 +58,8 @@ Optional pieces:
 - `workspace-server/` — run on your own VM for coding workspaces
   (see its README; bearer-token protected, HTTPS tunnel recommended).
 - `cloudflare-chat/` — deploy your own chat-sync Worker + D1.
-- `android/` — the native Android app source (also mirrored in the
-  [Android repo](https://github.com/ANIMAVE-E/multi-agent)).
+- Android app — separate repository:
+  [Multi Agent Android](https://github.com/ANIMAVE-E/multi-agent).
 
 ## Repository map
 
@@ -69,13 +69,12 @@ Optional pieces:
   `for t in tests/*.test.mjs; do node "$t"; done`
 - `workspace-server/` — zero-dependency Node workspace/backend runner.
 - `cloudflare-chat/` — optional chat-history sync Worker.
-- `android/` — native Kotlin/Compose Android app (v1.9.0).
-- `app-update/` — OTA update channel for the Android app.
+- `app-update/` — OTA update pointer (`version.json`) served to installed
+  Android apps; the app source itself is in the Android repo.
 - `docs/` — architecture and publishing notes.
 
 ## Roadmap
 
-- Android parity: backend runs + SSE from the app, full parallel chats.
 - Cloudflare chat sync hosted option.
 - More provider presets and model-test coverage.
 - Monitor: deeper per-agent efficiency analytics.
@@ -83,15 +82,12 @@ Optional pieces:
 ## Contributing
 
 Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
-Good first areas: provider compatibility, Monitor/VM polish, Android parity,
-docs and tests.
+Good first areas: provider compatibility, Monitor/VM polish, docs and tests.
+For the Android app, contribute in the
+[Android repo](https://github.com/ANIMAVE-E/multi-agent).
 
 ## Privacy
 
 No accounts, no tracking, no server-side key storage. Your keys and chats
 live on your device unless you deploy the optional sync/workspace pieces
 yourself.
-
-## License
-
-[MIT](LICENSE)
