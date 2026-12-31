@@ -21,9 +21,13 @@ Merger → Main Final → Final Result, with Shared Context & Semantic Cache,
 Scoped Workspace & Tool Sandbox, Closed-Loop Monitor & Rebalancer and a
 Targeted Retry-Fix Loop. Interactive version: `docs/architecture.html`.
 
-Screenshots (desktop, phone, Monitor) are in `docs/screenshots/` as
-`.png.b64` — decode with `base64 -d file.png.b64 > file.png`, or just open
-the live demo.
+## Screenshots
+
+![Multi Agent Web desktop](docs/screenshots/web-desktop.png)
+
+| Phone | Monitor |
+|---|---|
+| ![Multi Agent Web phone](docs/screenshots/web-phone.png) | ![Monitor](docs/screenshots/web-monitor.png) |
 
 ## Why
 
