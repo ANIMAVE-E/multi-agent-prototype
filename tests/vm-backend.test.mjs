@@ -102,18 +102,18 @@ const provider = http.createServer((req, res) => {
         if (toolResults === 0) return tool('c1', 'create_employee',
           { name: 'Coder', role: 'Builder', model: 'emp-model', effort: 'Low' });
         if (toolResults === 1) return tool('c2', 'give_task_to_agent',
-          { agent: 'Coder', task: 'Create project kaffa and write index.html' });
-        return reply({ role: 'assistant', content: 'Kaffa site done by Coder.' });
+          { agent: 'Coder', task: 'Create project demo-site and write index.html' });
+        return reply({ role: 'assistant', content: 'DemoSite site done by Coder.' });
       }
       // employee model
       if (toolResults === 0) return tool('e1', 'workspace_project',
-        { action: 'create', projectId: 'kaffa', name: 'Kaffa' });
+        { action: 'create', projectId: 'demo-site', name: 'DemoSite' });
       if (toolResults === 1) return tool('e2', 'workspace_files',
-        { action: 'write', projectId: 'kaffa', path: 'index.html',
-          content: '<h1>Kaffa</h1>' });
+        { action: 'write', projectId: 'demo-site', path: 'index.html',
+          content: '<h1>DemoSite</h1>' });
       if (toolResults === 2) return tool('e3', 'blackboard_post',
-        { topic: 'kaffa', text: 'index.html written' });
-      return reply({ role: 'assistant', content: 'Wrote kaffa/index.html' });
+        { topic: 'demo-site', text: 'index.html written' });
+      return reply({ role: 'assistant', content: 'Wrote demo-site/index.html' });
     };
     if (slowMode) setTimeout(respond, 2500); else respond();
   });
@@ -176,7 +176,7 @@ try {
   const agents = [{ id: 1, name: 'Main Agent', leader: true, provider: 'OpenRouter',
     baseUrl: `http://127.0.0.1:${providerPort}/v1`, apiKey: SECRET,
     kind: 'openai', model: 'main-model', effort: 'Low' }];
-  r = await req('POST', '/runs', { userText: 'Build Kaffa site', agentId: 1,
+  r = await req('POST', '/runs', { userText: 'Build DemoSite site', agentId: 1,
     system: 'You are the main agent.', history: [], agents });
   check('run accepted 201', r.status === 201 && r.json.run.id, JSON.stringify(r.json).slice(0, 200));
   const runId = r.json.run.id;
@@ -185,7 +185,7 @@ try {
   r = await req('GET', `/runs/${runId}?since=0`);
   const run = r.json.run;
   check('run finished with browser closed', run.status === 'done', run.status + ' ' + (run.error || ''));
-  check('final result delivered on reconnect', /Kaffa site done/.test(run.result || ''));
+  check('final result delivered on reconnect', /DemoSite site done/.test(run.result || ''));
   check('employee created server-side', run.agents.some((a) => a.name === 'Coder'));
   check('delegation + tool events persisted',
     run.events.some((e) => e.type === 'delegation')
@@ -193,7 +193,7 @@ try {
     && run.events.some((e) => e.type === 'run_finished'));
   check('blackboard used', run.blackboard.some((p) => /index.html written/.test(p.text)));
   check('workspace file written by employee',
-    fs.readFileSync(path.join(root, 'kaffa', 'index.html'), 'utf8').includes('Kaffa'));
+    fs.readFileSync(path.join(root, 'demo-site', 'index.html'), 'utf8').includes('DemoSite'));
   check('usage counted', run.usage['Main Agent'] && run.usage['Main Agent'].calls >= 3);
   const runFile = fs.readFileSync(path.join(root, '.vm-log', 'runs', runId + '.json'), 'utf8');
   check('key encrypted at rest (not in run file)', !runFile.includes(SECRET)

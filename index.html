@@ -6169,7 +6169,7 @@ renderAgents();renderShelf();syncComposer();
 <script>
 /* ---------- MCP section + Study Lab Board connector ---------- */
 var MCP_KEY='multi-agent-mcp-servers', BOARD_KEY='multi-agent-board-pairing';
-var BOARD_RELAY='https://studylab-board-assist1.rdsubham27.workers.dev';
+var BOARD_RELAY=''; try{BOARD_RELAY=(localStorage.getItem('multi-agent-board-relay')||'').replace(/\/$/,'');}catch(e){} /* set from your own board connect link origin; no default relay */
 var mcpServers=[]; try{mcpServers=JSON.parse(localStorage.getItem(MCP_KEY)||'[]')||[];}catch(e){mcpServers=[];}
 var boardPairing=null; try{boardPairing=JSON.parse(localStorage.getItem(BOARD_KEY)||'null');}catch(e){}
 var mcpEditId=null, mcpBusy={};
@@ -6296,7 +6296,9 @@ function mcpCallTool(args){
 /* ---- Study Lab Board relay ---- */
 function boardFetch(method,path,body){
   if(!boardPairing)return Promise.reject(new Error('Study Lab Board not connected — paste connect link in MCP section.'));
-  return fetchWithTimeout(BOARD_RELAY+path,{method:method,headers:{'Content-Type':'application/json','Accept':'application/json','X-Pairing-Id':boardPairing.pairingId,'Authorization':'Bearer '+boardPairing.secret},body:body?JSON.stringify(body):undefined},20000)
+  var relay=(boardPairing.relay||BOARD_RELAY||'').replace(/\/$/,'');
+  if(!relay)return Promise.reject(new Error('Board relay not set — reconnect by pasting the full board connect link (its origin becomes the relay).'));
+  return fetchWithTimeout(relay+path,{method:method,headers:{'Content-Type':'application/json','Accept':'application/json','X-Pairing-Id':boardPairing.pairingId,'Authorization':'Bearer '+boardPairing.secret},body:body?JSON.stringify(body):undefined},20000)
   .then(function(r){return r.text().then(function(t){var j=null;try{j=JSON.parse(t);}catch(e){}
     return {status:r.status,json:j||{raw:t.slice(0,300)}};});})
   .catch(function(e){throw new Error('Board relay unreachable (network/CORS): '+(e&&e.message?e.message:'network error'));});
@@ -6355,11 +6357,12 @@ function boardTool(name,args){
   return Promise.resolve('Unknown board tool '+name);
 }
 function boardConnect(link,surface){
-  var frag=String(link||'').trim();
+  var raw=String(link||'').trim(); var relay=''; try{relay=new URL(raw).origin;}catch(e){}
+  var frag=raw;
   var hash=frag.indexOf('#'); if(hash>=0)frag=frag.slice(hash+1);
   var parts=frag.split(':');
   if(parts.length!==3||parts[0]!=='SLB1')return Promise.reject(new Error('Bad connect link — paste the full one-time link from board (Connect Kaju → share link).'));
-  boardPairing={pairingId:parts[1],secret:parts[2],surface:surface||'web'};
+  boardPairing={pairingId:parts[1],secret:parts[2],surface:surface||'web',relay:relay||BOARD_RELAY}; if(relay){try{localStorage.setItem('multi-agent-board-relay',relay);}catch(e){}}
   return boardFetch('POST','/api/connector/claim',{}).then(function(r){
     if(r.status===200){boardSave();return 'Connected to '+(surface||'web')+' board.';}
     if(r.status===409&&r.json&&r.json.error==='already_claimed'){

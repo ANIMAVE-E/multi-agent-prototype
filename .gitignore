@@ -16,3 +16,11 @@ android/build/
 
 android/app/src/main/res/font/*.ttf
 android/app/src/main/res/drawable/ic_launcher_fg_art.png
+.env.*
+!.env.example
+*.jks
+*.p12
+*.pem
+local.properties
+*tunnel*.log
+*.muse-github-snapshot-sync.json

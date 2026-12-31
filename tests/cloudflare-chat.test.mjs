@@ -75,11 +75,11 @@ check('CORS preflight Vercel origin',
 
 const SECRET = 'sk-proj-SHOULD-NEVER-SYNC-0123456789';
 r = await worker.fetch(req('POST', '/sync/push', {
-  chats: [{ id: 7, agentId: 1, title: 'Kaffa', created: 1, updated: 100,
+  chats: [{ id: 7, agentId: 1, title: 'DemoSite', created: 1, updated: 100,
     apiKey: SECRET,
     messages: [{ role: 'user', content: 'hi' },
       { role: 'assistant', content: 'hello', model: 'm1', apiKey: SECRET }],
-    activities: [{ actor: 'Kaffa-Menu', label: 'workspace_files', done: true, at: 5, atMsg: 2 }] }],
+    activities: [{ actor: 'Demo-Menu', label: 'workspace_files', done: true, at: 5, atMsg: 2 }] }],
   artifacts: [{ id: 'art-1', chatId: 7, kind: 'html', title: 'index.html', at: 9 }],
 }), env);
 check('push ok', r.status === 200, await r.clone().text());
@@ -94,7 +94,7 @@ r = await worker.fetch(req('GET', '/sync/pull?since=0'), env);
 let j = await r.json();
 check('pull returns chat+messages+activity+artifact',
   j.chats.length === 1 && j.chats[0].messages.length === 2
-  && j.chats[0].activities[0].actor === 'Kaffa-Menu'
+  && j.chats[0].activities[0].actor === 'Demo-Menu'
   && j.artifacts[0].title === 'index.html', JSON.stringify(j).slice(0, 300));
 r = await worker.fetch(req('GET', '/sync/pull?since=9999999999999'), env);
 j = await r.json();

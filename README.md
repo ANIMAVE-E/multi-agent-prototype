@@ -1,31 +1,82 @@
 # Multi Agent Prototype
 
-Main Agent (Leader) + Employees. Each Employee has its own API key, model,
-role/persona and separate chatbot link. Live: https://multi-agent-prototype.vercel.app/
+A multi-agent AI workspace you run with **your own API keys**. One **Main
+Agent (Leader)** talks with you, creates **Employee** agents for the work,
+and coordinates them. Each Employee has its own provider, API key, model,
+effort level, role/persona and separate chatbot link.
 
-## Map
-- `index.html` — the whole website (Chat, Employees, Monitor, Guide, Settings).
-  Vercel serves this file at `/`. Locked Design 1; composer card untouched.
-- `UI.env` — design/harness lock rules. Read before changing UI.
-- `tests/ui-lock.test.mjs` — regression lock test. Run before every push:
-  `node tests/ui-lock.test.mjs`
-- `app/` — Android app source (React + Capacitor). Exact website UI bundled
-  in the app; native voice (Android speech/TTS) + OTA update plugins in
-  `app/android-native/`. Build steps: `docs/PUBLISH-UPDATE.md`.
-- `app-update/` — OTA channel served by Vercel: `version.json` +
-  `multi-agent.apk.b64` (base64 APK, decoded by the app).
-- `docs/ARCHITECTURE.md` — how it is built and how the harness works.
-- `docs/PUBLISH-UPDATE.md` — publish a new Android version / OTA update.
+**Live demo:** https://multi-agent-prototype.vercel.app/
+**Android app repo:** https://github.com/ANIMAVE-E/multi-agent
 
-## Rules that must not break
-- Design locked (Stitch Final Design 1). Change only when the owner says.
-- Composer card design exact, static, blended. Never touch it.
-- Main Agent: no rules/guardrails/pinpoint instructions — only full access
-  information about the website; it decides itself vs Employees, can create
-  Employees with role/persona/context and best model per task.
-- Employees: no rules; try ~90% through their own chatbot, decide retries,
-  then fix the result themselves for Main.
-- No Planner/Splitter until the owner says. No fallback/retry hiding errors.
-- API keys stay in the browser/app on the user's device, masked, never logged.
-- Rule No.1: fix bugs only with full regression — nothing previously
-  working may break.
+![Web desktop](docs/screenshots/web-desktop.png)
+
+| Phone | Monitor |
+|---|---|
+| ![Web phone](docs/screenshots/web-phone.png) | ![Monitor](docs/screenshots/web-monitor.png) |
+
+## Why
+
+Most multi-agent demos lock you into one provider or hide what the agents
+are doing. Here:
+
+- **Bring your own key** — any OpenAI-compatible provider. Keys stay in
+  your browser/device, masked, never logged or sent anywhere except the
+  provider you configured.
+- **Leader + Employees** — the Main Agent decides itself vs. delegating,
+  creates Employees per task, and picks model/effort by the work.
+- **Architecture tools** — DAG Dealer & Splitter, Guard & Smart Router,
+  Checker & Merger, context cache, retry-fix loop and a Monitor that shows
+  tokens (cached vs uncached), time and who did what.
+- **Real workspaces** — optional VM/workspace server
+  (`workspace-server/`) so agents can code in a real folder, run tests and
+  push to GitHub, streaming live over SSE. Chat history can sync through
+  your own Cloudflare Worker (`cloudflare-chat/`) — provider keys never sync.
+- **Universal MCP** — connect any MCP server; tools work for Main and
+  Employees.
+
+## Quick start
+
+1. Open the [live demo](https://multi-agent-prototype.vercel.app/) or serve
+   this repo statically (`index.html` is the whole website).
+2. Tap **Add API**, choose a provider and paste your own API key.
+3. Pick a model for the Main Agent and say hi. Ask for something bigger and
+   watch it create Employees.
+
+Optional pieces:
+
+- `workspace-server/` — run on your own VM for coding workspaces
+  (see its README; bearer-token protected, HTTPS tunnel recommended).
+- `cloudflare-chat/` — deploy your own chat-sync Worker + D1.
+- `android/` — the native Android app source (also mirrored in the
+  [Android repo](https://github.com/ANIMAVE-E/multi-agent)).
+
+## Repository map
+
+- `index.html` — the whole website (Chat, Employees, Monitor, MCP, Guide,
+  Settings), served by Vercel.
+- `tests/` — regression suites. Run all before pushing:
+  `for t in tests/*.test.mjs; do node "$t"; done`
+- `workspace-server/` — zero-dependency Node workspace/backend runner.
+- `cloudflare-chat/` — optional chat-history sync Worker.
+- `android/` — native Kotlin/Compose Android app (v1.9.0).
+- `app-update/` — OTA update channel for the Android app.
+- `docs/` — architecture and publishing notes.
+
+## Roadmap
+
+- Android parity: backend runs + SSE from the app, full parallel chats.
+- Cloudflare chat sync hosted option.
+- More provider presets and model-test coverage.
+- Monitor: deeper per-agent efficiency analytics.
+
+## Contributing
+
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Good first areas: provider compatibility, Monitor/VM polish, Android parity,
+docs and tests.
+
+## Privacy
+
+No accounts, no tracking, no server-side key storage. Your keys and chats
+live on your device unless you deploy the optional sync/workspace pieces
+yourself.
