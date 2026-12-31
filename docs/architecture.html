@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design 2+ — Enhanced Efficiency, Accuracy &amp; Power Architecture</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: white; color: #141412 }
+  main { overflow: auto }
+  svg { display: block; width: 100%; min-width: 1280px; height: auto; font-family: "DejaVu Sans", Arial, sans-serif }
+  text { fill: #141412 }
+  .wire-label { paint-order: stroke; stroke: white; stroke-width: 9px; stroke-linejoin: round }
+  @media print {
+    @page { size: landscape; margin: 0 }
+    main { overflow: visible }
+    svg { width: 100%; min-width: 0 }
+  }
+</style>
+</head>
+<body>
+<main aria-label="Scrollable architecture diagram">
+<svg id="diagram" viewBox="0 0 2048 1205" role="img" aria-labelledby="title description">
+  <title id="title">Design 2+ — Enhanced Efficiency, Accuracy &amp; Power Architecture</title>
+  <desc id="description">A left-to-right workflow from the user through the main leader, DAG dealer, smart router, three employee tiers, checker, final review, and delivery. A shared cache and sandbox sit above the workflow; retry and monitoring loops sit below it.</desc>
+  <defs id="defs"></defs>
+  <rect width="2048" height="1205" fill="#fff"/>
+  <g id="header"></g>
+  <g id="wires"></g>
+  <g id="cards"></g>
+  <g id="labels"></g>
+</svg>
+</main>
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const layer = id => document.getElementById(id);
+function svg(tag, attrs, parent) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k,v] of Object.entries(attrs)) node.setAttribute(k,v);
+  parent.appendChild(node);
+  return node;
+}
+function text(parent,x,y,value,size=15,weight=400,extra={}) {
+  const node=svg("text",{x,y,"font-size":size,"font-weight":weight,
+    "text-anchor":"middle",...extra},parent);
+  node.textContent=value;
+  return node;
+}
+
+const colors={
+  blue:["#a8dcff","#167cc0"], orange:["#ffdbab","#df5200"],
+  violet:["#e6dcfc","#7049df"], pale:["#f4f0fe","#7049df"],
+  red:["#ffcaca","#cb3034"], gold:["#fff3be","#e88500"],
+  peach:["#ffe9cc","#df5200"], green:["#b5f3b8","#2d903d"],
+  footBlue:["#f8f9fb","#167cc0"],footGreen:["#f8f9fb","#2d903d"],
+  footViolet:["#f8f9fb","#7049df"]
+};
+const header=layer("header"),cards=layer("cards"),labels=layer("labels");
+text(header,74,85,"Design 2+ — Enhanced Efficiency, Accuracy & Power Architecture",32,750,{"text-anchor":"start"});
+text(header,74,116,"Upgrades baseline Design 2 with DAG scheduling, Context Cache, Smart Tiering, Task Contract Packs, Scoped Tools, Targeted Retry Loop & Auto-Rebalance",17,400,{"text-anchor":"start",style:"fill:#575757"});
+[
+  [74,"blue","User / Entry"],[219,"orange","Orchestration & Verify"],
+  [444,"violet","Guard / Cache / Sandbox (NEW/UPGRADED)"],
+  [796,"red","Tiered Execution Pool"],[1012,"gold","Telemetry & Feedback"],
+  [1221,"green","Output"]
+].forEach(([x,c,label])=>{
+  svg("rect",{x,y:143,width:19,height:19,rx:4,fill:colors[c][0],stroke:colors[c][1],"stroke-width":2.5},header);
+  text(header,x+28,157,label,14,400,{"text-anchor":"start"});
+});
+
+const ink={flow:"#202020",cache:"#7049df",monitor:"#ef8b00",retry:"#cf3030"};
+for(const [id,color] of Object.entries(ink)){
+  const marker=svg("marker",{id,viewBox:"0 0 12 12",refX:11,refY:6,
+    markerWidth:6,markerHeight:6,orient:"auto"},layer("defs"));
+  svg("path",{d:"M1 1 L11 6 L1 11 Z",fill:color,stroke:color,"stroke-linejoin":"round"},marker);
+}
+function wire(d,type="flow",dashed=false){
+  svg("path",{d,fill:"none",stroke:ink[type],"stroke-width":type==="flow"?3:2.6,
+    "stroke-linecap":"round","stroke-linejoin":"round",
+    "stroke-dasharray":dashed?"9 6":"none","marker-end":`url(#${type})`},layer("wires"));
+}
+function label(x,y,lines,type="flow"){
+  lines.split("|").forEach((line,i)=>text(labels,x,y+i*16,line,14,700,{
+    class:"wire-label",style:`fill:${ink[type]}`}));
+}
+
+// Main workflow, employee fan-out, and result fan-in.
+wire("M181 552 H243");                   label(212,539,"goal");
+wire("M456 552 H526");                   label(491,539,"brief");
+wire("M791 552 H860");                   label(825,520,"ready|cards");
+wire("M1112 509 H1160 V431 H1206");       label(1160,403,"locked|fast");
+wire("M1112 552 H1206");                 label(1160,532,"locked|power");
+wire("M1112 595 H1160 V688 H1206");       label(1160,710,"locked|role");
+wire("M1478 431 H1517 V509 H1559");       label(1517,413,"res 1");
+wire("M1478 559 H1559");                 label(1517,547,"res 2");
+wire("M1478 688 H1517 V601 H1559");       label(1517,715,"res 3");
+wire("M1792 527 H1817 V474 H1839");       label(1816,553,"verified");
+wire("M1920 528 V578");                  label(1950,558,"final");
+
+// Upper shared services.
+wire("M659 317 V456","cache",true);       label(659,392,"reuse context","cache");
+wire("M930 317 V456","cache",true);       label(930,392,"cache hit?","cache");
+wire("M1341 317 V377","cache",true);      label(1341,351,"scoped tools","cache");
+
+// Lower repair and telemetry loops.
+wire("M1672 648 V864 H1521","retry");     label(1672,754,"fail check|(exact error)","retry");
+wire("M1206 864 H1059 V648","retry");     label(1059,754,"retry / escalate|to Power Tier","retry");
+wire("M1739 648 V968 H766 V921","monitor",true);
+label(1288,973,"telemetry (tokens, latency, pass rate, cache hit rate)","monitor");
+wire("M659 807 V648","monitor",true);     label(659,724,"rebalance &|split tuning","monitor");
+wire("M930 807 V648","monitor",true);     label(930,724,"routing &|cap tuning","monitor");
+
+function card({x,y,w,h,c,title,lines=[],badge="",titleY=35,bodyY=62,
+               gap=18,titleSize=16.5,bodySize=15}){
+  const g=svg("g",{},cards),[fill,stroke]=colors[c];
+  svg("rect",{x,y,width:w,height:h,rx:11,fill,stroke,"stroke-width":3.2},g);
+  text(g,x+w/2,y+titleY,title,titleSize,750);
+  lines.forEach((s,i)=>text(g,x+w/2,y+bodyY+i*gap,s,bodySize));
+  if(badge){
+    const bw=badge==="UPGRADED"?90:badge.includes("EFFICIENCY")?156:badge.includes("ACCURACY")?140:115;
+    const bx=x+w-bw-10;
+    svg("rect",{x:bx,y:y-14,width:bw,height:26,rx:6,fill:stroke,stroke:"white","stroke-width":2.5},g);
+    text(g,bx+bw/2,y+3,badge,12,750,{style:"fill:white"});
+  }
+}
+card({x:527,y:208,w:453,h:109,c:"pale",title:"Shared Context & Semantic Cache",badge:"NEW • EFFICIENCY",
+  lines:["• Reusable specs, schemas & verified sub-results","• Deduplicates prompts (saves ~20–35% tokens)"]});
+card({x:1118,y:208,w:447,h:109,c:"pale",title:"Scoped Workspace & Tool Sandbox",badge:"NEW • POWER",
+  lines:["• Read/write tools bound strictly to locked area","• Isolated execution + artifact versioning"]});
+
+svg("ellipse",{cx:124.5,cy:552,rx:57,ry:42,fill:colors.blue[0],stroke:colors.blue[1],"stroke-width":3.2},cards);
+text(cards,124.5,558,"You",18,750);
+card({x:244,y:476,w:212,h:152,c:"orange",title:"Main Leader",badge:"UPGRADED",
+  lines:["• Goal intake & scope","• Full site access","• Escalation / HITL","approval gate"]});
+card({x:527,y:456,w:264,h:192,c:"gold",title:"DAG Dealer & Splitter",badge:"UPGRADED",
+  lines:["• Critical-path DAG order","• Task Contract Packs:","owner + dependency +","example + checklist +","strict output schema"]});
+card({x:860,y:456,w:252,h:192,c:"violet",title:"Guard & Smart Router",badge:"UPGRADED",
+  lines:["• Area lock (0 collision)","• Parallel cap & watchdog","• Token / time circuit","breaker","• Fast vs Power tiering"]});
+card({x:1206,y:377,w:272,h:108,c:"red",title:"Employee 1 (Fast Tier)",
+  lines:["• Scoped routine card","• Cheap/fast model + low effort"]});
+card({x:1206,y:505,w:272,h:109,c:"red",title:"Employee 2 (Power Tier)",
+  lines:["• Critical-path / complex card","• Strong model + high effort"]});
+card({x:1206,y:634,w:272,h:108,c:"red",title:"Employee 3 (Specialist)",
+  lines:["• Domain role + persona","• Own API key + scoped tools"]});
+card({x:1559,y:456,w:233,h:192,c:"orange",title:"Checker & Merger",badge:"UPGRADED",
+  lines:["• Deterministic gates","(schema & contract)","• Checklist verification","• Conflict-free merge","& exact-error diffing"]});
+card({x:1839,y:420,w:162,h:108,c:"orange",title:"Main Final",
+  lines:["• Final QA check","• Accept / sign-off"]});
+card({x:1839,y:578,w:162,h:91,c:"green",title:"Final Result",lines:["Delivered to You"]});
+
+card({x:527,y:807,w:478,h:114,c:"gold",title:"Closed-Loop Monitor & Rebalancer",badge:"UPGRADED",
+  lines:["• Tracks flow, tokens, latency, cache hits & rework","• Auto-rebalances stalled tasks & tunes Dealer/Router"]});
+card({x:1206,y:807,w:315,h:114,c:"peach",title:"Targeted Retry-Fix Loop",badge:"NEW • ACCURACY",
+  lines:["• Exact failing check + diff back","• Max 2 retries → auto-escalate","to Power Tier via Router"]});
+
+const footer={y:1017,w:604,h:137,titleSize:16,bodySize:14.3,gap:17};
+card({...footer,x:74,c:"footBlue",title:"EFFICIENCY GAINS (Target: 96–98% Optimal)",
+  lines:["• DAG critical-path scheduling eliminates idle waiting","• Shared Semantic Cache cuts redundant prompt tokens (~20–35%)","• Smart Tiering routes routine cards to fast/cheap models"]});
+card({...footer,x:722,c:"footGreen",title:"ACCURACY GAINS (Near-Zero Rework)",
+  lines:["• Task Contract Packs (example + checklist + schema) kill ambiguity","• Deterministic pre-merge gates verify contracts before merge","• Targeted Retry Loop sends exact error diffs (escalates after 2 fails)"]});
+card({...footer,x:1370,c:"footViolet",title:"POWER & RESILIENCE GAINS",
+  lines:["• Scoped Tool Sandbox enables real execution with 0 collisions","• Watchdog & Circuit Breaker prevent runaway loops & stale locks","• Closed-Loop Monitor auto-rebalances & continuously tunes routing"]});
+</script>
+</body>
+</html>
