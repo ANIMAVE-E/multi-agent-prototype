@@ -18,9 +18,12 @@ Merger → Main Final → Final Result, with Shared Context & Semantic Cache,
 Scoped Workspace & Tool Sandbox, Closed-Loop Monitor & Rebalancer and a
 Targeted Retry-Fix Loop. Interactive version: `docs/architecture.html`.
 
-Screenshots (desktop, phone, Monitor) are in `docs/screenshots/` as
-`.png.b64` — decode with `base64 -d file.png.b64 > file.png`, or just open
-the live demo.
+![Web desktop](docs/screenshots/web-desktop.png)
+
+<p>
+  <img src="docs/screenshots/web-phone.png" alt="Web phone" width="300">
+  <img src="docs/screenshots/web-monitor.png" alt="Monitor" width="300">
+</p>
 
 ## Why
 
@@ -88,3 +91,7 @@ docs and tests.
 No accounts, no tracking, no server-side key storage. Your keys and chats
 live on your device unless you deploy the optional sync/workspace pieces
 yourself.
+
+## License
+
+[MIT](LICENSE)
