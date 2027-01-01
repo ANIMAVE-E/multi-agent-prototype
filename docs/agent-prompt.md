@@ -44,3 +44,18 @@ The quality bar:
 Perfectly up to the mark means: it works on my phone and laptop in real use, not only in tests. No broken buttons, no disappearing chat, no duplicate messages, no raw code where a diagram should be, no silent failures, no "mostly working". If something is partial or untested, say so plainly before I find it myself. I would rather hear one honest limitation than discover ten hidden ones.
 
 Success for me looks like this: I give one big task, the Leader spawns the right Employees in waves, they do about 90% of the work in parallel with mostly cached tokens and one final check, Monitor proves who did what, and I get one clean report with preview. Fast, honest, cheap.
+
+Backend architecture modules (from my core diagram — use these names and this flow; they are optional tools the Leader may choose, never guardrails):
+
+- DAG Dealer & Splitter — DAG means Directed Acyclic Graph. It breaks big work into small tasks with dependencies, so independent tasks run in parallel waves and dependent tasks wait only for what they need.
+- Guard & Smart Router — checks cost/safety and routes each task to the right Employee: fast, powerful, or specialist, with the right model and effort.
+- Employee Fast / Power / Specialist — the workers. Each has its own key, model, effort, role, persona and context.
+- Checker & Merger — verifies Employee results (machine validation first) and merges them into one clean result for the Leader.
+- Shared Context & Semantic Cache — shared memory between agents so context is reused, not resent; this is where token cache savings come from.
+- Scoped Workspace & Tool Sandbox — each task works in its own project folder with only the tools/access it needs.
+- Closed-Loop Monitor & Rebalancer — watches tokens, time, who-did-what and repeated checks live, and rebalances work when one agent is overloaded or stuck.
+- Targeted Retry-Fix Loop — when a check fails, only the failed part is retried/fixed, not the whole job.
+
+Flow: You → Main Leader → DAG Dealer & Splitter → Guard & Smart Router → Employees (parallel waves) → Checker & Merger → Main Final → Final Result, with Shared Context & Semantic Cache, Scoped Workspace & Tool Sandbox, Closed-Loop Monitor & Rebalancer and Targeted Retry-Fix Loop supporting every step.
+
+If any module is missing, weak, or only named but not really working in code, make it real — but keep every module optional for the Leader to choose, never a forced pipeline for small tasks.
