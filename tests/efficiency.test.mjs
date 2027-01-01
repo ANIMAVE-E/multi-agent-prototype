@@ -71,6 +71,36 @@ const scripts = {
     return { role: 'assistant', content: 'long done' };
   },
   'eff-cache'() { return { role: 'assistant', content: 'cache ok' }; },
+  'eff-checker'(msgs) {
+    const n = toolMsgs(msgs).length;
+    if (n === 0) return call('c0', 'run_pipeline', { cards: [
+      { id: 'A', title: 'build data', task: 'CARD-CHECK', agent: 'Coder', model: 'eff-coder',
+        projectId: 'effc', check: true },
+      { id: 'B', title: 'use data', task: 'CARD-DEP', agent: 'Coder', dependsOn: ['A'] },
+      { id: 'C', title: 'unchecked', task: 'CARD-PLAIN', agent: 'Coder' }] });
+    return { role: 'assistant', content: 'checker done' };
+  },
+  'eff-coder'(msgs) {
+    const first = (msgs.find((m) => m.role === 'user') || {}).content || '';
+    const n = toolMsgs(msgs).length;
+    const W = (id, f, content) => call(id, 'workspace_files', { action: 'write', projectId: 'effc', path: f, content });
+    if (first.includes('machine check of the project found')) {
+      if (n === 0) return W('x0', 'bad.json', '{"fixed":true}');
+      if (n === 1) return W('x1', 'fixtask.txt', first);
+      return { role: 'assistant', content: 'fixed bad.json' };
+    }
+    if (first.includes('CARD-CHECK')) {
+      if (n === 0) return W('a0', 'good.json', '{"a":1}');
+      if (n === 1) return W('a1', 'bad.json', '{"a":');
+      return { role: 'assistant', content: 'wrote data files' };
+    }
+    if (first.includes('CARD-DEP')) {
+      if (n === 0) return W('b0', 'saw.txt', first);
+      return { role: 'assistant', content: 'used data' };
+    }
+    if (n === 0) return W('p0', 'plain.json', '{"broken":');
+    return { role: 'assistant', content: 'plain done' };
+  },
 };
 const provider = http.createServer((req, res) => {
   let raw = '';
@@ -246,6 +276,28 @@ try {
     run.usage['Main Agent'] && run.usage['Main Agent'].tokIn === 1000 && run.usage['Main Agent'].tokCached === 900,
     JSON.stringify(run.usage));
   check('stored history never holds cache markers', !JSON.stringify(saved.messages).includes('cache_control'));
+
+  /* 7b. optional machine check + targeted fix; dependency summaries */
+  await req('POST', '/projects', { id: 'effc' });
+  ({ run, saved } = await runAndWait('checked pipeline', [agent('eff-checker')], 300));
+  check('checked pipeline finished', run.status === 'done', run.status + ' ' + (run.error || ''));
+  const C = path.join(root, 'effc');
+  check('the failing file was fixed by the same employee',
+    JSON.parse(fs.readFileSync(path.join(C, 'bad.json'), 'utf8')).fixed === true);
+  const fixTask = fs.readFileSync(path.join(C, 'fixtask.txt'), 'utf8');
+  check('only the failing file went back, not the good one',
+    fixTask.includes('bad.json') && !fixTask.includes('good.json'), fixTask.slice(0, 200));
+  const checks = run.events.filter((e) => e.type === 'pipeline_check');
+  check('check and fix are logged for the Monitor', checks.length === 2
+    && /1 file\(s\) failed/.test(checks[0].detail) && /passed after 1 targeted fix/.test(checks[1].detail),
+    JSON.stringify(checks.map((e) => e.detail)));
+  const pr = toolResult(saved, 'c0');
+  check('the Leader only sees the verdict, not the files', /machine check passed after 1 targeted fix round/.test(pr));
+  check('a card without check:true is never validated (no fix, no model re-read)',
+    fs.readFileSync(path.join(C, 'plain.json'), 'utf8') === '{"broken":' && !/plain[^\n]*machine check/i.test(pr.split('## C')[1] || ''));
+  const saw = fs.readFileSync(path.join(C, 'saw.txt'), 'utf8');
+  check('a dependent card receives its dependency\'s short result',
+    saw.includes('Results of the cards this one builds on') && saw.includes('A (build data)') && saw.includes('wrote data files'), saw.slice(0, 200));
 
   /* 8. stable prefix: only the tail of the system prompt differs between runs */
   const sysA = seen.systems.find((s) => s.model === 'eff-cache');

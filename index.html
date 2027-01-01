@@ -11895,7 +11895,7 @@ function backendEventLine(ev,thinking,state){
     &&['tool_call','tool_done','model_call','delegation','delegation_done',
        'delegation_failed','employee_created','employee_updated',
        'employee_deleted','blackboard','peer_message','show_output',
-       'pipeline_planned','pipeline_card','context_compacted','run_started','run_resumed',
+       'pipeline_planned','pipeline_card','pipeline_check','context_compacted','run_started','run_resumed',
        'run_finished','run_failed','run_cancelled','intervention']
        .indexOf(ev.type)>=0){
     var dup=false;

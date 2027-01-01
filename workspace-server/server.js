@@ -1115,13 +1115,16 @@ const MAIN_RUN_TOOLS = SHARED_TOOLS.concat([
     params: { type: 'object', properties: { agent: { type: 'string' } }, required: ['agent'] } },
   { name: 'plan_pipeline', description: 'Plan work as cards (DAG): cards [{id,title,agent,task,dependsOn[]}]. Returns the plan; run_pipeline executes it.',
     params: { type: 'object', properties: { cards: { type: 'array', items: { type: 'object' } } }, required: ['cards'] } },
-  { name: 'run_pipeline', description: 'Run a whole plan in one call. cards [{id,title,task,dependsOn[],agent?,role?,model?,effort?,persona?,context?}]: independent cards run in parallel waves (by capacity), dependents after their dependencies. A card goes to the employee named in agent (created from your key with the role/model/effort/persona/context you give, if it does not exist yet). With no agent it is routed to the least busy employee of a matching role, and one is created when all are busy and capacity has room. agent "self" runs the card yourself. Each employee gets only its card; its reply comes back short.',
+  { name: 'run_pipeline', description: 'Run a whole plan in one call. cards [{id,title,task,dependsOn[],agent?,role?,model?,effort?,persona?,context?}]: independent cards run in parallel waves (by capacity), dependents after their dependencies. A card goes to the employee named in agent (created from your key with the role/model/effort/persona/context you give, if it does not exist yet). With no agent it is routed to the least busy employee of a matching role, and one is created when all are busy and capacity has room. agent "self" runs the card yourself. Each employee gets only its card, plus short summaries of the cards it depends on; its reply comes back short. Optional per card: check:true with projectId (and paths[]) runs validate_project on the result by machine and sends only the failing files back to the same employee for up to checkRetries (default 1, max 3) targeted fixes, then reports pass/fail in the card result.',
     params: { type: 'object', properties: { cards: { type: 'array', items: { type: 'object', properties: {
       id: { type: 'string' }, title: { type: 'string' }, task: { type: 'string' },
       dependsOn: { type: 'array', items: { type: 'string' } }, agent: { type: 'string' },
       role: { type: 'string' }, model: { type: 'string' },
       effort: { type: 'string', enum: ['Low', 'Medium', 'High', 'Max'] },
-      persona: { type: 'string' }, context: { type: 'string' } } } } }, required: ['cards'] } },
+      persona: { type: 'string' }, context: { type: 'string' },
+      projectId: { type: 'string' }, employeeId: { type: 'string' },
+      check: { type: 'boolean' }, checkRetries: { type: 'number' },
+      paths: { type: 'array', items: { type: 'string' } } } } } }, required: ['cards'] } },
   { name: 'site_access', description: 'Run/site state information (agents masked, run status, blackboard, artifacts). Browser-only actions (chats UI, model testing, chatbot bridge) are honestly unavailable in backend runs.',
     params: { type: 'object', properties: { action: { type: 'string' } }, required: ['action'] } },
 ]);
@@ -1268,8 +1271,12 @@ async function workspaceToolServer(run, agent, name, args, loop) {
       const verified = resolveInside(scope.dir, args.path);
       if (!verified) return j({ ok: false, error: 'path escapes the project directory' });
       fs.writeFileSync(verified, args.content);
-      if (loop) loopReadsFor(loop).set(readKey(args, args.path),
-        { sha: fileSha(args.content), readId: null, how: 'you wrote it', step: loop.length });
+      if (loop) {
+        loopReadsFor(loop).set(readKey(args, args.path),
+          { sha: fileSha(args.content), readId: null, how: 'you wrote it', step: loop.length });
+        let w = loopWrites.get(loop); if (!w) loopWrites.set(loop, (w = new Set()));
+        w.add(path.posix.normalize(String(args.path)));
+      }
       logEvent('file.write', scope.project.id,
         { employeeId: args.employeeId || null, path: args.path, via: 'backend-run' });
       return j({ ok: true, path: args.path, size: Buffer.byteLength(args.content), sha: fileSha(args.content) });
@@ -1378,6 +1385,7 @@ function readResult(run, args) {
   return part + (off + len < r.text.length
     ? '\n…[' + (r.text.length - off - len) + ' more chars; call again with offset ' + (off + len) + ']' : '');
 }
+const loopWrites = new WeakMap(); // files written through workspace_files, per conversation
 const loopReads = new WeakMap(); // one read-memory per conversation (messages array)
 function loopReadsFor(loop) {
   let m = loopReads.get(loop);
@@ -1586,6 +1594,55 @@ function routeWorker(run, creator, card, plan) {
   if (r.error) return best ? { worker: best } : { error: r.error };
   return { worker: r.employee, created: true };
 }
+
+/* Shared Context between dependent cards: a card that builds on others gets
+   their short results up front (the files are in the shared project folder),
+   so the Leader does not have to copy them into every task. */
+function withDependencyContext(card, cards, results) {
+  if (!card.dependsOn || !card.dependsOn.length) return card.task;
+  const parts = card.dependsOn.map((d) => {
+    const dep = cards.find((x) => x.id === d);
+    const r = String(results[d] == null ? '' : results[d]).replace(/\s+/g, ' ').trim();
+    return '- ' + d + (dep && dep.title ? ' (' + dep.title + ')' : '') + ': ' + (r.length > 600 ? r.slice(0, 600) + '…' : r);
+  });
+  return 'Results of the cards this one builds on (short; their files are in the shared project folder):\n' +
+    parts.join('\n') + '\n\nYour task:\n' + card.task;
+}
+/* Checker & Merger (machine stage) + Targeted Retry-Fix loop, chosen per card:
+   validate the files by machine; only the failing files go back to the same
+   employee, for a bounded number of rounds. No model reads the files. */
+async function checkCard(run, creator, c, worker, firstResult, sink) {
+  const scope = scopeDir(c.projectId, c.employeeId);
+  if (scope.error) return firstResult + '\n[machine check skipped: ' + scope.error + ']';
+  const maxFix = c.checkRetries == null ? 1 : Math.min(3, Math.max(0, Number(c.checkRetries) || 0));
+  /* only this card's own files: the paths the Leader named, else the files its
+     employee wrote through workspace_files (other cards share the folder and
+     may be half-way through their own work) */
+  const mine = new Set(c.paths || []); (sink || []).forEach((f) => mine.add(f));
+  const scoped = () => (mine.size ? { paths: [...mine] } : {});
+  let v = await validateProject(scope, scoped());
+  let text = String(firstResult || ''), fixes = 0;
+  while (!v.ok && fixes < maxFix && !run.cancelled) {
+    fixes++;
+    const list = v.failed.map((f) => '- ' + f.path + ': ' + f.errors.join('; ')).join('\n');
+    runEvent(run, 'pipeline_check', creator.name, c.id + ': ' + v.failed.length +
+      ' file(s) failed the machine check; only those go back to ' + worker.name +
+      ' (fix ' + fixes + '/' + maxFix + ')', { card: c.id, failed: v.failed.map((f) => f.path), fix: fixes });
+    const fixSink = [];
+    const r = await runTool(run, creator, { id: 'pipe-fix-' + c.id + '-' + fixes, name: 'give_task_to_agent',
+      args: { agent: worker.name, task: 'A machine check of the project found these problems. ' +
+        'Fix only these files and leave everything else as it is:\n' + list }, sink: fixSink });
+    fixSink.forEach((f) => mine.add(f));
+    text += '\n[fix ' + fixes + '] ' + String(r).replace(/\s+/g, ' ').slice(0, 400);
+    v = await validateProject(scope, scoped());
+  }
+  const scopeNote = mine.size ? ' (' + mine.size + ' file(s) this card wrote)' : ' (whole project: this card\'s files could not be told apart)';
+  const verdict = v.ok ? 'passed' : 'FAILED: ' + v.failed.map((f) => f.path + ' (' + f.errors[0] + ')').join('; ');
+  const tail = (fixes ? ' after ' + fixes + ' targeted fix round(s)' : '') + scopeNote;
+  runEvent(run, 'pipeline_check', creator.name, c.id + ': machine check ' + verdict + tail,
+    { card: c.id, ok: v.ok, fixes });
+  return text + '\n[machine check ' + verdict + tail + ']';
+}
 function runStatus(run) {
   const u = run.usage || {};
   const rows = run.agents.map((a) => {
@@ -1716,8 +1773,10 @@ async function runTool(run, agent, t, loop) {
     run.busy = run.busy || {}; run.taskCounts = run.taskCounts || {};
     run.busy[worker.name] = (run.busy[worker.name] || 0) + 1;
     try {
-      const text = await agentLoop(run, worker, employeeSystem(run, worker),
-        [{ role: 'user', content: String(args.task || '') }], EMP_RUN_TOOLS, 25);
+      const taskMsgs = [{ role: 'user', content: String(args.task || '') }];
+      let text;
+      try { text = await agentLoop(run, worker, employeeSystem(run, worker), taskMsgs, EMP_RUN_TOOLS, 25); }
+      finally { if (t.sink) (loopWrites.get(taskMsgs) || []).forEach((f) => t.sink.push(f)); }
       run.taskCounts[worker.name] = (run.taskCounts[worker.name] || 0) + 1;
       runEvent(run, 'delegation_done', worker.name,
         String(text || '').slice(0, 500),
@@ -1742,6 +1801,8 @@ async function runTool(run, agent, t, loop) {
       agent: c.agent, task: String(c.task || c.title || ''),
       role: c.role, model: c.model, effort: c.effort, persona: c.persona, context: c.context,
       source_agent: c.source_agent,
+      projectId: c.projectId, employeeId: c.employeeId, check: !!c.check,
+      checkRetries: c.checkRetries, paths: Array.isArray(c.paths) ? c.paths.map(String) : undefined,
       dependsOn: Array.isArray(c.dependsOn) ? c.dependsOn.map(String) : [] }));
     const done = {}, results = {};
     let remaining = cards.slice();
@@ -1772,11 +1833,14 @@ async function runTool(run, agent, t, loop) {
         runEvent(run, 'pipeline_card', agent.name, c.id + ' ' + c.title + ' -> ' +
           (worker ? worker.name + (c.route.created ? ' (created)' : '') : 'Main (self)'));
         try {
+          const task = withDependencyContext(c, cards, results);
+          const sink = [];
           results[c.id] = worker
             ? await runTool(run, agent, { id: 'pipe-' + c.id, name: 'give_task_to_agent',
-                args: { agent: worker.name, task: c.task } })
+                args: { agent: worker.name, task }, sink })
             : await agentLoop(run, agent, run.system,
-                [{ role: 'user', content: c.task }], MAIN_RUN_TOOLS, 25);
+                [{ role: 'user', content: task }], MAIN_RUN_TOOLS, 25);
+          if (c.check && worker) results[c.id] = await checkCard(run, agent, c, worker, results[c.id], sink);
         } catch (e) { results[c.id] = 'Card failed: ' + (e.message || e); }
         done[c.id] = true;
       });
