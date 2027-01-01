@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS chats (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted INTEGER NOT NULL DEFAULT 0,
+  -- server time of the last accepted change; /sync/pull filters on it
+  -- (the worker adds this column itself on databases created before it)
+  synced_at INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (device, chat_id)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -44,3 +47,4 @@ CREATE TABLE IF NOT EXISTS artifacts (
   PRIMARY KEY (device, art_id)
 );
 CREATE INDEX IF NOT EXISTS idx_chats_device_updated ON chats (device, updated_at);
+CREATE INDEX IF NOT EXISTS idx_chats_device_synced ON chats (device, synced_at);

@@ -11,6 +11,7 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS ' + n); }
 
 /* Minimal D1 shim for the exact statements worker.js uses */
 function mockD1() {
+  let altered = false;
   const devices = new Map(), chats = new Map(), messages = [], activity = [], artifacts = new Map();
   const key = (d, c) => d + '|' + c;
   function stmt(sql) {
@@ -18,13 +19,17 @@ function mockD1() {
       async run() {
         const a = this.args;
         if (sql.startsWith('INSERT OR IGNORE INTO devices')) devices.set(a[0], a[1]);
-        else if (sql.includes('INSERT INTO chats') && sql.includes('deleted)\n           VALUES (?, ?, ?, ?, ?, ?, 0)')) {
+        else if (sql.startsWith('ALTER TABLE chats ADD COLUMN synced_at')) {
+          if (altered) throw new Error('duplicate column name: synced_at');
+          altered = true;
+        } else if (sql.includes('INSERT INTO chats') && sql.includes('VALUES (?, ?, ?, ?, ?, ?, 0, ?)')) {
           const k = key(a[0], a[1]), old = chats.get(k);
-          if (!old || a[5] >= old.updated_at) chats.set(k, { device: a[0], chat_id: a[1],
-            agent_id: a[2], title: a[3], created_at: a[4], updated_at: a[5], deleted: 0 });
+          if (old && a[5] < old.updated_at) return { success: true, meta: { changes: 0 } };
+          chats.set(k, { device: a[0], chat_id: a[1],
+            agent_id: a[2], title: a[3], created_at: a[4], updated_at: a[5], deleted: 0, synced_at: a[6] });
         } else if (sql.includes('INSERT INTO chats')) {
           const k = key(a[0], a[1]), old = chats.get(k) || { device: a[0], chat_id: a[1], agent_id: 1, title: '', created_at: a[2] };
-          chats.set(k, { ...old, updated_at: a[3], deleted: 1 });
+          chats.set(k, { ...old, updated_at: a[3], deleted: 1, synced_at: a[4] });
         } else if (sql.startsWith('DELETE FROM messages')) {
           for (let i = messages.length - 1; i >= 0; i--)
             if (messages[i].device === a[0] && messages[i].chat_id === a[1]) messages.splice(i, 1);
@@ -38,12 +43,12 @@ function mockD1() {
         } else if (sql.startsWith('INSERT INTO artifacts')) {
           artifacts.set(key(a[0], a[1]), { device: a[0], art_id: a[1], chat_id: a[2], kind: a[3], title: a[4], created_at: a[5] });
         } else throw new Error('unhandled SQL: ' + sql.slice(0, 80));
-        return { success: true };
+        return { success: true, meta: { changes: 1 } };
       },
       async all() {
         const a = this.args;
         if (sql.includes('FROM chats')) return { results: [...chats.values()]
-          .filter((c) => c.device === a[0] && c.updated_at >= a[1])
+          .filter((c) => c.device === a[0] && (c.synced_at || 0) >= a[1])
           .sort((x, y) => x.updated_at - y.updated_at) };
         if (sql.includes('FROM messages')) return { results: messages
           .filter((m) => m.device === a[0] && m.chat_id === a[1]).sort((x, y) => x.seq - y.seq) };
@@ -112,6 +117,31 @@ j = await r.json();
 check('tombstone pulled, messages gone',
   j.chats.length === 1 && j.chats[0].deleted === true
   && env.DB._state.messages.length === 0);
+/* stale push (older updated time, e.g. a device that was offline) must not
+   overwrite the newer stored messages */
+r = await worker.fetch(req('POST', '/sync/push', { chats: [{ id: 8, agentId: 1,
+  title: 'New', created: 1, updated: 500,
+  messages: [{ role: 'user', content: 'newest' }] }] }), env);
+r = await worker.fetch(req('POST', '/sync/push', { chats: [{ id: 8, agentId: 1,
+  title: 'Old', created: 1, updated: 200,
+  messages: [{ role: 'user', content: 'stale' }] }] }), env);
+check('stale push keeps newer messages', r.status === 200
+  && env.DB._state.messages.filter((m) => m.chat_id === '8').map((m) => m.content).join() === 'newest',
+  JSON.stringify(env.DB._state.messages));
+/* pull cursor is server time: a chat edited offline long ago (old updated
+   time) but pushed now is still pulled by a device whose cursor is newer */
+const cursor = Date.now() - 1000;
+r = await worker.fetch(req('POST', '/sync/push', { chats: [{ id: 9, agentId: 1,
+  title: 'Offline edit', created: 1, updated: 50,
+  messages: [{ role: 'user', content: 'made offline' }] }] }), env);
+r = await worker.fetch(req('GET', '/sync/pull?since=' + cursor), env);
+j = await r.json();
+check('offline edit pulled past newer cursor', j.chats.some((c) => c.id === 9), JSON.stringify(j).slice(0, 300));
+r = await worker.fetch(new Request('https://sync.example/sync/push', { method: 'POST',
+  headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, body: 'null' }), env);
+check('null body is 400 not 500', r.status === 400);
+r = await worker.fetch(req('POST', '/sync/push', { chats: [null, { id: 10, updated: 1 }] }), env);
+check('null chat entry skipped', r.status === 200);
 /* web client wiring */
 const html = fs.readFileSync(path.join(here, '..', 'index.html'), 'utf8');
 for (const s of ['Chat sync (Cloudflare)', 'csUrl', 'csGen', '/sync/push',

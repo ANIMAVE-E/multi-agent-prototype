@@ -2098,6 +2098,10 @@ rlayers:'<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.
 function icon(n,cls){return '<svg class="'+(cls||'ico')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+P[n]+'</svg>';}
 function cicon(n){return icon(n,'kiro-composer-icon'+(n==='down'?' kiro-composer-chevron':''));}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+/* Colours from model/diagram/board data go into SVG attributes: accept only
+   real CSS colour forms so a crafted value cannot break out of the attribute. */
+function safeColor(c,d){c=String(c==null?'':c).trim();
+  return /^(#[0-9a-f]{3,8}|[a-z]{3,20}|(rgb|hsl)a?\([\d.,\s%\/-]+\))$/i.test(c)?c:d;}
 var $=function(id){return document.getElementById(id);};
 
 /* State: starts with ONE agent (the leader). Add more only when you want. */
@@ -2648,16 +2652,19 @@ function checkChatLink(rawUrl){
         : host+' blocked the check from this browser (many chatbot sites refuse cross-site requests / bot checks, so this page cannot confirm them). Tap Open chatbot: if it opens there, the link itself is fine.');
     });
 }
+var botCheckPromise={}; /* agent id -> the running check, shared by callers */
 function checkChatbot(a){
-  if(botChecking[a.id])return Promise.resolve(a.botTest);
+  /* a second caller waits for the running check instead of getting the
+     previous (stale) result as if it were this check's outcome */
+  if(botChecking[a.id]&&botCheckPromise[a.id])return botCheckPromise[a.id];
   botChecking[a.id]=true;statsOf(a).botChecks++;renderReact();
-  return checkChatLink(a.chatLink).then(function(){
+  return botCheckPromise[a.id]=checkChatLink(a.chatLink).then(function(){
       statsOf(a).botOk++;a.botTest={ok:true,at:Date.now(),error:''};
     }).catch(function(err){
       a.botTest={ok:false,at:Date.now(),error:String(err&&err.message?err.message:'')};
       throw err;
-    }).then(function(){delete botChecking[a.id];saveState();renderReact();return a.botTest;},
-            function(err){delete botChecking[a.id];saveState();renderReact();throw err;});
+    }).then(function(){delete botChecking[a.id];delete botCheckPromise[a.id];saveState();renderReact();return a.botTest;},
+            function(err){delete botChecking[a.id];delete botCheckPromise[a.id];saveState();renderReact();throw err;});
 }
 /* Verify now and tell the user the outcome — used on save, on the card
    Test / Verify link buttons, and once on load for unverified links. */
@@ -2847,7 +2854,7 @@ function handleAction(act,id,extra){
   else if(act==='add-key')openSheet(agents[0],'api');
   else if(act==='settings-main')openSheet(agents[0],'all');
   else if(act==='agent-settings'&&a)openSheet(a,'all');
-  else if(act==='agent-delete'&&a&&!a.leader){if(confirm('Delete agent '+a.name+'?')){agents=agents.filter(function(x){return x!==a;});renderAgents();renderShelf();toast(a.name+' deleted.');}}
+  else if(act==='agent-delete'&&a&&!a.leader){if(confirm('Delete agent '+a.name+'?')){agents=agents.filter(function(x){return x!==a;});if(targetId===a.id)targetId=agents[0].id;renderAgents();renderShelf();renderDrawer();saveState();toast(a.name+' deleted.');}}
   else if(act==='agent-test'&&a)testOneAgent(a);
   else if(act==='agent-verify'&&a)verifyChatbot(a,true);
   else if(act==='run-test')runEndToEndTest();
@@ -3561,7 +3568,9 @@ function renderAttachChips(){
   });
 }
 function callModel(agent,system,messages,withTool,opts){
-  messages=withImages(messages,chatEndpoint(agent).kind);
+  /* ping/model-test probes (maxTokens) never carry the chat's image
+     attachments: a text-only model would fail the test with HTTP 400 */
+  if(!(opts&&opts.maxTokens))messages=withImages(messages,chatEndpoint(agent).kind);
   var toolDefs=Array.isArray(withTool)?withTool:(withTool?[GIVE_TASK]:[]);
   var callStarted=Date.now();
   var ep=chatEndpoint(agent),body;
@@ -3586,6 +3595,13 @@ function callModel(agent,system,messages,withTool,opts){
     body={model:agent.model,max_tokens:(opts&&opts.maxTokens)||(budget+32768),system:system,messages:messages};
     if(budget)body.thinking={type:'enabled',budget_tokens:budget};
     if(toolDefs.length)body.tools=toolDefs.map(function(t){return {name:t.name,description:t.description,input_schema:t.params};});
+    /* Anthropic rejects a history with tool_use/tool_result blocks when no
+       tools are defined: the final no-tool round keeps the definitions and
+       forbids new calls with tool_choice none. */
+    else if(opts&&Array.isArray(opts.historyTools)&&opts.historyTools.length){
+      body.tools=opts.historyTools.map(function(t){return {name:t.name,description:t.description,input_schema:t.params};});
+      body.tool_choice={type:'none'};
+    }
   }else{
     body={model:agent.model,messages:[{role:'system',content:system}].concat(messages)};
     /* Minimal calls (model test / ping) MUST cap output: without
@@ -3671,10 +3687,10 @@ function callModel(agent,system,messages,withTool,opts){
        "low" first (e.g. "none" on a Pro model, "medium" on Gemini 3 Pro
        which only takes low/high); only if "low" itself is rejected
        (older / non-thinking model) drop the field entirely. */
-    if(body.max_tokens&&err&&(err.status===400||err.status===422)){
+    if(ep.kind==='openai'&&body.max_tokens&&err&&(err.status===400||err.status===422)){
       body.max_completion_tokens=body.max_tokens;delete body.max_tokens;
       return attempt().catch(function(e2){
-        if(e2&&(e2.status===400||e2.status===422)){delete body.max_completion_tokens;return attempt();}
+        if(e2&&(e2.status===400||e2.status===422)){delete body.max_completion_tokens;return attempt().catch(retry);}
         throw e2;});
     }
     if(body.thinking&&err&&(err.status===400||err.status===422)){
@@ -3811,7 +3827,8 @@ function callWithTools(agent,system,messages,tools,handler,maxRounds){
     var gate=(typeof archGate==='function')?archGate(agent,messages):Promise.resolve(null);
     return gate.then(function(g){
     if(g&&g.cancelled)return 'Run cancelled by user intervention.';
-    return callModel(agent,system,messages,withTools?tools:false).then(function(out){
+    return callModel(agent,system,messages,withTools?tools:false,
+      (!withTools&&kind==='anthropic'&&n>0&&Array.isArray(tools))?{historyTools:tools}:undefined).then(function(out){
       if(!out.toolCalls.length||!withTools)return out.text;
       if(Array.isArray(out.assistant))out.assistant.forEach(function(it){messages.push(it);});
       else messages.push(out.assistant);
@@ -4144,6 +4161,7 @@ function siteAccess(args){
     agents=[defaultAgent()];nextId=2;effort='Low';targetId=1;
     histories={1:[]};chatThreads=[];currentChatByAgent={};nextChatId=1;chatHistory=histFor(agents[0]);loadedDraft='';
     if(typeof ask!=='undefined'&&ask)ask.value='';
+    controlsSig='';controlsTargetShown=0;shelfSig='';
     renderAgents();renderShelf();renderDrawer();syncComposer();flushState();
     return Promise.resolve('Cleared: agents, API keys and chats. Kept connected: VM workspace settings/connection and GitHub connection (incl. connected repo).');}
   return Promise.resolve('Unknown site_access action "'+act+'".');
@@ -4175,11 +4193,13 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
   var leader=agent||targetAgent();
   var hist=histFor(leader);
   if(!isRetry){var atts=attachments||[];currentAttachments=atts;addUserMsg(userText+(atts.length?'\n📎 '+atts.map(function(a){return a.name;}).join(', '):''));hist.push({role:'user',content:userText+attachmentContext(atts)});saveState();renderDrawer();}
+  /* Retry re-sends the same turn: keep its image attachments */
+  else currentAttachments=attachments||[];
   if(!(leader.apiKey&&leader.model&&leader.baseUrl)){
     addAgentMsg('I am here and ready to reply in this chat — but my API is not set up yet, so I have no model to think with. Tap **Add API Key**, type the provider name, paste the key and pick a model. Then tap Retry and I will answer this same message.',{
       actions:[
         {label:'Add API Key',fn:function(){openSheet(leader,'api');}},
-        {label:'Retry',fn:function(){askMainAgent(userText,true,leader);}}
+        {label:'Retry',fn:function(){askMainAgent(userText,true,leader,null,attachments);}}
       ]},leader);
     if(onReply)onReply(null,new Error('Main Agent API is not set up yet.'));
     return;
@@ -4193,7 +4213,7 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
       error:true,
       actions:[
         {label:'Open settings',fn:function(){openSheet(leader,'api');}},
-        {label:'Retry',fn:function(){askMainAgent(userText,true,leader);}}
+        {label:'Retry',fn:function(){askMainAgent(userText,true,leader,null,attachments);}}
       ]},leader);
     if(onReply)onReply(null,new Error('Main Agent API key does not look valid.'));
     return;
@@ -4251,7 +4271,7 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
     addAgentMsg('I could not reply — '+detail+'. '+hint,{
       error:true,
       actions:[
-        {label:'Retry',fn:function(){askMainAgent(userText,true,leader);}},
+        {label:'Retry',fn:function(){askMainAgent(userText,true,leader,null,attachments);}},
         {label:(err&&err.status===429?'Switch model':'Open settings'),fn:function(){openSheet(leader,'api');}}
       ]},leader);
   }).then(function(){chatBusy=false;currentAttachments=[];syncComposer();});
@@ -6502,10 +6522,13 @@ function rpcCheck(json,status,text){
   if(status&&!(status>=200&&status<300))throw new Error('HTTP '+status+' from MCP server'+(text?': '+String(text).slice(0,220):''));
   if(json&&json.error)throw new Error('MCP error '+(json.error.code||'')+': '+(json.error.message||JSON.stringify(json.error)));
   return json;}
+/* MCP request ids must be a string or an integer (MCP spec / SDK schema). */
+var mcpRpcSeq=Date.now();
+function mcpRpcId(){return ++mcpRpcSeq;}
 function mcpHttpRpc(server,method,params,sessionId){
   var headers=mcpHeadersFor(server,sessionId?{'Mcp-Session-Id':sessionId,'MCP-Protocol-Version':mcpProto(server)}:{});
   return fetchWithTimeout(server.url,{method:'POST',headers:headers,
-    body:JSON.stringify({jsonrpc:'2.0',id:Date.now()+Math.random(),method:method,params:params||{}})},30000)
+    body:JSON.stringify({jsonrpc:'2.0',id:mcpRpcId(),method:method,params:params||{}})},30000)
   .then(function(r){return r.text().then(function(text){
     return {json:rpcCheck(parseRpcText(text),r.status,text),sessionId:r.headers.get('mcp-session-id')||sessionId||''};});})
   .catch(function(err){if(err&&err.isTimeout)throw err;
@@ -6543,7 +6566,7 @@ function mcpSseSession(server){
     throw new Error('SSE connect failed (network/CORS): '+err.message);});
 }
 function mcpSseRpc(server,sess,method,params){
-  var id=Date.now()+Math.random();
+  var id=mcpRpcId();
   return new Promise(function(resolve,reject){
     var to=setTimeout(function(){reject(new Error('SSE MCP timeout on '+method));},30000);
     sess.sse.waiters[id]=function(j){clearTimeout(to);
@@ -6829,7 +6852,7 @@ if(_fmtTextOrig){
       return '\u0001'+(slots.length-1)+'\u0001';
     });
     out=_fmtTextOrig(out);
-    slots.forEach(function(html,i){out=out.replace('\u0001'+i+'\u0001',html);});
+    slots.forEach(function(html,i){out=out.replace('\u0001'+i+'\u0001',function(){return html;});});
     setTimeout(function(){hydrateDiagrams(document);},0);
     return out;
   };
@@ -6948,7 +6971,7 @@ function specToElements(spec){
   return els;
 }
 function boardElSVG(el,byId,sel,live,idx){
-  var c=el.color||'#fff',g='<g class="board-el'+(sel?' sel':'')+(live?' live':'')+'" data-el="'+esc(el.id)+'"'+(live?' style="animation-delay:'+(idx*0.14)+'s"':'')+'>';
+  var c=safeColor(el.color,'#fff'),g='<g class="board-el'+(sel?' sel':'')+(live?' live':'')+'" data-el="'+esc(el.id)+'"'+(live?' style="animation-delay:'+(idx*0.14)+'s"':'')+'>';
   if(el.type==='arrow'){
     var a=byId[el.from],b=byId[el.to],x1,y1,x2,y2;
     if(a&&b){if(b.y>a.y+a.h-4){x1=a.x+a.w/2;y1=a.y+a.h;x2=b.x+b.w/2;y2=b.y;}else{x1=a.x+a.w;y1=a.y+a.h/2;x2=b.x;y2=b.y+b.h/2;}}
@@ -6961,7 +6984,7 @@ function boardElSVG(el,byId,sel,live,idx){
   }else if(el.type==='text'){
     g+='<text x="'+el.x+'" y="'+el.y+'" fill="'+c+'" font-size="17" font-weight="650" font-family="Inter,sans-serif">'+esc(el.label)+'</text>';
   }else{
-    var fill=el.fill||'transparent';
+    var fill=safeColor(el.fill,'transparent');
     if(el.type==='ellipse')g+='<ellipse cx="'+(el.x+el.w/2)+'" cy="'+(el.y+el.h/2)+'" rx="'+el.w/2+'" ry="'+el.h/2+'" fill="'+fill+'" stroke="'+c+'" stroke-width="1.8"/>';
     else if(el.type==='diamond')g+='<polygon points="'+(el.x+el.w/2)+','+el.y+' '+(el.x+el.w)+','+(el.y+el.h/2)+' '+(el.x+el.w/2)+','+(el.y+el.h)+' '+el.x+','+(el.y+el.h/2)+'" fill="'+fill+'" stroke="'+c+'" stroke-width="1.8"/>';
     else g+='<rect x="'+el.x+'" y="'+el.y+'" width="'+el.w+'" height="'+el.h+'" rx="14" fill="'+fill+'" stroke="'+c+'" stroke-width="1.8"/>';
@@ -6978,7 +7001,7 @@ function boardSVG(els,view,selId,live){
   els.forEach(function(el,i){s+=boardElSVG(el,byId,el.id===selId,live,i);});
   return s+'</g></svg>';
 }
-var BOARD_TOOLS=[['select','↖','Select / move'],['hand','✋','Pan'],['pencil','✏️','Pencil'],['rect','▭','Rectangle'],['ellipse','◯','Ellipse'],['diamond','◇','Diamond'],['arrow','↗','Arrow'],['text','T','Text'],['eraser','⌫','Eraser']];
+var BOARD_UI_TOOLS=[['select','↖','Select / move'],['hand','✋','Pan'],['pencil','✏️','Pencil'],['rect','▭','Rectangle'],['ellipse','◯','Ellipse'],['diamond','◇','Diamond'],['arrow','↗','Arrow'],['text','T','Text'],['eraser','⌫','Eraser']];
 /* In-chat board card = the SAME Study Lab Board connected via MCP.
    Connected: card shows that board's state, edits send DSL to it.
    Not connected: prompt to connect via MCP. No separate internal board. */
@@ -7167,7 +7190,9 @@ function chartSVG(spec){
     var total=data.reduce(function(a,d){return a+ +d.value;},0)||1,ang=-Math.PI/2,cx=210,cy=185,r=118;
     data.forEach(function(d,i){var a2=ang+ (+d.value)/total*Math.PI*2;
       var x1=cx+r*Math.cos(ang),y1=cy+r*Math.sin(ang),x2=cx+r*Math.cos(a2),y2=cy+r*Math.sin(a2);
-      s+='<path d="M'+cx+' '+cy+' L'+x1+' '+y1+' A'+r+' '+r+' 0 '+((a2-ang)>Math.PI?1:0)+' 1 '+x2+' '+y2+' Z" fill="'+BOARD_FILLS[i%8]+'" stroke="#0B0B10" stroke-width="2"/>';
+      /* a full-circle arc has identical endpoints and SVG drops it: draw a circle */
+      if((+d.value)/total>=0.9999)s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="'+BOARD_FILLS[i%8]+'" stroke="#0B0B10" stroke-width="2"/>';
+      else s+='<path d="M'+cx+' '+cy+' L'+x1+' '+y1+' A'+r+' '+r+' 0 '+((a2-ang)>Math.PI?1:0)+' 1 '+x2+' '+y2+' Z" fill="'+BOARD_FILLS[i%8]+'" stroke="#0B0B10" stroke-width="2"/>';
       s+='<rect x="370" y="'+(70+i*30)+'" width="14" height="14" rx="3" fill="'+BOARD_FILLS[i%8]+'"/>'
         +'<text x="392" y="'+(82+i*30)+'" fill="#E4E4E7" font-size="13" font-family="Inter,sans-serif">'+esc(d.label)+' · '+esc(d.value)+'</text>';
       ang=a2;});
@@ -7210,7 +7235,7 @@ function isRenderableHtml(code){
   var body=c.replace(/<head[\s\S]*?<\/head>/gi,'')
     .replace(/<style[\s\S]*?<\/style>/gi,'')
     .replace(/<script[\s\S]*?<\/script>/gi,'')
-    .replace(/<!--\s\S]*?-->/g,'');
+    .replace(/<!--[\s\S]*?-->/g,'');
   var text=body.replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').trim();
   if(text.length>=2)return true;
   return /<(img|canvas|video|svg|button|input|select|textarea)[\s>]/i.test(body);
@@ -7263,7 +7288,7 @@ fmtText=function(s){
     if(rows.length<2||!/^[\s|:\-]+$/.test(rows[1]))return block;
     return slot(tableHTML(rows))+'\n';});
   out=_fmtRichPrev(out);
-  slots.forEach(function(html,i){out=out.replace('\u0002'+i+'\u0002',html);});
+  slots.forEach(function(html,i){out=out.replace('\u0002'+i+'\u0002',function(){return html;});});
   return out;
 };
 window.addEventListener('message',function(e){
@@ -7959,8 +7984,8 @@ var CYCLE=['blue','orange','violet','red','gold','green','teal','pink'];
 function pal(n,i){
   var c=String((n&&(n.color||n.category||n.group))||'').toLowerCase();
   if(PAL[c])return PAL[c];
-  if(n&&n.fill&&n.stroke)return [n.fill,n.stroke];
-  if(n&&/^#/.test(c))return ['#F4F0FE',c];
+  if(n&&n.fill&&n.stroke)return [safeColor(n.fill,'#E6DCFC'),safeColor(n.stroke,'#7049DF')];
+  if(n&&/^#/.test(c))return ['#F4F0FE',safeColor(c,'#7049DF')];
   return PAL[CYCLE[i%CYCLE.length]];
 }
 function linesOf(v){
@@ -8008,7 +8033,7 @@ function normNode(n,i){
     wrap(s.replace(/^[•\-*]\s*/,''),maxCh-2).forEach(function(l,j){
       wrapped.push(j===0?bullet+l:'  '+l);});});
   var titleLines=wrap(title,Math.max(14,Math.floor((w-24)/8.4)));
-  var h=n.h||n.height||(shape==='ellipse'?86:shape==='diamond'?92
+  var h=(+(n.h||n.height))||(shape==='ellipse'?86:shape==='diamond'?92
     :Math.max(56,30+titleLines.length*20+(wrapped.length?8+wrapped.length*18:0)));
   var p=pal(n,i);
   return {id:String(n.id||('n'+i)),title:title,titleLines:titleLines,body:wrapped,
@@ -8031,6 +8056,7 @@ window.__diagramLayoutV3=function(spec){
       :/monitor|telemetry/.test(type)?'#F59E0B'
       :/retry|fail/.test(type)?'#F87171':'#E4E4E7');
     if(PAL[String(col).toLowerCase()])col=PAL[String(col).toLowerCase()][1];
+    col=safeColor(col,'#E4E4E7');
     edges.push({from:f,to:t,label:String(e.label||'').replace(/<br\s*\/?>/gi,'\n'),
       route:String(e.route||'').toLowerCase(),color:col,back:false,
       dotted:/\.-|dotted|dashed/.test(String(e.style||''))||!!e.dashed,
@@ -8224,7 +8250,7 @@ boardElSVG=function(el,byId,sel,live,idx){
   }
   if(el.type==='arrow'){
     var a=byId[el.from],b=byId[el.to];if(!a||!b)return '';
-    var col=el.color||'#E4E4E7',d,lx,ly,anchor='middle';
+    var col=safeColor(el.color,'#E4E4E7'),d,lx,ly,anchor='middle';
     var route=el.route||(el.back?'lower':'');
     if(route==='upper'){
       var x1=a.x+a.w/2+(el.ox||0),x2=b.x+b.w/2+(el.ix||0),cy=el.upperChan||Math.min(a.y,b.y)-44;
@@ -8255,7 +8281,7 @@ boardElSVG=function(el,byId,sel,live,idx){
     return g+'</g>';
   }
   if(el.type==='pencil'||el.type==='text')return _prevBoardElSVG(el,byId,sel,live,idx);
-  var fill=el.fill||'#E6DCFC',stroke=el.color||'#7049DF';
+  var fill=safeColor(el.fill,'#E6DCFC'),stroke=safeColor(el.color,'#7049DF');
   if(el.type==='ellipse')
     g+='<ellipse cx="'+(el.x+el.w/2)+'" cy="'+(el.y+el.h/2)+'" rx="'+el.w/2+'" ry="'+el.h/2+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="3"/>';
   else if(el.type==='diamond')
@@ -8279,7 +8305,7 @@ boardElSVG=function(el,byId,sel,live,idx){
 var _prevBoardSVG=boardSVG;
 boardSVG=function(els,view,selId,live){
   var byId={};els.forEach(function(e){byId[e.id]=e;});
-  var cols={};els.forEach(function(e){if(e.type==='arrow')cols[e.color||'#E4E4E7']=1;});
+  var cols={};els.forEach(function(e){if(e.type==='arrow')cols[safeColor(e.color,'#E4E4E7')]=1;});
   var s='<svg xmlns="http://www.w3.org/2000/svg" class="board-svg"><defs>';
   Object.keys(cols).forEach(function(c){
     s+='<marker id="barr-'+c.replace(/[^A-Za-z0-9]/g,'')+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="'+c+'"/></marker>';});
@@ -9159,12 +9185,19 @@ if(typeof fmtText==='function'){
   fmtText=function(s){
     var out=String(s);
     if(!/```diagram/.test(out)){
-      var spec=arrowChainSpec(out);
+      /* only prose counts: code like p->next->val or $this->db->query()
+         inside fenced blocks is never a flow chain and is never removed */
+      var parts=out.split(/(```[\s\S]*?```)/);
+      var prose=parts.filter(function(p,i){return i%2===0;}).join('\n');
+      var spec=arrowChainSpec(prose);
       if(spec){
-        // replace only chain lines, keep prose
-        out=out.split(/\n/).filter(function(line){
-          return (line.replace(/`/g,'').match(/→|->/g)||[]).length<2;
-        }).join('\n').trim();
+        // replace only chain lines, keep prose and code blocks
+        out=parts.map(function(p,i){
+          if(i%2)return p;
+          return p.split(/\n/).filter(function(line){
+            return (line.replace(/`/g,'').match(/→|->/g)||[]).length<2;
+          }).join('\n');
+        }).join('').trim();
         out=(out?out+'\n':'')+'```diagram\n'+JSON.stringify(spec)+'\n```';
       }
     }
@@ -9208,7 +9241,9 @@ function appAction(agent,args){
   args=args||{};
   var act=String(args.action||'').toLowerCase().replace(/^clean_/,'clear_').replace(/^remove_/,'delete_');
   var leader=!!(agent&&agent.leader);
-  var a=args.agent?anyAgent(args.agent):targetAgent();
+  /* no agent named: the Leader acts on the chat on screen, an Employee on
+     its own chat (never the Leader's chat it happens to be shown beside) */
+  var a=args.agent?anyAgent(args.agent):(leader||!agent?targetAgent():agent);
   if(args.agent&&!a)return Promise.resolve('There is no agent named "'+args.agent+'". Nothing was done.');
   if(!leader&&args.agent&&a!==agent&&act!=='clear_diagram'&&act!=='delete_diagram'&&act!=='clear_chart'&&act!=='delete_chart'&&act!=='clear_output'&&act!=='delete_output')
     return Promise.resolve('Employees act on their own chat/settings; the Leader coordinates the rest. Nothing was done.');
@@ -9739,8 +9774,11 @@ function githubTool(args){
     .then(function(j){return{number:j.number,url:j.html_url};});}
   else if(a==='commit_file'){needRepo();
     var path=args.path;
-    p=githubFetch('/repos/'+repo+'/contents/'+encodeURI(path))
-    .catch(function(){return null;})
+    /* read the sha from the branch being written, and only treat
+       "not found" as a new file (401/403 must surface) */
+    p=githubFetch('/repos/'+repo+'/contents/'+encodeURI(path)
+        +(args.branch?'?ref='+encodeURIComponent(args.branch):''))
+    .catch(function(e){if(/GitHub HTTP 404/.test(String(e&&e.message)))return null;throw e;})
     .then(function(existing){
       var body={message:args.message||('Update '+path),
         content:b64encodeUtf8(args.content||'')};
@@ -10138,14 +10176,16 @@ function wlNormalize(events){
     var files=Array.isArray(meta.files)?meta.files.slice()
       :wlFilesFromArgs(tool,args);
     var runId=meta.runId||null;
-    if(base==='run_started'&&typeof ev.ref==='string'){runId=ev.ref;currentRun=ev.ref;
+    var runRef=typeof ev.ref==='string'?ev.ref
+      :(ref&&typeof ref.ref==='string'?ref.ref:null);
+    if(base==='run_started'&&runRef){runId=runRef;currentRun=runRef;
       runLabels[runId]=String(ev.detail||runId);}
     if(type==='backend_run_started'){
       var mm=/run\s+(\S+)\s+executing/.exec(String(ev.detail||''));
       if(mm){runId='backend:'+mm[1];runLabels[runId]='VM backend run '+mm[1];}}
     if(!runId&&currentRun)runId=currentRun;
-    if(base==='run_finished'&&typeof ev.ref==='string'){
-      runId=ev.ref;if(currentRun===ev.ref)currentRun=null;}
+    if(base==='run_finished'&&runRef){
+      runId=runRef;if(currentRun===runRef)currentRun=null;}
     if(runId&&!runLabels[runId])
       runLabels[runId]=String(runId).indexOf('backend:')===0
         ?'VM backend run '+String(runId).slice(8):String(runId);
@@ -11014,9 +11054,12 @@ window.addEventListener('offline',function(){
    never silent resume */
 (function checkUnfinished(){
   var started={},finished={},loadInterrupted={};
+  /* a long detail stores the run id as {ref:id,detailHash} */
+  function runRefOf(e){return typeof e.ref==='string'?e.ref
+    :(e.ref&&typeof e.ref.ref==='string'?e.ref.ref:null);}
   archEvents.forEach(function(e){
-    if(e.type==='run_started'&&e.ref)started[e.ref]=e;
-    if(e.type==='run_finished'&&e.ref)finished[e.ref]=1;
+    if(e.type==='run_started'&&runRefOf(e))started[runRefOf(e)]=e;
+    if(e.type==='run_finished'&&runRefOf(e))finished[runRefOf(e)]=1;
     if(e.type==='run_interrupted'&&/unfinished on load/i.test(e.detail||'')
       &&Array.isArray(e.ref))e.ref.forEach(function(id){loadInterrupted[id]=1;});});
   var open=Object.keys(started).filter(function(id){
@@ -11478,7 +11521,9 @@ function cpLoad(){
   try{return JSON.parse(localStorage.getItem(CP_KEY)||'null');}catch(e){return null;}}
 function cpClear(){try{localStorage.removeItem(CP_KEY);}catch(e){}}
 function cpSnapshot(){
-  var top=cpStack[cpStack.length-1];if(!top)return;
+  /* cpStack[0] is the Leader's top-level loop; later entries are nested
+     Employee/pipeline loops waiting inside it */
+  var top=cpStack[0];if(!top)return;
   cpSave({v:1,agentId:top.agentId,agentName:top.agentName,
     userText:top.userText,messages:top.messages,
     toolsDone:top.toolsDone,inFlight:top.inFlight,
@@ -11488,6 +11533,28 @@ function cpSnapshot(){
     startedAt:top.startedAt,updatedAt:Date.now(),
     resumeCount:top.resumeCount||0});}
 var resumePending=null;
+/* tool calls in the last assistant turn that have no result yet */
+function cpOpenToolCalls(messages,kind){
+  var calls=[],answered={},i,m;
+  if(kind==='responses'){
+    for(i=messages.length-1;i>=0;i--){m=messages[i];
+      if(!m||!m.type)break;
+      if(m.type==='function_call_output')answered[m.call_id]=1;
+      else if(m.type==='function_call')calls.unshift({id:m.call_id||m.id,name:m.name});}
+  }else{
+    for(i=messages.length-1;i>=0;i--){m=messages[i];
+      if(!m)continue;
+      if(m.role==='tool'){answered[m.tool_call_id]=1;continue;}
+      if(m.role==='assistant'){
+        if(kind==='anthropic'&&Array.isArray(m.content))m.content.forEach(function(b){
+          if(b&&b.type==='tool_use')calls.push({id:b.id,name:b.name});});
+        else (m.tool_calls||[]).forEach(function(t){
+          calls.push({id:t.id,name:t.function&&t.function.name});});
+      }
+      break;}
+  }
+  return calls.filter(function(c){return c.id&&!answered[c.id];});
+}
 if(typeof callWithTools==='function'){
   var prevCpCall=callWithTools;
   callWithTools=function(agent,system,messages,tools,handler,maxRounds){
@@ -11509,22 +11576,32 @@ if(typeof callWithTools==='function'){
          honest unknown result so nothing is redone blindly */
       messages.length=0;
       (rp.messages||[]).forEach(function(m){messages.push(m);});
-      if(rp.inFlight){
-        var note='[Page refreshed while tool "'+rp.inFlight.name
-          +'" was running. Its result is UNKNOWN — it may or may not have '
-          +'completed. Verify the current state first (workspace files/'
-          +'events, employees, chats) before repeating anything; do not '
-          +'redo work that is already done. Continue the original task.]'
-          +((rp.nested&&rp.nested.length)
-            ?' Nested work in progress at refresh: '+JSON.stringify(rp.nested)
-            :'');
-        var kind='chat';
-        try{kind=chatEndpoint(agent).kind;}catch(e){}
-        if(kind==='anthropic')messages.push({role:'user',content:[
-          {type:'tool_result',tool_use_id:rp.inFlight.id,content:note}]});
-        else if(kind==='responses')messages.push(
-          {type:'function_call_output',call_id:rp.inFlight.id,output:note});
-        else messages.push({role:'tool',tool_call_id:rp.inFlight.id,content:note});
+      /* Every tool call of the interrupted round needs a result, or the
+         provider rejects the history (HTTP 400). Tools run in parallel, so
+         answer each open call id: completed ones with their saved result,
+         the rest as UNKNOWN. */
+      var kind='chat';
+      try{kind=chatEndpoint(agent).kind;}catch(e){}
+      var open=cpOpenToolCalls(messages,kind);
+      if(!open.length&&rp.inFlight&&rp.inFlight.id)open=[{id:rp.inFlight.id,name:rp.inFlight.name}];
+      if(open.length){
+        var nestedNote=(rp.nested&&rp.nested.length)
+          ?' Nested work in progress at refresh: '+JSON.stringify(rp.nested):'';
+        var answers=open.map(function(c){
+          var doneT=(rp.toolsDone||[]).filter(function(t){return t.id&&t.id===c.id;})[0];
+          return {id:c.id,content:doneT
+            ?'[Page refreshed after tool "'+(c.name||doneT.name)+'" finished. Saved result (may be truncated): '+doneT.result+']'
+            :'[Page refreshed while tool "'+(c.name||'?')
+              +'" was running. Its result is UNKNOWN — it may or may not have '
+              +'completed. Verify the current state first (workspace files/'
+              +'events, employees, chats) before repeating anything; do not '
+              +'redo work that is already done. Continue the original task.]'+nestedNote};});
+        if(kind==='anthropic')messages.push({role:'user',content:answers.map(function(r){
+          return {type:'tool_result',tool_use_id:r.id,content:r.content};})});
+        else if(kind==='responses')answers.forEach(function(r){
+          messages.push({type:'function_call_output',call_id:r.id,output:r.content});});
+        else answers.forEach(function(r){
+          messages.push({role:'tool',tool_call_id:r.id,content:r.content});});
       }else{
         messages.push({role:'user',content:'[Page refreshed during this '
           +'work; the run auto-resumed from checkpoint. Work already done '
@@ -11543,11 +11620,12 @@ if(typeof callWithTools==='function'){
       cpSnapshot();
       return Promise.resolve().then(function(){return handler(t);})
         .then(function(content){
-          ctx.inFlight=null;
-          ctx.toolsDone.push({name:t.name,at:Date.now(),
+          if(ctx.inFlight&&ctx.inFlight.id===t.id)ctx.inFlight=null;
+          ctx.toolsDone.push({id:t.id,name:t.name,at:Date.now(),
             result:String(content==null?'':content).slice(0,500)});
           cpSnapshot();return content;},
-        function(err){ctx.inFlight=null;cpSnapshot();throw err;});};
+        function(err){if(ctx.inFlight&&ctx.inFlight.id===t.id)ctx.inFlight=null;
+          cpSnapshot();throw err;});};
     var done=function(){
       var idx=cpStack.indexOf(ctx);
       if(idx>=0)cpStack.splice(idx,1);
@@ -11757,8 +11835,8 @@ function finishBackendRun(state,run){
       appendMessage(state.thread||{messages:hist},
         {id:'run-'+run.id+'-final',role:'assistant',content:reply,model:agent.model});saveState();
       if(inThisChat)addAgentMsg(reply,{model:agent.model},agent);
+      else toast('Reply ready in another chat.');
     }
-    else toast('Reply ready in another chat.');
     if(state.onReply)state.onReply(reply,null);
   }else{
     saveState();
@@ -11889,8 +11967,13 @@ function startBackendRun(userText,isRetry,agent,onReply,attachments){
   var history=hist.slice(0,-1).slice(-20).map(function(m){
     return {role:m.role,content:String(m.content||'')};});
   var system=leader.leader?mainSystemPrompt(false):agentSystemPrompt(leader);
+  /* the saved user turn carries the attached file text; history drops that
+     turn, so send it as userText or the VM run never sees the attachments */
+  var lastUser=hist[hist.length-1];
+  var runText=(lastUser&&lastUser.role==='user'&&typeof lastUser.content==='string'
+    &&lastUser.content.indexOf(userText)===0)?lastUser.content:userText;
   workspaceFetch('POST','/runs',{
-      userText:userText,agentId:leader.id,threadId:thread.id,projectId:thread.projectId||null,
+      userText:runText,agentId:leader.id,threadId:thread.id,projectId:thread.projectId||null,
       history:history,system:system,
       agents:agents.map(agentSnapshot),
       githubToken:(typeof githubConfig==='function'&&githubConfig())
@@ -12062,7 +12145,7 @@ window.__backendRuns={active:function(){return backendRunList().map(function(st)
 'use strict';
 var CS_KEY='multi-agent-chat-sync',CS_DIRTY='multi-agent-chat-sync-dirty',
   CS_DELETED='multi-agent-chat-sync-deleted',CS_SINCE='multi-agent-chat-sync-since';
-var syncTimer=null,syncing=false,lastSyncAt=0,lastSyncError='';
+var syncTimer=null,syncing=false,syncAgain=false,lastSyncAt=0,lastSyncError='';
 function chatSyncConfig(){
   try{var c=JSON.parse(localStorage.getItem(CS_KEY)||'null');
     if(c&&c.url&&c.token)return {url:String(c.url).replace(/\/+$/,''),token:String(c.token)};}catch(e){}
@@ -12093,12 +12176,12 @@ function csFetch(method,path,body){
         if(!r.ok)throw new Error((j&&j.error)||('HTTP '+r.status));
         return j;});});}
 function deletedIds(){try{return JSON.parse(localStorage.getItem(CS_DELETED)||'[]');}catch(e){return[];}}
-function pushChats(){
+function pushChats(sentDeleted){
   var payload={chats:chatThreads.map(function(t){return {
       id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,
       updated:t.updated||Date.now(),messages:t.messages,
       activities:(t.activities||[]).slice(-200)};}),
-    deleted:deletedIds(),artifacts:[]};
+    deleted:sentDeleted||deletedIds(),artifacts:[]};
   return csFetch('POST','/sync/push',payload);}
 function mergeRemote(remote){
   var changed=false;
@@ -12136,16 +12219,27 @@ function pullChats(){
     try{localStorage.setItem(CS_SINCE,String(r.at||Date.now()));}catch(e){}
     return r;});}
 function syncNow(){
-  if(!chatSyncConfig()||syncing)return Promise.resolve(false);
-  syncing=true;renderSyncStatus();
-  return pushChats().then(pullChats).then(function(){
+  if(!chatSyncConfig())return Promise.resolve(false);
+  /* edits/deletes made while a sync is running are pushed right after it,
+     never cleared unsent */
+  if(syncing){syncAgain=true;return Promise.resolve(false);}
+  syncing=true;syncAgain=false;renderSyncStatus();
+  var sentDeleted=deletedIds();
+  return pushChats(sentDeleted).then(pullChats).then(function(){
     lastSyncAt=Date.now();lastSyncError='';
-    try{localStorage.removeItem(CS_DIRTY);localStorage.removeItem(CS_DELETED);}catch(e){}
-    syncing=false;renderSyncStatus();return true;
+    try{
+      var left=deletedIds().filter(function(id){return sentDeleted.indexOf(id)<0;});
+      if(left.length)localStorage.setItem(CS_DELETED,JSON.stringify(left));
+      else localStorage.removeItem(CS_DELETED);
+      if(!syncAgain)localStorage.removeItem(CS_DIRTY);
+    }catch(e){}
+    syncing=false;renderSyncStatus();
+    if(syncAgain){syncAgain=false;return syncNow();}
+    return true;
   }).catch(function(e){
     lastSyncError=String(e&&e.message||e);
     try{localStorage.setItem(CS_DIRTY,'1');}catch(_){}
-    syncing=false;renderSyncStatus();return false;});}
+    syncing=false;syncAgain=false;renderSyncStatus();return false;});}
 window.__chatSync={syncNow:syncNow,config:chatSyncConfig,status:chatSyncStatusText};
 function scheduleSync(){
   if(!chatSyncConfig())return;
