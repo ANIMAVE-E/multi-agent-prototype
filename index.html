@@ -2115,6 +2115,20 @@ var nextId=2, effort='Low', chatHistory=[], chatBusy=false;
 var pendingAttachments=[], currentAttachments=[];
 var targetId=1, histories={1:chatHistory}, loadedDraft='';
 var chatThreads=[],currentChatByAgent={},nextChatId=1; /* CHATS_ORGANIZED: separate chats per agent */
+/* Chat ids must be unique across devices that share one chat-sync token:
+   every device numbers new chats from its own random block of 1e6 ids
+   (still a safe integer), so device A's chat never overwrites device B's. */
+var CHAT_ID_BLOCK=1000000;
+function chatIdBase(){
+  var b=0;try{b=Number(localStorage.getItem('multi-agent-chat-id-base'))||0;}catch(e){}
+  if(!b){b=(1000+Math.floor(Math.random()*8000000000))*CHAT_ID_BLOCK;
+    try{localStorage.setItem('multi-agent-chat-id-base',String(b));}catch(e){}}
+  return b;}
+function newChatId(){var b=chatIdBase();
+  if(nextChatId<b||nextChatId>=b+CHAT_ID_BLOCK)nextChatId=b;
+  /* skip ids already taken (e.g. pulled from sync) */
+  while(chatThreads.some(function(t){return t.id===nextChatId;}))nextChatId++;
+  return nextChatId++;}
 /* Persistence: everything (agents, API keys, models, roles, chatbot links,
    chat, draft) is saved in THIS browser only, so a refresh keeps it all.
    Keys are never logged and only ever shown masked in the settings sheet. */
@@ -2194,7 +2208,7 @@ function loadState(){
   if(!chatThreads.length){
     Object.keys(histories).forEach(function(k){
       if(!agents.some(function(a){return String(a.id)===String(k);}))return;
-      var t={id:nextChatId++,agentId:Number(k),title:'',created:Date.now(),updated:Date.now(),messages:histories[k]};
+      var t={id:newChatId(),agentId:Number(k),title:'',created:Date.now(),updated:Date.now(),messages:histories[k]};
       chatThreads.push(t);currentChatByAgent[k]=t.id;
     });
   }
@@ -2293,13 +2307,13 @@ function currentThreadFor(a){
   /* stale currentChatByAgent: never silently rebind to another chat's
      history; only first-ever use picks the most recent chat */
   if(!t&&!id)t=chatThreads.filter(function(x){return x.agentId===a.id;}).sort(function(x,y){return (y.updated||0)-(x.updated||0);})[0];
-  if(!t){t={id:nextChatId++,agentId:a.id,title:'',created:Date.now(),updated:Date.now(),messages:histories[a.id]||[]};chatThreads.push(t);}
+  if(!t){t={id:newChatId(),agentId:a.id,title:'',created:Date.now(),updated:Date.now(),messages:histories[a.id]||[]};chatThreads.push(t);}
   currentChatByAgent[a.id]=t.id;histories[a.id]=t.messages;
   if(a.leader)chatHistory=t.messages;
   return t;
 }
 function newThreadFor(a){
-  var t={id:nextChatId++,agentId:a.id,title:'',created:Date.now(),updated:Date.now(),messages:[]};
+  var t={id:newChatId(),agentId:a.id,title:'',created:Date.now(),updated:Date.now(),messages:[]};
   chatThreads.push(t);currentChatByAgent[a.id]=t.id;histories[a.id]=t.messages;
   if(a.leader)chatHistory=t.messages;
   return t;
@@ -2603,17 +2617,27 @@ function delegationTest(){
         'The Main Agent replied without delegating: “'+(out.text||'').slice(0,120)+'”');
       return;
     }
-    var call=out.toolCalls[0];
-    return giveTaskToAgent(call.args.agent,call.args.task,null,true).then(function(result){
+    /* every tool call in the reply needs a result, or the provider rejects
+       the follow-up (HTTP 400); the first delegation is the one measured */
+    var calls=out.toolCalls;
+    var call=calls.filter(function(c){return c.name==='give_task_to_agent';})[0]||calls[0];
+    return Promise.all(calls.map(function(c){
+      if(c.name!=='give_task_to_agent')
+        return Promise.resolve('Tool '+c.name+' is not part of this delegation test; nothing was done.');
+      return giveTaskToAgent(c.args.agent,c.args.task,null,true);
+    })).then(function(allResults){
+      var result=allResults[calls.indexOf(call)];
       if(Array.isArray(out.assistant))out.assistant.forEach(function(it){messages.push(it);});
       else messages.push(out.assistant);
       var kind=chatEndpoint(leader).kind;
-      if(kind==='anthropic')messages.push({role:'user',content:[
-        {type:'tool_result',tool_use_id:call.id,content:result}]});
-      else if(kind==='responses')messages.push(
-        {type:'function_call_output',call_id:call.id,output:result});
-      else messages.push({role:'tool',tool_call_id:call.id,content:result});
-      return callModel(leader,mainSystemPrompt(),messages,false).then(function(final){
+      if(kind==='anthropic')messages.push({role:'user',content:calls.map(function(c,i){
+        return {type:'tool_result',tool_use_id:c.id,content:allResults[i]};})});
+      else if(kind==='responses')calls.forEach(function(c,i){messages.push(
+        {type:'function_call_output',call_id:c.id,output:allResults[i]});});
+      else calls.forEach(function(c,i){
+        messages.push({role:'tool',tool_call_id:c.id,content:allResults[i]});});
+      return callModel(leader,mainSystemPrompt(),messages,false,
+        kind==='anthropic'?{historyTools:[GIVE_TASK]}:undefined).then(function(final){
         var ok=!!result&&!/could not do it|not connected|no agent named/i.test(result);
         setStep('delegation','Main Agent gives work to '+worker.name+' and gets the result back',
           ok?'pass':'fail',
@@ -3750,10 +3774,13 @@ function activityEl(agentName,task,done){
   d.innerHTML='<span class="arr" aria-hidden="true">'+(done?'✓':'→')+'</span><span class="task"><b>'
     +esc(agentName)+'</b> · '+esc(task)+'</span>';
   return d;}
-function addActivity(agentName,task,thinkingEl){
-  /* persist trace per chat (on-device) so switch/reload keeps who did what */
+var activeTurnThread=null; /* chat of the running local turn (askMainAgent) */
+function addActivity(agentName,task,thinkingEl,thread){
+  /* persist trace per chat (on-device) so switch/reload keeps who did what;
+     it belongs to the chat doing the work, not whichever chat is open */
+  var th=thread||activeTurnThread||currentThreadFor(targetAgent());
+  var onScreen=(th===currentThreadFor(targetAgent()));
   try{
-    var th=currentThreadFor(targetAgent());
     th.activities=th.activities||[];
     th.activities.push({actor:String(agentName),label:String(task).slice(0,300),
       done:false,at:Date.now(),atMsg:th.messages.length});
@@ -3763,6 +3790,7 @@ function addActivity(agentName,task,thinkingEl){
   var d=document.createElement('div');d.className='activity';
   d.innerHTML='<span class="arr" aria-hidden="true">→</span><span class="task"><b>'
     +esc(agentName)+'</b> · '+esc(task)+'</span>';
+  if(!onScreen)return d; /* saved to its chat; shown when that chat opens */
   chatBoxEl.appendChild(d);
   if(thinkingEl)chatBoxEl.appendChild(thinkingEl); /* keep thinking dots last */
   scrollChat();
@@ -4220,6 +4248,10 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
   }
   var archRunId=(typeof archStartRun==='function')?archStartRun('chat turn with '+leader.name,leader.name):null;
   chatBusy=true;syncComposer();
+  /* the chat this turn belongs to: activity lines and the reply go here
+     even if the user opens another chat while the agent works */
+  var turnThread=currentThreadFor(leader);activeTurnThread=turnThread;
+  var onTurnChat=function(){return currentThreadFor(targetAgent())===turnThread;};
   var thinking=addAgentMsg('',{thinking:true},leader);
   var work=leader.leader?callMainAgent(thinking,!!onReply)
     :callWithTools(leader,agentSystemPrompt(leader),compactHistory(hist,12),EMPLOYEE_TOOLS,
@@ -4237,12 +4269,13 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
   work.then(function(reply){
     thinking.remove();
     hist.push({role:'assistant',content:reply,model:leader.model});saveState();
-    if(targetAgent()===leader)addAgentMsg(reply,{model:leader.model},leader);
+    if(onTurnChat())addAgentMsg(reply,{model:leader.model},leader);
+    else{try{renderDrawer();}catch(e){}toast('Reply ready in another chat.');}
     if(onReply)onReply(reply,null);
   }).catch(function(err){
     if(onReply)onReply(null,err);
     thinking.remove();
-    if(targetAgent()!==leader)return;
+    if(!onTurnChat())return;
     var detail=(err&&err.message?err.message:'network error');
     var hint;
     if(/ISO-8859-1|RequestInit/i.test(detail)){
@@ -4274,7 +4307,7 @@ function askMainAgent(userText,isRetry,agent,onReply,attachments){
         {label:'Retry',fn:function(){askMainAgent(userText,true,leader,null,attachments);}},
         {label:(err&&err.status===429?'Switch model':'Open settings'),fn:function(){openSheet(leader,'api');}}
       ]},leader);
-  }).then(function(){chatBusy=false;currentAttachments=[];syncComposer();});
+  }).then(function(){chatBusy=false;currentAttachments=[];activeTurnThread=null;syncComposer();});
 }
 
 /* ---------- composer (exact card) ---------- */
@@ -6538,10 +6571,15 @@ function mcpHttpRpc(server,method,params,sessionId){
 function mcpSseSession(server){
   /* Legacy SSE: GET stream -> endpoint event -> POST messages, replies on stream. */
   var ctrl={waiters:{},endpoint:null,closed:false};
+  /* each call opens one event stream: close it when the call is done, or
+     the browser's ~6 connections per host fill up and later calls stall */
+  var abort=('AbortController' in window)?new AbortController():null,reader=null;
+  ctrl.close=function(){if(ctrl.closed&&!reader)return;ctrl.closed=true;
+    try{if(reader)reader.cancel();}catch(e){}try{if(abort)abort.abort();}catch(e){}};
   var headers=mcpHeadersFor(server);headers['Accept']='text/event-stream';delete headers['Content-Type'];
-  return fetch(server.url,{method:'GET',headers:headers}).then(function(r){
+  return fetch(server.url,{method:'GET',headers:headers,signal:abort?abort.signal:undefined}).then(function(r){
     if(!r.ok||!r.body)throw new Error('SSE connect HTTP '+r.status);
-    var reader=r.body.getReader(),dec=new TextDecoder(),buf='';
+    reader=r.body.getReader();var dec=new TextDecoder(),buf='';
     (function pump(){reader.read().then(function(res){
       if(res.done){ctrl.closed=true;return;}
       buf+=dec.decode(res.value,{stream:true});
@@ -6558,7 +6596,7 @@ function mcpSseSession(server){
       });pump();
     }).catch(function(){ctrl.closed=true;});})();
     return new Promise(function(resolve,reject){
-      var to=setTimeout(function(){reject(new Error('SSE endpoint event timeout — not an SSE MCP server?'));},15000);
+      var to=setTimeout(function(){ctrl.close();reject(new Error('SSE endpoint event timeout — not an SSE MCP server?'));},15000);
       ctrl._epResolve=function(ep){clearTimeout(to);resolve({sse:ctrl,endpoint:ep});};
       if(ctrl.endpoint)ctrl._epResolve(ctrl.endpoint);
     });
@@ -6608,6 +6646,19 @@ function mcpOpen(server){
       .catch(function(){}).then(function(){return {kind:'http',sessionId:sid,info:(r.json&&r.json.result)||{}};});
   });
 }
+/* end a session opened by mcpOpen (SSE stream / streamable-HTTP session) */
+function mcpClose(server,conn){
+  if(!conn)return;
+  if(conn.kind==='sse'&&conn.sess&&conn.sess.sse&&conn.sess.sse.close)conn.sess.sse.close();
+  else if(conn.kind==='http'&&conn.sessionId){
+    try{fetch(server.url,{method:'DELETE',
+      headers:mcpHeadersFor(server,{'Mcp-Session-Id':conn.sessionId,'MCP-Protocol-Version':mcpProto(server)})})
+      .catch(function(){});}catch(e){}}}
+function mcpWithSession(server,fn){
+  var conn=null;
+  return mcpOpen(server).then(function(c){conn=c;return fn(c);})
+    .then(function(v){mcpClose(server,conn);return v;},
+      function(e){mcpClose(server,conn);throw e;});}
 function mcpRpcOn(server,conn,method,params){
   if(conn.kind==='sse')return mcpSseRpc(server,conn.sess,method,params);
   if(conn.kind==='stdio')return mcpBridgeRpc(server,method,params);
@@ -6626,7 +6677,7 @@ function mcpListAll(server,conn){
   });
 }
 function mcpTest(server){
-  return mcpOpen(server).then(function(conn){
+  return mcpWithSession(server,function(conn){
     return mcpListAll(server,conn).then(function(){
       server.lastTest={ok:true,at:Date.now(),message:'Connected ('+(server.transport||'http')+')'
         +(conn.info.serverInfo?(' · '+conn.info.serverInfo.name+' '+(conn.info.serverInfo.version||'')):'')
@@ -6648,7 +6699,7 @@ function mcpCallTool(args){
     return Promise.resolve('Tool "'+args.tool+'" is disabled for '+server.name+' (per-tool toggle in MCP section).');
   var toolArgs=args.arguments||args.args||{};
   if(typeof toolArgs==='string'){try{toolArgs=JSON.parse(toolArgs);}catch(e){return Promise.resolve('arguments must be JSON object.');}}
-  return mcpOpen(server).then(function(conn){
+  return mcpWithSession(server,function(conn){
     if(action==='list')return mcpListAll(server,conn).then(function(){mcpSave();
       return server.name+' tools: '+JSON.stringify(server.tools,null,1)
         +'\nresources: '+JSON.stringify(server.resources)+'\nprompts: '+JSON.stringify(server.prompts);});
@@ -10066,6 +10117,8 @@ function archDiffLines(a,b){var A=String(a||'').split('\n'),B=String(b||'').spli
   return out.join('\n');}
 function archBackoffDecision(err,attempt){attempt=Number(attempt)||0;
   if(!err||attempt>=2)return {retry:false,delayMs:0,reason:'attempts done'};
+  /* daily quota / limit 0: waiting cannot help, surface it at once */
+  if(err.noRetry)return {retry:false,delayMs:0,reason:'quota exhausted (no retry helps)'};
   var status=Number(err.status)||0;
   var network=!status&&!err.isTimeout;
   if(!err.emptyReply&&status!==429&&status!==503&&!network)
@@ -10407,7 +10460,12 @@ function intervene(kind,text){
   wakeup('User intervention ('+kind+')'+(text?': '+text:''));
   rerender();}
 function gate(agent,messages){
-  function drainSteers(){while(archState.steers.length){
+  /* steers go to the top-level loop (the chat the user is steering): an
+     Employee round running inside a delegation must not take the note */
+  var topLoop=(typeof cpStack==='undefined'||cpStack.length<=1
+    ||cpStack[0].messages===messages);
+  function drainSteers(){if(!topLoop)return;
+    while(archState.steers.length){
     messages.push({role:'user',content:'[User steer during run] '+archState.steers.shift()});}}
   drainSteers();
   if(archState.cancelled)return Promise.resolve({cancelled:true});
@@ -10542,7 +10600,10 @@ function scopedMcp(agent,args){
     (args.action||'call')+' '+sName+(args.tool?'/'+args.tool:''),args);
   if(!prevMcpCall)return Promise.resolve('MCP is not available in this build.');
   return prevMcpCall(args).then(function(text){
-    var failed=/^MCP .*failed|^No MCP server|disabled/i.test(String(text));
+    /* only connection-level failures from mcpCallTool count as a
+       disconnect; a tool result that merely says "failed"/"disabled", or a
+       per-tool toggle, is a normal answer */
+    var failed=/^MCP \w+ failed \(|^No MCP server |^MCP server ".*" disabled/.test(String(text));
     if(server){server.health=failed?'error':'ok';
       server.lastError=failed?String(text).slice(0,300):null;
       if(!failed)server.lastOkAt=Date.now();
@@ -10727,7 +10788,7 @@ function handleArchTool(agent,t){
       :currentThreadFor(owner);
     if(!srcThread)return Promise.resolve('No chat with chat_id '+args.chat_id+' to fork.');
     var threadOwner=agents.filter(function(x){return x.id===srcThread.agentId;})[0]||owner;
-    var forked={id:nextChatId++,agentId:threadOwner.id,
+    var forked={id:newChatId(),agentId:threadOwner.id,
       title:String(args.title||(threadTitle(srcThread)+' (fork)')),
       created:Date.now(),updated:Date.now(),
       messages:JSON.parse(JSON.stringify(srcThread.messages||[])),
@@ -11796,7 +11857,7 @@ function backendEventLine(ev,thinking,state){
     ||ev.type==='tool_call'){
     var label=ev.type==='tool_call'?ev.detail
       :(ev.type==='employee_created'?'created '+ev.detail:ev.detail);
-    var line=addActivity(ev.actor,label,thinking);
+    var line=addActivity(ev.actor,label,thinking,state&&state.thread);
     if(ev.type!=='delegation')line.classList.add('is-done');
   }
   if(ev.type==='delegation_done'||ev.type==='delegation_failed'){
@@ -12176,10 +12237,22 @@ function csFetch(method,path,body){
         if(!r.ok)throw new Error((j&&j.error)||('HTTP '+r.status));
         return j;});});}
 function deletedIds(){try{return JSON.parse(localStorage.getItem(CS_DELETED)||'[]');}catch(e){return[];}}
+function csScrub(text){
+  var t=String(text);
+  /* the exact configured keys first (any format), then key-like patterns */
+  (typeof agents!=='undefined'?agents:[]).forEach(function(a){
+    if(a&&a.apiKey&&String(a.apiKey).length>=8)t=t.split(String(a.apiKey)).join('***');});
+  try{var gh=(typeof githubConfig==='function')&&githubConfig();
+    if(gh&&gh.token&&String(gh.token).length>=8)t=t.split(String(gh.token)).join('***');}catch(e){}
+  return typeof wlScrubText==='function'?wlScrubText(t):t;}
 function pushChats(sentDeleted){
   var payload={chats:chatThreads.map(function(t){return {
       id:t.id,agentId:t.agentId,title:threadTitle(t),created:t.created,
-      updated:t.updated||Date.now(),messages:t.messages,
+      updated:t.updated||Date.now(),
+      /* keys pasted into a chat or echoed by an agent never leave the device */
+      messages:(t.messages||[]).map(function(m){
+        return (m&&typeof m.content==='string')
+          ?Object.assign({},m,{content:csScrub(m.content)}):m;}),
       activities:(t.activities||[]).slice(-200)};}),
     deleted:sentDeleted||deletedIds(),artifacts:[]};
   return csFetch('POST','/sync/push',payload);}
@@ -12198,7 +12271,7 @@ function mergeRemote(remote){
       chatThreads.push({id:Number(rc.id),agentId:Number(rc.agentId),
         title:rc.title||'',created:rc.created||0,updated:rc.updated||0,
         messages:rc.messages||[],activities:rc.activities||[],archived:false});
-      nextChatId=Math.max(nextChatId,Number(rc.id)+1);changed=true;return;}
+      changed=true;return;}
     var remoteMsgs=rc.messages||[];
     if(remoteMsgs.length>local.messages.length
       ||((rc.updated||0)>(local.updated||0)&&remoteMsgs.length>=local.messages.length

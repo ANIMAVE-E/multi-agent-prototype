@@ -36,7 +36,8 @@ are doing. Here:
 
 - **Bring your own key** — any OpenAI-compatible provider. Keys stay in
   your browser/device, masked, never logged or sent anywhere except the
-  provider you configured.
+  provider you configured — and, only if you connect your own workspace
+  VM, to that VM for backend runs (stored there encrypted, never returned).
 - **Leader + Employees** — the Main Agent decides itself vs. delegating,
   creates Employees per task, and picks model/effort by the work.
 - **Architecture tools** — DAG Dealer & Splitter, Guard & Smart Router,
@@ -45,7 +46,8 @@ are doing. Here:
 - **Real workspaces** — optional VM/workspace server
   (`workspace-server/`) so agents can code in a real folder, run tests and
   push to GitHub, streaming live over SSE. Chat history can sync through
-  your own Cloudflare Worker (`cloudflare-chat/`) — provider keys never sync.
+  your own Cloudflare Worker (`cloudflare-chat/`) — provider keys never sync,
+  and key-like text inside messages is masked before upload.
 - **Universal MCP** — connect any MCP server; tools work for Main and
   Employees.
 
@@ -92,6 +94,8 @@ For the Android app, contribute in the
 
 ## Privacy
 
-No accounts, no tracking, no server-side key storage. Your keys and chats
-live on your device unless you deploy the optional sync/workspace pieces
-yourself.
+No accounts, no tracking, no server-side key storage by us. Your keys and
+chats live on your device unless you deploy the optional sync/workspace
+pieces yourself: chat sync stores chats (not keys) in your Cloudflare D1;
+a connected workspace VM receives provider keys for backend runs and keeps
+them AES-256-GCM encrypted on that VM.

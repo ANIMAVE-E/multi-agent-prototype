@@ -323,6 +323,15 @@ async function deleteProject(id) {
 }
 
 /* ---------------- exec ---------------- */
+/* Agent commands and git never inherit the server's own secrets
+   (WORKSPACE_TOKEN from the systemd env file, any *_TOKEN/_KEY/_SECRET):
+   `env` in a folder-mode project must not print the server token. */
+const SECRET_ENV_RE = /^WORKSPACE_|TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL|^AWS_|^GH_|^GITHUB_/i;
+function childEnv(extra) {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (!SECRET_ENV_RE.test(k)) env[k] = v;
+  return Object.assign(env, extra || {});
+}
 function runCommand(project, dir, command, timeoutMs) {
   const inDocker = project.mode === 'docker' && project.container;
   const rel = path.relative(projectDir(project.id), dir);
@@ -335,7 +344,7 @@ function runCommand(project, dir, command, timeoutMs) {
     const started = Date.now();
     const child = spawn(cmd, args, {
       cwd: inDocker ? undefined : dir,
-      env: Object.assign({}, process.env, { PORT: String(project.port), PROJECT_ID: project.id }),
+      env: childEnv({ PORT: String(project.port), PROJECT_ID: project.id }),
       detached: !inDocker, // own process group so timeout kills children too
     });
     let stdout = '', stderr = '', kept = 0, truncated = false, timedOut = false, done = false;
@@ -369,8 +378,14 @@ function runCommand(project, dir, command, timeoutMs) {
 }
 
 /* ---------------- git (execFile, no shell) ---------------- */
+/* Git runs on the host for every project. Repo-controlled hooks and
+   fsmonitor would run agent-written code on the host (outside any
+   container) while the GitHub token is in the git process, so both are
+   switched off; the environment carries no server secrets. */
+const GIT_SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
 async function runGit(dir, args, timeoutMs) {
-  const r = await runFile('git', args, { cwd: dir, timeout: timeoutMs || 60000 });
+  const r = await runFile('git', GIT_SAFE.concat(args), { cwd: dir, timeout: timeoutMs || 60000,
+    env: childEnv({ GIT_TERMINAL_PROMPT: '0' }) });
   let out = r.stdout, err = r.stderr, truncated = false;
   if (Buffer.byteLength(out) + Buffer.byteLength(err) > MAX_OUTPUT_BYTES) {
     out = out.slice(0, MAX_OUTPUT_BYTES);
@@ -822,6 +837,26 @@ function runEvent(run, type, actor, detail, data) {
   }
   return ev;
 }
+/* Run text (user text, messages with exec stdout / file reads, results,
+   blackboard, artifacts) can hold pasted or printed secrets: before an
+   export leaves the VM, remove this run's real keys and anything that
+   looks like a credential. */
+function scrubRunSecrets(run, value) {
+  const secrets = run.agents.map((a) => a.apiKey).concat([run.githubToken, TOKEN])
+    .filter((x) => x && String(x).length >= 8);
+  const clean = (v) => {
+    if (typeof v === 'string') {
+      let t = v; secrets.forEach((sec) => { t = scrubSecret(t, sec); });
+      return wlScrubText(t);
+    }
+    if (Array.isArray(v)) return v.map(clean);
+    if (v && typeof v === 'object') {
+      const o = {}; for (const [k, x] of Object.entries(v)) o[k] = clean(x); return o;
+    }
+    return v;
+  };
+  return clean(value);
+}
 function publicRun(run, since) {
   return { id: run.id, status: run.status, userText: run.userText,
     threadId: run.threadId || null, projectId: run.projectId || null,
@@ -1085,11 +1120,14 @@ function pumpDeleg() {
     delegQueue.shift().resolve(() => { delegActive--; pumpDeleg(); });
   }
 }
-async function gateRun(run) {
+/* Pause/cancel apply to every loop. User steers are for the Leader: only the
+   run's top-level loop takes them, so an Employee round can never swallow
+   a note meant for the Leader. */
+async function gateRun(run, takeSteers) {
   while (run.paused && !run.cancelled) {
     await new Promise((r) => setTimeout(r, 500));
   }
-  if (run.steers && run.steers.length) {
+  if (takeSteers && run.steers && run.steers.length) {
     const notes = run.steers.splice(0, run.steers.length);
     persistRun(run);
     return notes;
@@ -1372,23 +1410,32 @@ async function runTool(run, agent, t) {
       dependsOn: Array.isArray(c.dependsOn) ? c.dependsOn.map(String) : [] }));
     const done = {}, results = {};
     let remaining = cards.slice();
+    /* capacity: at most MAX_PARALLEL cards of a wave run at once. A local
+       limit (not the shared delegation slots) so a Leader card that itself
+       delegates can never deadlock waiting for a slot it holds. */
+    const limitCards = async (list, fn) => {
+      let next = 0;
+      const lane = async () => { while (next < list.length) { const c = list[next++]; await fn(c); } };
+      await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, list.length) }, lane));
+    };
     while (remaining.length) {
       if (run.cancelled) return 'Pipeline cancelled by user.';
       const ready = remaining.filter((c) => c.dependsOn.every((d) => done[d]));
       if (!ready.length) return 'Pipeline stuck: dependency cycle or missing card among ' +
         remaining.map((c) => c.id).join(', ') + '. Results so far: ' + JSON.stringify(results).slice(0, 2000);
-      await Promise.all(ready.map(async (c) => {
+      await limitCards(ready, async (c) => {
+        if (run.cancelled) { results[c.id] = 'Card cancelled.'; done[c.id] = true; return; }
         const worker = c.agent ? findRunEmployee(run, c.agent) : null;
         runEvent(run, 'pipeline_card', agent.name, c.id + ' ' + c.title + ' -> ' + (worker ? worker.name : 'Main'));
         try {
           results[c.id] = worker
             ? await runTool(run, agent, { id: 'pipe-' + c.id, name: 'give_task_to_agent',
                 args: { agent: worker.name, task: c.task } })
-            : await agentLoop(run, run.agents[0], run.system,
+            : await agentLoop(run, agent, run.system,
                 [{ role: 'user', content: c.task }], MAIN_RUN_TOOLS, 25);
         } catch (e) { results[c.id] = 'Card failed: ' + (e.message || e); }
         done[c.id] = true;
-      }));
+      });
       remaining = remaining.filter((c) => !done[c.id]);
     }
     return 'Pipeline finished. Results:\n' + cards.map((c) =>
@@ -1413,7 +1460,7 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
      over run.messages would lose the real conversation on resume. */
   const top = messages === run.messages;
   for (let round = 0; ; round++) {
-    const steers = await gateRun(run);
+    const steers = await gateRun(run, top);
     if (run.cancelled) return 'Run cancelled by user intervention.';
     if (steers) steers.forEach((s) =>
       messages.push({ role: 'user', content: '[User steer during run] ' + s }));
@@ -1613,19 +1660,20 @@ const server = http.createServer(async (req, res) => {
       if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) {
         return fail(res, 409, 'project ' + projectId + ' already exists and is not empty');
       }
+      /* a cloned repo is a normal project: same container isolation as
+         POST /projects when Docker is available (it used to be folder-only) */
+      if (!registry.projects[projectId]) {
+        const created = await createProject({ id: projectId, name: projectId });
+        if (created.error) return fail(res, created.status, created.error);
+      }
       fs.mkdirSync(dir, { recursive: true });
       const r = await cloneWithToken(dir, cloneUrl, token);
       if (r.exitCode !== 0) {
         return fail(res, 502, 'git clone failed: ' + scrubSecret(r.stderr || '', token).slice(0, 500));
       }
-      if (!registry.projects[projectId]) {
-        registry.projects[projectId] = { id: projectId, name: projectId,
-          port: registry.nextPort++, mode: 'folder', status: 'ready',
-          container: null, createdAt: new Date().toISOString() };
-        saveRegistry();
-      }
-      logEvent('github.clone', projectId, { cloneUrl });
-      return send(res, 200, { ok: true, projectId });
+      logEvent('github.clone', projectId, { cloneUrl: cloneUrl.replace(/\/\/[^/@]*@/, '//') });
+      return send(res, 200, { ok: true, projectId,
+        mode: registry.projects[projectId] ? registry.projects[projectId].mode : 'folder' });
     }
     if (req.method === 'POST' && pathname === '/projects') {
       const r = await createProject(await readBody(req));
@@ -1730,8 +1778,8 @@ const server = http.createServer(async (req, res) => {
         note: 'No raw API keys are included. Re-enter provider keys on the new server.',
         summary: logSummary(history, evts),
         projects: Object.values(registry.projects).map(publicProject),
-        runs: Array.from(runs.values()).map((r) => Object.assign(publicRun(r, 0),
-          { messages: r.messages })),
+        runs: Array.from(runs.values()).map((r) => scrubRunSecrets(r,
+          Object.assign(publicRun(r, 0), { messages: r.messages }))),
         metricsHistory: history,
         events: evts,
       };

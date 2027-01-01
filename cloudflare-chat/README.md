@@ -1,9 +1,21 @@
 # Multi Agent chat sync (Cloudflare Worker + D1)
 
-Full chats — messages, agent activity trace, artifact metadata — saved on
-Cloudflare, so they survive browser/device changes. Not on the VM.
-Provider API keys are never synced (client never sends them; the Worker
-also scrubs key-like fields server-side).
+Full chats — messages and the agent activity trace — saved on Cloudflare,
+so they survive browser/device changes. Not on the VM. (The Worker also
+has an artifact-metadata table; the web client does not send artifacts
+yet.) Provider API keys are never synced: the client never sends them and
+masks key-like text inside messages before upload; the Worker also drops
+key-named fields and masks key-shaped values server-side.
+
+Each device numbers new chats from its own random id block, so two
+devices on the same token never overwrite each other's new chats. Chats
+created before this change (ids 1, 2, 3…) can still collide if two devices
+had chats with the same number: sync one device first, or clear the other
+device's local chats before connecting it.
+
+Pull uses the server's own timestamp (`synced_at`) as the cursor, so edits
+made offline or on a device with a wrong clock still reach the others.
+The Worker adds that column itself on databases created before it.
 
 Why D1 over KV: chats need ordered messages, per-chat replace, tombstones
 and since-based pull — relational rows fit; KV would mean whole-blob

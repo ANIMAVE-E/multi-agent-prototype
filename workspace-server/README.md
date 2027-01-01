@@ -121,12 +121,22 @@ Set in `/etc/multi-agent-workspace.env` (see `install.sh`), then
 | `WORKSPACE_CONTAINER_CPUS` | `1` | `--cpus` limit per project container. |
 | `WORKSPACE_CONTAINER_MEMORY` | `512m` | `--memory` limit per project container. |
 | `WORKSPACE_PORT_BIND` | `127.0.0.1` | Host interface project ports bind to. |
+| `WORKSPACE_DATA_DIR` | `<root>/.vm-log` | Metrics log, run state (`runs/`), encrypted key store (`runner.key`). |
+| `WORKSPACE_METRICS_INTERVAL_MS` | `10000` | VM metrics sample interval (min 1000). |
+| `WORKSPACE_LOG_MAX_BYTES` | `8388608` | Size cap of `metrics.jsonl` before pruning (7 days kept). |
+| `WORKSPACE_MAX_PARALLEL_AGENTS` | CPU cores (max 8) | Backend runs: delegations / pipeline cards running at once. |
+| `WORKSPACE_ALLOW_LOCAL_CLONE` | unset | `1` = `POST /github/clone` also accepts `file://` URLs. **Tests only.** |
+| `GITHUB_API_BASE` | `https://api.github.com` | GitHub API base for the backend-run `github` tool (GitHub Enterprise). |
+
+Agent commands (`/exec`) and git run with the server environment minus
+its secrets: `WORKSPACE_*` and any `*TOKEN*`/`*SECRET*`/`*KEY*`-style
+variable are removed, so `env` in a project never shows the server token.
 
 ## API
 
 All routes except `GET /health` need `Authorization: Bearer <token>`.
 CORS is `*` with the `Authorization` header allowed, so the web app can
-call it cross-origin. Bodies are JSON; request body cap 2 MB, file read
+call it cross-origin. Bodies are JSON; request body cap 8 MB, file read
 cap 1 MB, exec/git output cap 200 KB (`truncated: true` when hit), exec
 timeout default 30 s, cap 120 s.
 
@@ -146,7 +156,22 @@ demand, and paths cannot escape that sub-directory).
 | `GET /files` | `?projectId=&employeeId=&path=.` | Directory listing `{entries:[{name,type,size,modifiedAt}]}` |
 | `GET /file` | `?projectId=&employeeId=&path=` | `{content, size}` (413 over 1 MB) |
 | `PUT /file` | `{projectId, employeeId?, path, content}` | Writes file, creating parent folders |
-| `POST /git` | `{projectId, employeeId?, action, url?, message?}` | `action`: `clone` (https/ssh/git@ URL, into the empty scoped dir), `status`, `diff`, `commit` (add -A + commit). Run via `execFile`, no shell. |
+| `POST /git` | `{projectId, employeeId?, action, url?, message?, githubToken?}` | `action`: `clone` (https/ssh/git@ URL, into the empty scoped dir), `status`, `diff`, `commit` (add -A + commit), `push`, `pull` (`origin HEAD`, fast-forward only). `githubToken` is used only when the URL / `origin` is `https://github.com/…`; it is sent as a one-off header, never written to git config, and scrubbed from output. Run via `execFile`, no shell, repo hooks and fsmonitor disabled. |
+| `POST /github/clone` | `{cloneUrl, projectId, token?}` | Clones an `https://github.com/` repo (private with `token`) into a new project, same container rules as `POST /projects` |
+| `POST /runs` | `{userText, agentId, agents[], system?, history?, threadId?, projectId?, githubToken?, connectedRepo?}` | Starts a backend run on the VM (work continues with the browser closed). Keys are stored AES-256-GCM encrypted in `runs/`, never returned (`apiKey: "masked (set)"`). |
+| `GET /runs/active` | — | Active runs plus the 5 most recent |
+| `GET /runs/:id` | `?since=<seq>` | Run state and events after `since` |
+| `GET /runs/:id/stream` | `?since=<seq>` | Server-sent events: catch-up, then live deltas; closes when the run ends |
+| `POST /runs/:id/control` | `{action: pause\|resume\|cancel\|steer, text?}` | Intervention. Cancel aborts in-flight provider calls; a steer goes to the Leader's next round |
+| `GET /metrics` | `?history=360` | Live CPU/RAM/disk/network/GPU/containers/processes + history + summary |
+| `GET /logs/summary` | — | Averages/peaks and work-speed summary |
+| `GET /logs/download` | — | Full text log (overview + metrics history + events) |
+| `POST /stats/reset` | — | Starts a new measurement window (nothing deleted) |
+| `POST /speedtest/disk` | — | 64 MB write/read test in the data dir |
+| `POST /speedtest/network` | — | Download/upload test against `speed.cloudflare.com` |
+| `GET /export` | — | Portable bundle (runs, projects, metrics, events). No keys; messages are scrubbed of known keys and key-like text |
+| `POST /import` | export bundle | Imports runs from another server (keys must be re-entered) |
+| `GET /ping` | — | `{ts, serverTime}` for latency checks |
 | `GET /events` | `?limit=100` | Recent event log (also appended to `events.log` in the root) |
 
 Project/Employee ids: `^[a-zA-Z0-9_-]{1,64}$`. Paths that escape the
@@ -195,6 +220,12 @@ curl -X DELETE $BASE/projects/shop-site -H "Authorization: Bearer $TOKEN"
   limits, only its folder mounted). **Folder mode has no isolation** —
   commands run as the `agents` user on the VM and can read other projects.
   `/info` and each project's `mode` tell you honestly which one you have.
+- **Git runs on the host** for every project (including Docker ones), as
+  the `agents` user. Hooks and fsmonitor are switched off, but repo-level
+  git config written by an agent (e.g. filter drivers) can still run code
+  on the host during a pull/checkout, while the GitHub token is in that
+  git process. Use a fine-grained GitHub token limited to the repos the
+  agents work on.
 - The `agents` user is in the `docker` group, which is effectively root on
   the VM. That is required to create project containers; it is one more
   reason the token and the security group matter.
