@@ -31,8 +31,11 @@ async function sha256Hex(text) {
   return [...new Uint8Array(buf)].map((b) =>
     b.toString(16).padStart(2, '0')).join('');
 }
-const KEY_FIELD = /^(api_?key|apikey|token|password|secret|authorization)$/i;
+const KEY_FIELD = /^(api_?key|apikey|token|password|secret|authorization|[a-z_]*(token|secret|password|api_?key))$/i;
+/* key-shaped values inside text (a key pasted into a chat) are masked too */
+const KEY_VALUE = /\b(sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16})\b/g;
 function scrub(value) {
+  if (typeof value === 'string') return value.replace(KEY_VALUE, '***');
   if (Array.isArray(value)) return value.map(scrub);
   if (value && typeof value === 'object') {
     const out = {};

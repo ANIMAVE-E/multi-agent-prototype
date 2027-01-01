@@ -22,16 +22,22 @@ and guarded by `tests/ui-lock.test.mjs`.
   only the normal default that it is orchestrator/leader, whatever API
   provider is added. Main prompt = that identity + access information only (100% of the
   website via `site_access`, raw keys masked). Tools: `give_task_to_agent`,
-  `create_employee`, `update_employee`, `site_access`. Employees get
+  `create_employee`, `update_employee`, `delete_employee`, `site_access`,
+  `plan_pipeline`/`run_pipeline`, `mcp_call`, `workspace_*`, `github`,
+  blackboard/peer messaging and `show_output`/`draw_diagram`/`draw_chart`.
+  Employees get
   identity/leader/persona/context/access info and `use_chatbot` (bridge
   server when set; honest unavailable otherwise, never fake replies).
 - Voice call with Main: top-right talk pill, only call+mute in pill, white
   call button rotated down = disconnect, shrink to bare icon, live typing,
   Hinglish adaptive endpointing, chat usable during call.
-- Persistence: localStorage (agents, keys on device only, chats, picker
-  models, test results, Monitor stats, current section).
+- Persistence: localStorage (agents, keys, chats, picker models, test
+  results, Monitor stats, current section). Keys leave the device only to
+  the configured provider and, when a workspace VM is connected, to that VM
+  for backend runs (encrypted at rest there). Optional chat sync sends
+  chats (key-like text masked) to the user's own Cloudflare Worker.
 
-## Android app (`app/`, React + Capacitor)
+## Android app (separate repo: ANIMAVE-E/multi-agent, React + Capacitor)
 Standalone APK (`in.neotech.multiagent`) bundling the exact website UI
 (React UMD bundled locally for offline UI; OTA banner is a React component).
 Native plugins (`app/android-native/`):
@@ -52,7 +58,9 @@ keeping data.
 ## Known limits
 - Chatbot bridge must run on a small always-on machine (or owner API key);
   until then Employee chatbot work is honestly 0/unavailable.
-- Agents have no coding workspace/files/terminal yet.
+- Without a connected workspace server, agents have no files/terminal;
+  with one (`workspace-server/`) they get project folders (Docker
+  containers when available), exec, files, git and backend runs.
 - Voice reply TTS starts after the full model reply (no streaming yet);
   main lag is model thinking time.
 
@@ -66,7 +74,25 @@ versioned config changes; Dealer/Checker advisory, Guard warn-only by
 default (pause only explicit); universal MCP router with Leader tool
 scoping and disconnect = interrupted/unknown, no silent retry; versioned
 artifact bundles with fork/diff; shared blackboard + peer messaging;
-provider backoff only for 429/503/network, secrets masked/never logged;
+provider backoff only for 429/503/network/empty reply (max 2, Retry-After
+capped 10 s, quota-exhausted 429s not retried), secrets masked/never logged;
 forkable runs, explicit archive, no auto-prune; sync by sequence-ID
-export/import with live/stale state. AWS workspace is a separate final
-phase: thin contract/seams ready, workspace honestly unavailable until then.
+export/import with live/stale state.
+
+## Workspace server + backend runs (`workspace-server/`)
+Zero-dependency Node server on the user's VM. Projects are folders
+(one Docker container each when available). Backend runs execute the
+Leader/Employee loop on the VM, so refresh/close does not stop work;
+the browser follows a run over SSE and can pause/cancel/steer it. Run
+state is checkpointed per tool round (only the top-level loop; every
+in-flight tool call of the round is recorded, so a restart answers each
+one as UNKNOWN). Steers go to the Leader's loop, never to an Employee
+round. Pipeline cards run in waves of at most `WORKSPACE_MAX_PARALLEL_AGENTS`.
+The GitHub token is used only for github.com remotes; agent commands and
+git never see the server's own token.
+
+## Chat sync (`cloudflare-chat/`)
+Cloudflare Worker + D1. Per-device token (SHA-256 stored). Newer-wins per
+chat (`updated_at`), stale pushes leave stored messages untouched, pull
+cursor is server time (`synced_at`). Chat ids come from a random
+per-device block so devices never collide on new chats.

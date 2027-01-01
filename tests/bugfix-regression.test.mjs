@@ -32,7 +32,9 @@ const freePort = () => new Promise((resolve) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* mock OpenAI-compatible provider */
-let cardStarted = false;
+let cardStarted = false, empStarted = false;
+const steerSeen = { leader: false, emp: false };
+const STEER = '[User steer during run]';
 const provider = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (c) => raw += c);
@@ -44,6 +46,25 @@ const provider = http.createServer((req, res) => {
       res.end(JSON.stringify({ choices: [{ message }], usage: {} }));
     };
     const firstUser = (msgs.find((m) => m.role === 'user') || {}).content || '';
+    const hasSteer = msgs.some((m) => typeof m.content === 'string' && m.content.includes(STEER));
+    if (body.model === 'emp') {
+      if (hasSteer) steerSeen.emp = true;
+      /* round 1 slow (steer is posted meanwhile), round 2 would see it if
+         the Employee loop took steers */
+      if (!msgs.some((m) => m.role === 'tool')) {
+        empStarted = true;
+        return setTimeout(() => reply({ role: 'assistant', content: null, tool_calls: [
+          { id: 'e1', type: 'function', function: { name: 'blackboard_read', arguments: '{}' } }] }), 1200);
+      }
+      return reply({ role: 'assistant', content: 'emp done' });
+    }
+    if (body.model === 'steer-leader') {
+      if (hasSteer) steerSeen.leader = true;
+      if (!msgs.some((m) => m.role === 'tool')) return reply({ role: 'assistant', content: null,
+        tool_calls: [{ id: 'g1', type: 'function', function: { name: 'give_task_to_agent',
+          arguments: JSON.stringify({ agent: 'Emp', task: 'do it' }) } }] });
+      return reply({ role: 'assistant', content: 'leader done' });
+    }
     if (firstUser === 'CARD TASK') {
       /* card round 1: a tool call (old code then saved the card's messages
          over the run checkpoint); round 2: slow reply, checkpoint read meanwhile */
@@ -135,6 +156,40 @@ try {
     JSON.stringify(savedToolIds));
   check('no in-flight left after finish', !saved.inFlight);
 
+  /* steer goes to the Leader, not the Employee running inside a delegation */
+  const team = [
+    { id: 1, name: 'Main Agent', leader: true, provider: 'Custom',
+      baseUrl: `http://127.0.0.1:${providerPort}/v1`, apiKey: 'sk-test-key-0123456789',
+      kind: 'openai', model: 'steer-leader', effort: 'Low' },
+    { id: 2, name: 'Emp', leader: false, provider: 'Custom',
+      baseUrl: `http://127.0.0.1:${providerPort}/v1`, apiKey: 'sk-test-key-0123456789',
+      kind: 'openai', model: 'emp', effort: 'Low' }];
+  r = await req('POST', '/runs', { userText: 'steer test', agentId: 1, agents: team });
+  const steerRun = r.json.run.id;
+  for (let i = 0; i < 40 && !empStarted; i++) await sleep(100);
+  await req('POST', `/runs/${steerRun}/control`, { action: 'steer', text: 'use Python' });
+  let sr = null;
+  for (let i = 0; i < 60; i++) {
+    await sleep(150);
+    sr = (await req('GET', `/runs/${steerRun}?since=0`)).json.run;
+    if (['done', 'failed'].includes(sr.status)) break;
+  }
+  check('steer run finished', sr && sr.status === 'done', sr && (sr.status + ' ' + (sr.error || '')));
+  check('steer reaches the Leader', steerSeen.leader);
+  check('Employee loop does not take the steer', !steerSeen.emp);
+
+  /* server secrets never reach agent commands; export scrubs messages */
+  r = await req('POST', '/projects', { id: 'envp' });
+  r = await req('POST', '/exec', { projectId: 'envp', command: 'env' });
+  check('exec env has no WORKSPACE_TOKEN', r.json && r.json.exitCode === 0
+    && !r.json.stdout.includes(TOKEN) && !/WORKSPACE_TOKEN/.test(r.json.stdout));
+  const leakKey = 'sk-leaked-in-message-0123456789abcdef';
+  r = await req('POST', '/runs', { userText: 'my key is ' + leakKey, agentId: 1,
+    agents: [Object.assign({}, team[0], { apiKey: leakKey, model: 'pipe-leader' })] });
+  await sleep(800);
+  r = await req('GET', '/export');
+  check('export has no key from messages', r.status === 200 && !r.text.includes(leakKey));
+
   /* GitHub token scoping */
   r = await req('POST', '/projects', { id: 'gt' });
   check('project created', r.status === 201 || r.status === 200);
@@ -181,6 +236,14 @@ check('max_tokens rename only for openai kind', html.includes("if(ep.kind==='ope
 check('sync keeps edits made during a sync', html.includes('syncAgain=true'));
 check('backend run sends attachment text', html.includes('userText:runText'));
 check('commit_file reads sha from target branch', html.includes("'?ref='+encodeURIComponent(args.branch)"));
+check('web steers only to the top-level loop', html.includes('function drainSteers(){if(!topLoop)return;'));
+check('MCP disconnect only on transport failure', html.includes('^MCP \\w+ failed \\(|^No MCP server |^MCP server ".*" disabled'));
+check('quota 429 not retried', html.includes('if(err.noRetry)return {retry:false'));
+check('chat ids unique per device', html.includes('function newChatId()') && !html.includes('id:nextChatId++'));
+check('MCP sessions closed after use', html.includes('function mcpWithSession(') && html.includes('ctrl.close=function'));
+check('chat sync masks keys in messages', html.includes('content:csScrub(m.content)'));
+check('delegation test answers every tool call', html.includes('calls.map(function(c,i){'));
+check('activity + reply stay in the turn chat', html.includes('activeTurnThread') && html.includes('if(onTurnChat())addAgentMsg('));
 
 console.log(fail ? fail + ' FAIL' : 'ALL PASS');
 console.log(pass + ' PASS, ' + fail + ' FAIL');
