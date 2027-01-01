@@ -44,6 +44,18 @@ function scrub(value) {
   }
   return value;
 }
+/* Pull cursor uses the SERVER time a row last changed (synced_at), not the
+   client's edit time: a device that edited offline, or has a skewed clock,
+   would otherwise push rows older than another device's cursor and they
+   would never be pulled. Added in place on existing databases. */
+let schemaReady = false;
+async function ensureSchema(env) {
+  if (schemaReady) return;
+  try {
+    await env.DB.prepare('ALTER TABLE chats ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0').run();
+  } catch (_) { /* column already exists */ }
+  schemaReady = true;
+}
 async function deviceId(req, env) {
   const auth = req.headers.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
@@ -63,29 +75,38 @@ export default {
     if (url.pathname === '/health') return json(req, 200, { ok: true });
     const device = await deviceId(req, env);
     if (!device) return json(req, 401, { ok: false, error: 'bearer token required (min 24 chars)' });
+    await ensureSchema(env);
 
     if (req.method === 'POST' && url.pathname === '/sync/push') {
       let body;
       try { body = scrub(await req.json()); } catch (_) {
         return json(req, 400, { ok: false, error: 'invalid JSON' });
       }
-      const chats = Array.isArray(body.chats) ? body.chats.slice(0, 200) : [];
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return json(req, 400, { ok: false, error: 'body must be a JSON object' });
+      }
+      const chats = (Array.isArray(body.chats) ? body.chats.slice(0, 200) : [])
+        .filter((c) => c && typeof c === 'object' && c.id != null && c.id !== '');
       const deleted = Array.isArray(body.deleted) ? body.deleted.slice(0, 200) : [];
-      const artifacts = Array.isArray(body.artifacts) ? body.artifacts.slice(0, 500) : [];
+      const artifacts = (Array.isArray(body.artifacts) ? body.artifacts.slice(0, 500) : [])
+        .filter((a) => a && typeof a === 'object' && a.id != null && a.id !== '');
       const now = Date.now();
       for (const c of chats) {
         const chatId = String(c.id);
         const updated = Number(c.updated) || now;
-        await env.DB.prepare(
-          `INSERT INTO chats (device, chat_id, agent_id, title, created_at, updated_at, deleted)
-           VALUES (?, ?, ?, ?, ?, ?, 0)
+        const up = await env.DB.prepare(
+          `INSERT INTO chats (device, chat_id, agent_id, title, created_at, updated_at, deleted, synced_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?)
            ON CONFLICT(device, chat_id) DO UPDATE SET
              agent_id=excluded.agent_id, title=excluded.title,
-             updated_at=excluded.updated_at, deleted=0
+             updated_at=excluded.updated_at, deleted=0, synced_at=excluded.synced_at
            WHERE excluded.updated_at >= chats.updated_at`)
           .bind(device, chatId, Number(c.agentId) || 1,
             String(c.title || '').slice(0, 200),
-            Number(c.created) || now, updated).run();
+            Number(c.created) || now, updated, now).run();
+        /* stale copy (older than what is stored, e.g. a chat deleted or
+           edited on another device): keep the stored messages untouched */
+        if (up && up.meta && up.meta.changes === 0) continue;
         const msgs = Array.isArray(c.messages) ? c.messages.slice(0, 2000) : [];
         await env.DB.prepare('DELETE FROM messages WHERE device=? AND chat_id=?')
           .bind(device, chatId).run();
@@ -112,10 +133,11 @@ export default {
       }
       for (const id of deleted) {
         await env.DB.prepare(
-          `INSERT INTO chats (device, chat_id, agent_id, title, created_at, updated_at, deleted)
-           VALUES (?, ?, 1, '', ?, ?, 1)
-           ON CONFLICT(device, chat_id) DO UPDATE SET deleted=1, updated_at=excluded.updated_at`)
-          .bind(device, String(id), now, now).run();
+          `INSERT INTO chats (device, chat_id, agent_id, title, created_at, updated_at, deleted, synced_at)
+           VALUES (?, ?, 1, '', ?, ?, 1, ?)
+           ON CONFLICT(device, chat_id) DO UPDATE SET deleted=1,
+             updated_at=excluded.updated_at, synced_at=excluded.synced_at`)
+          .bind(device, String(id), now, now, now).run();
         await env.DB.prepare('DELETE FROM messages WHERE device=? AND chat_id=?')
           .bind(device, String(id)).run();
         await env.DB.prepare('DELETE FROM activity WHERE device=? AND chat_id=?')
@@ -137,7 +159,7 @@ export default {
     if (req.method === 'GET' && url.pathname === '/sync/pull') {
       const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
       const chatRows = (await env.DB.prepare(
-        'SELECT * FROM chats WHERE device=? AND updated_at>=? ORDER BY updated_at')
+        'SELECT * FROM chats WHERE device=? AND synced_at>=? ORDER BY updated_at')
         .bind(device, since).all()).results || [];
       const chats = [];
       for (const c of chatRows) {

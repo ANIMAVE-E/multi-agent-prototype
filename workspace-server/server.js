@@ -396,6 +396,18 @@ async function cloneWithToken(dir, cloneUrl, token) {
   r.stderr = scrubSecret(r.stderr, token);
   return r;
 }
+/* The GitHub token is only ever sent to github.com: a clone/push/pull against
+   any other host (e.g. a repo URL a model was told to use) never sees it. */
+function isGithubHttpsUrl(u) { return /^https:\/\/github\.com\//i.test(String(u || '').trim()); }
+async function originIsGithub(dir) {
+  const r = await runGit(dir, ['remote', 'get-url', 'origin'], 10000);
+  return r.exitCode === 0 && isGithubHttpsUrl(r.stdout);
+}
+function tokenArgs(token) {
+  if (!token) return [];
+  const basic = Buffer.from('x-access-token:' + token).toString('base64');
+  return ['-c', 'http.extraHeader=AUTHORIZATION: basic ' + basic];
+}
 async function gitAction(dir, body) {
   const action = body.action;
   if (action === 'clone') {
@@ -407,7 +419,9 @@ async function gitAction(dir, body) {
     if (fs.readdirSync(dir).length > 0) {
       return { status: 409, error: 'target directory is not empty; clone into a fresh project or employee subdir' };
     }
-    const r = await runGit(dir, ['clone', '--depth', '1', '--', url, '.'], MAX_TIMEOUT_MS);
+    const token = body.githubToken && isGithubHttpsUrl(url) ? body.githubToken : null;
+    const r = await runGit(dir, tokenArgs(token).concat(['clone', '--depth', '1', '--', url, '.']), MAX_TIMEOUT_MS);
+    if (token) { r.stdout = scrubSecret(r.stdout, token); r.stderr = scrubSecret(r.stderr, token); }
     return { status: 200, result: r };
   }
   if (action === 'status') return { status: 200, result: await runGit(dir, ['status', '--porcelain=v1', '-b']) };
@@ -421,31 +435,14 @@ async function gitAction(dir, body) {
       '-c', 'user.email=agent@localhost', 'commit', '-m', message]);
     return { status: 200, result: r };
   }
-  if (action === 'pull') {
-    const args = [];
-    if (body.githubToken) {
-      const basic = Buffer.from('x-access-token:' + body.githubToken).toString('base64');
-      args.push('-c', 'http.extraHeader=AUTHORIZATION: basic ' + basic);
-    }
-    args.push('pull', '--ff-only', 'origin', 'HEAD');
+  if (action === 'pull' || action === 'push') {
+    const token = body.githubToken && await originIsGithub(dir) ? body.githubToken : null;
+    const args = tokenArgs(token).concat(action === 'pull'
+      ? ['pull', '--ff-only', 'origin', 'HEAD'] : ['push', 'origin', 'HEAD']);
     const r = await runGit(dir, args, MAX_TIMEOUT_MS);
-    if (body.githubToken) {
-      r.stdout = scrubSecret(r.stdout, body.githubToken);
-      r.stderr = scrubSecret(r.stderr, body.githubToken);
-    }
-    return { status: 200, result: r };
-  }
-  if (action === 'push') {
-    const args = [];
-    if (body.githubToken) {
-      const basic = Buffer.from('x-access-token:' + body.githubToken).toString('base64');
-      args.push('-c', 'http.extraHeader=AUTHORIZATION: basic ' + basic);
-    }
-    args.push('push', 'origin', 'HEAD');
-    const r = await runGit(dir, args, MAX_TIMEOUT_MS);
-    if (body.githubToken) {
-      r.stdout = scrubSecret(r.stdout, body.githubToken);
-      r.stderr = scrubSecret(r.stderr, body.githubToken);
+    if (token) {
+      r.stdout = scrubSecret(r.stdout, token);
+      r.stderr = scrubSecret(r.stderr, token);
     }
     return { status: 200, result: r };
   }
@@ -818,6 +815,11 @@ function runEvent(run, type, actor, detail, data) {
       ? (run.artifacts || []).find((a) => a.id === data.artifactId) || null : null,
     result: ['done','failed','cancelled'].includes(run.status) ? run.result : undefined,
     error: run.status === 'failed' ? run.error : undefined }));
+  if (subs && ['done', 'failed', 'cancelled'].includes(run.status)
+      && /^run_(finished|failed|cancelled)$/.test(type)) {
+    subs.forEach((res) => { try { res.end(); } catch (_) {} });
+    runSubscribers.delete(run.id);
+  }
   return ev;
 }
 function publicRun(run, since) {
@@ -992,7 +994,7 @@ const WS_TOOLS = [
       projectId: { type: 'string' }, employeeId: { type: 'string' }, path: { type: 'string' },
       content: { type: 'string' } }, required: ['action', 'projectId'] } },
   { name: 'workspace_git', description: 'Git inside a project: clone (url), status, diff, commit (message), push, pull (origin; uses connected GitHub token safely when present, token never stored in git config).',
-    params: { type: 'object', properties: { action: { type: 'string', enum: ['clone', 'status', 'diff', 'commit', 'push'] },
+    params: { type: 'object', properties: { action: { type: 'string', enum: ['clone', 'status', 'diff', 'commit', 'push', 'pull'] },
       projectId: { type: 'string' }, employeeId: { type: 'string' }, url: { type: 'string' },
       message: { type: 'string' } }, required: ['action', 'projectId'] } },
 ];
@@ -1406,6 +1408,10 @@ async function runTool(run, agent, t) {
 }
 async function agentLoop(run, agent, system, messages, tools, maxRounds) {
   const kind = providerEndpoint(agent).kind;
+  /* Only the run's own top-level loop is checkpointed into run.messages.
+     Pipeline cards run the Leader on a separate message list; saving that
+     over run.messages would lose the real conversation on resume. */
+  const top = messages === run.messages;
   for (let round = 0; ; round++) {
     const steers = await gateRun(run);
     if (run.cancelled) return 'Run cancelled by user intervention.';
@@ -1452,14 +1458,15 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
     run.usage[agent.name].tokIn += out.usage.tokIn || 0;
     run.usage[agent.name].tokOut += out.usage.tokOut || 0;
     if (!out.toolCalls.length || !withTools) {
-      if (agent.leader) { run.messages = messages; persistRun(run); }
+      if (top) persistRun(run);
       return out.text;
     }
     if (Array.isArray(out.assistant)) out.assistant.forEach((it) => messages.push(it));
     else messages.push(out.assistant);
-    if (agent.leader) { run.messages = messages; persistRun(run); }
+    /* every call of this round is in flight until all results are pushed:
+       a restart must answer each call id or the provider rejects the history */
+    if (top) { run.inFlight = out.toolCalls.map((t) => ({ id: t.id, name: t.name })); persistRun(run); }
     const results = await Promise.all(out.toolCalls.map(async (t) => {
-      if (agent.leader) { run.inFlight = { id: t.id, name: t.name }; persistRun(run); }
       const toolStarted = Date.now();
       const toolMeta = { tool: t.name, action: (t.args && t.args.action) || '',
         files: wlFilesFromArgs(t.name, t.args),
@@ -1477,8 +1484,6 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
           Object.assign({}, toolMeta, { durationMs: Date.now() - toolStarted,
             status: 'failed' }));
         return { id: t.id, content: 'Tool ' + t.name + ' failed: ' + (e.message || 'error') };
-      } finally {
-        if (agent.leader) { run.inFlight = null; persistRun(run); }
       }
     }));
     if (kind === 'anthropic') messages.push({ role: 'user', content: results.map((r) =>
@@ -1487,7 +1492,7 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
       messages.push({ type: 'function_call_output', call_id: r.id, output: r.content }));
     else results.forEach((r) =>
       messages.push({ role: 'tool', tool_call_id: r.id, content: r.content }));
-    if (agent.leader) { run.messages = messages; persistRun(run); }
+    if (top) { run.inFlight = null; persistRun(run); }
   }
 }
 async function executeRun(run, resumeNote) {
@@ -1528,18 +1533,21 @@ function loadRunsFromDisk() {
       runs.set(run.id, run);
       if (run.status === 'running' || run.status === 'queued') {
         /* server restarted mid-run: resume from checkpoint, in-flight unknown */
-        const leader = run.agents[0];
+        const leader = run.agents.find((a) => a.id === run.agentId) || run.agents[0];
         const kind = leader ? providerEndpoint(leader).kind : 'openai';
-        if (run.inFlight) {
-          const note = '[Workspace server restarted while tool "' + run.inFlight.name +
+        const open = Array.isArray(run.inFlight) ? run.inFlight
+          : (run.inFlight ? [run.inFlight] : []);
+        if (open.length) {
+          const note = (name) => '[Workspace server restarted while tool "' + name +
             '" was running. Its result is UNKNOWN — verify current state ' +
             '(workspace files/events) before repeating anything; do not redo ' +
             'work already done. Continue the original task.]';
-          if (kind === 'anthropic') run.messages.push({ role: 'user', content: [
-            { type: 'tool_result', tool_use_id: run.inFlight.id, content: note }] });
-          else if (kind === 'responses') run.messages.push(
-            { type: 'function_call_output', call_id: run.inFlight.id, output: note });
-          else run.messages.push({ role: 'tool', tool_call_id: run.inFlight.id, content: note });
+          if (kind === 'anthropic') run.messages.push({ role: 'user', content: open.map((c) =>
+            ({ type: 'tool_result', tool_use_id: c.id, content: note(c.name) })) });
+          else if (kind === 'responses') open.forEach((c) => run.messages.push(
+            { type: 'function_call_output', call_id: c.id, output: note(c.name) }));
+          else open.forEach((c) => run.messages.push(
+            { role: 'tool', tool_call_id: c.id, content: note(c.name) }));
           run.inFlight = null;
         } else {
           run.messages.push({ role: 'user', content: '[Workspace server restarted ' +
@@ -2063,5 +2071,13 @@ server.listen(PORT, HOST, () => {
   loadRunsFromDisk();
 });
 for (const sig of ['SIGTERM', 'SIGINT']) {
-  process.on(sig, () => server.close(() => process.exit(0)));
+  process.on(sig, () => {
+    /* live SSE streams never end on their own; close them so shutdown
+       (systemctl stop/restart) does not hang until SIGKILL */
+    runSubscribers.forEach((set) => set.forEach((res) => { try { res.end(); } catch (_) {} }));
+    runSubscribers.clear();
+    server.close(() => process.exit(0));
+    if (server.closeIdleConnections) server.closeIdleConnections();
+    setTimeout(() => process.exit(0), 5000).unref();
+  });
 }
