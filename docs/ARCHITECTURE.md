@@ -96,3 +96,40 @@ Cloudflare Worker + D1. Per-device token (SHA-256 stored). Newer-wins per
 chat (`updated_at`), stale pushes leave stored messages untouched, pull
 cursor is server time (`synced_at`). Chat ids come from a random
 per-device block so devices never collide on new chats.
+
+## What is real in code today (modules vs the diagram)
+The diagram (`docs/architecture.svg`) shows the target. This table is what the
+code does now. Every module is an optional tool the Leader may choose; none is
+forced on a small task.
+
+| Module | Real today | Not built yet |
+|---|---|---|
+| DAG Dealer & Splitter | `run_pipeline` / `plan_pipeline`: cards with `dependsOn`, independent cards run in parallel waves by capacity (`WORKSPACE_MAX_PARALLEL_AGENTS`). A whole plan goes in one call. A card also receives short summaries of the cards it depends on, so the Leader does not copy context into each task. | Critical-path ordering; contract packs are information only, not enforced. |
+| Guard & Smart Router | `routeWorker`: a card with no agent goes to the least busy employee of a matching role; when all are busy and capacity has room, one is created from the Leader's key (model/effort/role/persona from the card). `agent:"self"` keeps a card on the Leader. Browser-side Guard warns on cost/time. | Area lock, token/time circuit breaker, automatic fast-vs-power tiering by task. |
+| Employees Fast / Power / Specialist | Each employee has its own model, effort, role, persona, context; the Leader picks them per card. | Nothing picks the tier for the Leader automatically. |
+| Checker & Merger | `validate_project`: machine checks with no model tokens (JS/JSON/Python/shell syntax, HTML structure and inline scripts, CSS braces); returns only the failing files plus a path/size/sha digest. Optional per card (`check:true` with `projectId`): the server checks only the files that card's employee wrote (or the `paths` named) and the Leader sees a one-line verdict. | Schema/contract gates, automatic merge of conflicting edits. Files written through `exec` rather than `workspace_files` cannot be attributed to a card; the check then says it covered the whole project. |
+| Shared Context & Semantic Cache | Stable prompt prefix (volatile values removed from the system prompt, block summaries instead of a sliding window, Anthropic `cache_control`), shared project folder, stored long replies (`read_result`), re-read dedupe by sha. | Semantic (meaning-based) cache; no cache-saving percentage has been measured yet. |
+| Scoped Workspace & Tool Sandbox | One folder (and container when Docker is available) per project; `employeeId` sub-folders; path escape blocked; agent commands run without the server's secrets. | Per-task tool allow-lists (MCP tool scope exists on the web side). |
+| Closed-Loop Monitor & Rebalancer | `run_status` (who did what, cached vs uncached tokens, capacity) for agents; Monitor log with who-did-what %, repeated-check flags, cached tokens per model call; routing uses live load. | Automatic rebalancing of a stuck agent's work. |
+| Targeted Retry-Fix Loop | For a card with `check:true`: only the failing files go back to the same employee with the exact errors, 1 fix round by default (`checkRetries`, max 3), then pass/fail is reported. Provider retry is bounded (429/503/network/empty reply). | Escalation to a stronger model after failed fixes; re-dispatch of a card to a different employee. |
+
+### New module: Context Compactor & Result Store
+- **What it does:** keeps a long run's conversation small without losing work.
+  Old, bulky tool output (more than 1,500 characters, older than the newest 12
+  results) is cut to head and tail in one batch when at least 60,000 characters
+  have built up. Long Employee replies (over 2,500 characters) go to the
+  Leader as a short summary; the full text is stored and readable with
+  `read_result`.
+- **Where it connects:** inside every agent loop on the VM, between the
+  Scoped Workspace (tool results) and the provider call; it feeds Shared
+  Context (stored results) and the Monitor (`context_compacted` events,
+  `run_status`).
+- **Problem it solves:** full files and command output were resent on every
+  round (Problem 3), and the conversation start changed every round, so the
+  provider's prefix cache missed. Compaction happens in batches, so between
+  batches the start of the conversation stays byte-identical.
+- **Optional:** it changes what is resent, not what agents may do. An agent can
+  run a tool again, or pass `force:true` to read a file again, at any time.
+- **Not done yet:** the browser-side Leader (small tasks, no VM) only has the
+  block-summarised chat history, not tool-result compaction.
+

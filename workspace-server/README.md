@@ -177,6 +177,28 @@ demand, and paths cannot escape that sub-directory).
 Project/Employee ids: `^[a-zA-Z0-9_-]{1,64}$`. Paths that escape the
 scoped directory (including through symlinks) are rejected with 403.
 
+### Backend run tools (delegation and efficiency)
+
+Agents in a backend run get these in addition to `workspace_*`, `github` and
+the blackboard. They are information and access, not rules: nothing forces an
+agent to use them.
+
+| Tool | What it does |
+|---|---|
+| `run_pipeline` | A whole plan in one call: `cards[{id,title,task,dependsOn,agent?,role?,model?,effort?,persona?,context?}]`. Independent cards run in parallel waves by capacity. A card goes to the named employee (created from the Leader's key if it does not exist), or, with no agent, to the least busy employee of a matching role; one is created when all are busy and capacity has room. `agent:"self"` keeps a card on the Leader. A card also gets short summaries of the cards in its `dependsOn`. Optional per card: `check:true` + `projectId` (and `paths[]`, `employeeId`) runs `validate_project` on the files that card's employee wrote and sends only the failing files back to the same employee for `checkRetries` rounds (default 1, max 3); the Leader sees a one-line verdict. |
+| `validate_project` | Machine check, no model tokens: `.js/.mjs/.cjs` (`node --check`), `.json`, `.py`, `.sh`, HTML structure with inline scripts, CSS braces. Parse only, nothing is executed. Returns failing files with errors plus a path/size/sha digest. |
+| `run_status` | Per agent: calls, tool calls, tokens in/out, cached vs uncached input, active tasks; leader vs employee split; re-reads avoided; capacity. |
+| `read_result` | Opens the rest of a long Employee reply (shown to the Leader as a short summary when over 2,500 characters). |
+| `workspace_files` `read` | A file unchanged since the agent last read or wrote it returns a short note with its sha instead of the content; `force:true` returns it anyway. |
+
+Context stays small by design: old tool output over 1,500 characters is cut to
+head and tail in one batch once 60,000 characters have built up (the newest 12
+results always stay whole), and a `context_compacted` event is logged. The
+system prompt keeps everything run-specific at the end, so the part before it
+is identical from run to run. Anthropic requests mark the system prompt, the
+last tool definition and the newest message with `cache_control`. Token
+counts are normalised so `uncached = tokIn - tokCached` for every provider.
+
 ### curl examples
 
 ```bash

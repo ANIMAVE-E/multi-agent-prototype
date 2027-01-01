@@ -3374,7 +3374,12 @@ function mainSystemPrompt(voiceCall){
       }).join('\n')
     : 'No employees exist yet.');
   if(own)lines.push('Your key — '+own);
-  if(typeof archManifest==='function')lines.push('Manifest (function/access information): '+JSON.stringify(archManifest()));
+  /* The system prompt is the start of every provider request, so it must stay
+     byte-identical between turns or the provider's prefix cache misses for the
+     whole conversation after it. Only stable facts go here; live values
+     (queue, counters, health, last tests) are read with site_access. */
+  if(typeof archManifestStable==='function')lines.push('Manifest (function/access information): '+JSON.stringify(archManifestStable()));
+  else if(typeof archManifest==='function')lines.push('Manifest (function/access information): '+JSON.stringify(archManifest()));
   if(voiceCall){lines.push('Access information: this turn arrived by voice call with the user, and your reply will be spoken aloud to them; the full reply also appears in this chat. The user speaks Hinglish, sometimes slowly or in fragments, and speech recognition may garble words — the recent chat above is the context for what they mean, English technical terms in their speech are intentional, and their exact intent is what matters.');
     if(typeof voiceAltsForNext!=='undefined'&&voiceAltsForNext.length)lines.push('Speech recognition also heard these alternatives for the latest voice turn: '+voiceAltsForNext.map(function(a){return '"'+a+'"';}).join(' / ')+'.');}
   return lines.join('\n');
@@ -3500,20 +3505,55 @@ function compactHistory(messages,keep){
     if(c.length>8000)c=c.slice(0,4000)+'\n…[trimmed for context; full text stays in chat/file]…\n'+c.slice(-2000);
     return {role:m.role,content:c};};
   if(msgs.length<=keep)return msgs.map(trim);
-  var old=msgs.slice(0,msgs.length-keep);
+  /* Summarise in fixed blocks: the cut only advances every `step` messages,
+     so the summary line and everything after it stay byte-identical between
+     turns (the provider's prefix cache keeps hitting) instead of changing on
+     every message. Between advances the window grows from keep to keep+step-1. */
+  var step=Math.max(4,Math.floor(keep/2));
+  var cut=Math.floor((msgs.length-keep)/step)*step;
+  if(cut<=0)return msgs.map(trim);
+  var old=msgs.slice(0,cut);
+  var per=Math.max(60,Math.min(160,Math.floor(3200/old.length)));
   var summary=old.map(function(m){
-    return m.role+': '+String(m.content||'').replace(/\s+/g,' ').slice(0,160);})
-    .join('\n').slice(0,2400);
+    return m.role+': '+String(m.content||'').replace(/\s+/g,' ').slice(0,per);})
+    .join('\n').slice(0,3600);
   return [{role:'user',content:'[Earlier conversation summary]\n'+summary}]
-    .concat(msgs.slice(-keep).map(trim));}
+    .concat(msgs.slice(cut).map(trim));}
 window.__compactHistory=compactHistory;
-function usageOf(json){
+/* tokIn is always the FULL prompt, so uncached = tokIn - tokCached for every
+   provider. Anthropic reports input_tokens WITHOUT the cached part (cache read
+   and cache write are separate); the others include it. */
+function usageOf(json,kind){
   var u=(json&&json.usage)||{},g=(json&&json.usageMetadata)||{};
   var cached=Number((u.prompt_tokens_details&&u.prompt_tokens_details.cached_tokens)
-    ||u.cache_read_input_tokens||u.cached_tokens||g.cachedContentTokenCount)||0;
-  return {tokIn:Number(u.prompt_tokens||u.input_tokens||g.promptTokenCount)||0,
-          tokCached:cached,
+    ||(u.input_tokens_details&&u.input_tokens_details.cached_tokens)
+    ||u.cache_read_input_tokens||u.cached_tokens||u.prompt_cache_hit_tokens
+    ||g.cachedContentTokenCount)||0;
+  var base=Number(u.prompt_tokens||u.input_tokens||g.promptTokenCount)||0;
+  var tokIn=kind==='anthropic'?base+cached+(Number(u.cache_creation_input_tokens)||0):base;
+  return {tokIn:tokIn,tokCached:Math.min(cached,tokIn||cached),
           tokOut:Number(u.completion_tokens||u.output_tokens||g.candidatesTokenCount)||0};
+}
+/* Anthropic only caches what is marked. Mark the stable prefix (system, last
+   tool definition) and the newest message on a request-time copy, so the
+   stored chat history never accumulates markers (max 4 per request). */
+function anthropicCached(system,messages,tools){
+  var mark={type:'ephemeral'};
+  var sys=[{type:'text',text:String(system||''),cache_control:mark}];
+  var msgs=messages.slice();
+  var last=msgs[msgs.length-1];
+  if(last&&last.role){
+    if(typeof last.content==='string'){
+      msgs[msgs.length-1]=Object.assign({},last,{content:[{type:'text',text:last.content,cache_control:mark}]});
+    }else if(Array.isArray(last.content)){
+      var blocks=last.content.slice();
+      for(var i=blocks.length-1;i>=0;i--){
+        if(blocks[i]&&/^(text|tool_result|tool_use|image)$/.test(blocks[i].type)){
+          blocks[i]=Object.assign({},blocks[i],{cache_control:mark});break;}}
+      msgs[msgs.length-1]=Object.assign({},last,{content:blocks});}}
+  var defs=(tools||[]).map(function(t,i,a){
+    return i===a.length-1?Object.assign({},t,{cache_control:mark}):t;});
+  return {system:sys,messages:msgs,tools:defs};
 }
 
 /* ---------- attachments: read/seen by Main + Employees ---------- */
@@ -3626,6 +3666,10 @@ function callModel(agent,system,messages,withTool,opts){
       body.tools=opts.historyTools.map(function(t){return {name:t.name,description:t.description,input_schema:t.params};});
       body.tool_choice={type:'none'};
     }
+    /* cache the stable prefix (not for the tiny ping/test probes) */
+    if(!(opts&&opts.maxTokens)){
+      var cm=anthropicCached(system,messages,body.tools);
+      body.system=cm.system;body.messages=cm.messages;if(body.tools)body.tools=cm.tools;}
   }else{
     body={model:agent.model,messages:[{role:'system',content:system}].concat(messages)};
     /* Minimal calls (model test / ping) MUST cap output: without
@@ -3679,7 +3723,7 @@ function callModel(agent,system,messages,withTool,opts){
             toolCalls:items.filter(function(it){return it&&it.type==='function_call';})
               .map(function(it){var args={};try{args=JSON.parse(it.arguments||'{}');}catch(e){}
                 return {id:it.call_id||it.id,name:it.name,args:args};}),
-            assistant:items,usage:usageOf(json)};
+            assistant:items,usage:usageOf(json,'responses')};
         }
         if(ep.kind==='anthropic'){
           var blocks=(json&&json.content)||[];
@@ -3687,7 +3731,7 @@ function callModel(agent,system,messages,withTool,opts){
             text:blocks.map(function(b){return b&&b.type==='text'?b.text:'';}).join('').trim(),
             toolCalls:blocks.filter(function(b){return b&&b.type==='tool_use';})
               .map(function(b){return {id:b.id,name:b.name,args:b.input||{}};}),
-            assistant:{role:'assistant',content:blocks},usage:usageOf(json)};
+            assistant:{role:'assistant',content:blocks},usage:usageOf(json,'anthropic')};
         }
         var msg=(json&&json.choices&&json.choices[0]&&json.choices[0].message)||{};
         var c=msg.content;
@@ -3697,7 +3741,7 @@ function callModel(agent,system,messages,withTool,opts){
           toolCalls:(msg.tool_calls||[]).map(function(t){
             var args={};try{args=JSON.parse(t.function.arguments||'{}');}catch(e){}
             return {id:t.id,name:t.function&&t.function.name,args:args};}),
-          assistant:msg,usage:usageOf(json)};
+          assistant:msg,usage:usageOf(json,'openai')};
       });
     });
   }
@@ -10250,7 +10294,7 @@ function wlNormalize(events){
       argsSummary:meta.argsSummary||wlArgsSummary(tool,args),
       files:files,runId:runId||'',runLabel:runId?runLabels[runId]:'Earlier / no run recorded',
       durationMs:Number(meta.durationMs)||0,
-      tokIn:Number(meta.tokIn)||0,tokOut:Number(meta.tokOut)||0,
+      tokIn:Number(meta.tokIn)||0,tokCached:Number(meta.tokCached)||0,tokOut:Number(meta.tokOut)||0,
       model:meta.model||'',provider:meta.provider||'',effort:meta.effort||'',
       status:meta.status||'',test:!!meta.test,
       source:/^backend_/.test(type)||String(runId||'').indexOf('backend:')===0?'VM backend':'browser',
@@ -10290,10 +10334,10 @@ function wlWhoDidWhat(entries){
   var by={},tot={steps:0,tokens:0,ms:0};
   entries.forEach(function(e){
     if(e.test)return;
-    var a=by[e.actor]||(by[e.actor]={actor:e.actor,steps:0,tokens:0,ms:0,
+    var a=by[e.actor]||(by[e.actor]={actor:e.actor,steps:0,tokens:0,cached:0,ms:0,
       files:{},repeats:0,tools:{}});
     if(wlIsStep(e)){a.steps++;tot.steps++;}
-    if(e.baseType==='model_call'){a.tokens+=e.tokIn+e.tokOut;tot.tokens+=e.tokIn+e.tokOut;}
+    if(e.baseType==='model_call'){a.tokens+=e.tokIn+e.tokOut;tot.tokens+=e.tokIn+e.tokOut;a.cached+=e.tokCached||0;}
     if(e.baseType==='model_call'||e.baseType==='tool_done'){a.ms+=e.durationMs;tot.ms+=e.durationMs;}
     e.files.forEach(function(f){a.files[f]=1;});
     if(e.repeat)a.repeats++;
@@ -10302,7 +10346,7 @@ function wlWhoDidWhat(entries){
   return Object.keys(by).map(function(k){var a=by[k];
     return {actor:a.actor,steps:a.steps,
       stepsPct:tot.steps?Math.round(a.steps/tot.steps*100):0,
-      tokens:a.tokens,tokensPct:tot.tokens?Math.round(a.tokens/tot.tokens*100):0,
+      tokens:a.tokens,cached:a.cached,tokensPct:tot.tokens?Math.round(a.tokens/tot.tokens*100):0,
       ms:a.ms,msPct:tot.ms?Math.round(a.ms/tot.ms*100):0,
       files:Object.keys(a.files),repeats:a.repeats,tools:a.tools};})
     .sort(function(x,y){return y.steps-x.steps||y.tokens-x.tokens;});
@@ -11139,6 +11183,20 @@ window.addEventListener('offline',function(){
 /* globals for direct edits in earlier scripts + tests/console */
 window.appendEvent=appendEvent;
 window.archManifest=manifest;
+function manifestStable(){
+  var m=manifest();
+  var ws=m.workspace||{};
+  return {
+    agents:(m.agents||[]).map(function(a){return {name:a.name,leader:a.leader,role:a.role,
+      model:a.model,effort:a.effort,provider:a.provider,connected:a.connected};}),
+    leaderTools:m.leaderTools,employeeTools:m.employeeTools,
+    mcpServers:(m.mcpServers||[]).map(function(x){return {name:x.name,enabled:x.enabled,
+      transport:x.transport,tools:x.tools};}),
+    guardMode:m.guardMode,checkerMode:m.checkerMode,
+    workspace:{available:!!ws.available,configured:!!ws.configured,host:ws.host||null,info:ws.info||''},
+    bridge:{configured:!!(m.bridge&&m.bridge.configured)},
+    live:'Values that change every turn (capacity and queue, active runs, event counts, sync state, artifact and blackboard counts, MCP and workspace health, last test results, bridge errors) are not repeated here, so this prompt stays identical between turns and the provider cache keeps hitting. Read them any time with site_access action state or manifest.'};}
+window.archManifestStable=manifestStable;
 window.archStartRun=startRun;
 window.archFinishRun=finishRun;
 window.archGate=gate;
@@ -11837,7 +11895,7 @@ function backendEventLine(ev,thinking,state){
     &&['tool_call','tool_done','model_call','delegation','delegation_done',
        'delegation_failed','employee_created','employee_updated',
        'employee_deleted','blackboard','peer_message','show_output',
-       'pipeline_planned','pipeline_card','run_started','run_resumed',
+       'pipeline_planned','pipeline_card','pipeline_check','context_compacted','run_started','run_resumed',
        'run_finished','run_failed','run_cancelled','intervention']
        .indexOf(ev.type)>=0){
     var dup=false;
@@ -12025,8 +12083,10 @@ function startBackendRun(userText,isRetry,agent,onReply,attachments){
     saveState();renderDrawer();}
   var thinking=addAgentMsg('',{thinking:true},leader);
   chatBusy=true;syncComposer();renderBackendPill();
-  var history=hist.slice(0,-1).slice(-20).map(function(m){
-    return {role:m.role,content:String(m.content||'')};});
+  /* stable block summary (not a sliding window): the conversation start stays
+     identical from one run to the next, so the provider cache keeps hitting */
+  var history=compactHistory(hist.slice(0,-1).map(function(m){
+    return {role:m.role,content:String(m.content||'')};}),20);
   var system=leader.leader?mainSystemPrompt(false):agentSystemPrompt(leader);
   /* the saved user turn carries the attached file text; history drops that
      turn, so send it as userText or the VM run never sees the attachments */
@@ -12065,11 +12125,15 @@ function startBackendRun(userText,isRetry,agent,onReply,attachments){
 function isSmallTask(text){
   var t=String(text||'').trim().toLowerCase();
   if(!t||t.length>600)return false;
-  if(/\b(repo|repository|codebase|employees|delegate|vm|backend|workspace|project|multi|full app|entire|complete system)\b/.test(t))return false;
-  return /^(hi|hello|hey|thanks|ok)\b/.test(t)
-    ||/\b(what|why|how|explain|meaning|difference)\b/.test(t)
-    ||/\b(make|build|create|write|design)\b[^.]{0,60}\b(single|one|simple|small)? ?(web ?page|landing page|html file|page|card|poster|diagram|chart|table|function|script)\b/.test(t)
-    ||t.length<160;}
+  /* needs a workspace or a team: never small, whatever its length */
+  if(/\b(repo|repository|codebase|employees?|delegate|delegation|vm|backend|workspace|project|multi|full app|entire|complete system|spawn|pipeline|in parallel|full stack|full-stack)\b/.test(t))return false;
+  /* a work order for something real (app, site, api, game...) is not small
+     just because it is typed in one short line; length alone proves nothing */
+  if(/\b(build|create|make|develop|implement|code|program|deploy|fix|debug|refactor|generate|set ?up|migrate|convert|scrape|automate)\b[^.]{0,80}\b(web ?site|app|application|api|server|bot|game|dashboard|platform|system|backend|frontend|front-end|back-end|e-?commerce|online store|marketplace|portfolio|software|database|crm|saas|extension|plugin|scraper|multi-?page|login|auth(entication)?|payment|cart)\b/.test(t))return false;
+  return /^(hi+|hello|hey|yo|namaste|thanks|thank you|ok|okay|bye)\b/.test(t)
+    ||/^(what|why|how|when|who|where|which|explain|define|tell me|meaning|difference)\b/.test(t)
+    ||/\b(make|build|create|write|design)\b[^.]{0,60}\b(single|one|simple|small|tiny|quick)? ?(web ?page|landing page|html file|page|card|poster|diagram|chart|table|function|script)\b/.test(t)
+    ||t.length<120;}
 window.__isSmallTask=isSmallTask;
 function needsBackendRun(text){
   var t=String(text||'').trim().toLowerCase();
