@@ -176,3 +176,11 @@ Every time we added strict instructions, the system got worse (see Problem 3). E
 | 9 | Monitor evidence loop: who-did-what, repeated checks, cache % | Tune by data, not guess |
 
 **Success looks like:** you give one big task, Leader spawns the right Employees in waves, they do ~90% of the work in parallel with cheap cached tokens and one final check, Monitor proves it, and you get one clean report with preview — fast, honest, and cheap.
+
+---
+
+## 6. Architecture modules are not a closed list
+
+Current modules: DAG Dealer & Splitter (DAG = Directed Acyclic Graph), Guard & Smart Router, Employee Fast/Power/Specialist, Checker & Merger, Shared Context & Semantic Cache, Scoped Workspace & Tool Sandbox, Closed-Loop Monitor & Rebalancer, Targeted Retry-Fix Loop.
+
+If a needed module does not exist yet, the agent working on this project should propose and add it — with its name, purpose, where it connects in the flow, and the problem it solves. New modules stay optional Leader tools, never guardrails, never forced on small tasks. Diagram and docs update with the code.

@@ -59,3 +59,7 @@ Backend architecture modules (from my core diagram — use these names and this 
 Flow: You → Main Leader → DAG Dealer & Splitter → Guard & Smart Router → Employees (parallel waves) → Checker & Merger → Main Final → Final Result, with Shared Context & Semantic Cache, Scoped Workspace & Tool Sandbox, Closed-Loop Monitor & Rebalancer and Targeted Retry-Fix Loop supporting every step.
 
 If any module is missing, weak, or only named but not really working in code, make it real — but keep every module optional for the Leader to choose, never a forced pipeline for small tasks.
+
+Adding new architecture modules:
+
+The modules above are the current architecture, not a closed list. If you see a missing piece — something the architecture does not have yet that would make delegation, checking, caching, routing, monitoring or recovery better — propose it and add it as a new module. For every new module, tell me: its name, what it does, where it connects in the flow, and what problem it solves. Keep it an optional tool the Leader may choose, never a guardrail, and never force it on small tasks. Update the architecture diagram/docs when you add one, so the diagram and the code always match.
