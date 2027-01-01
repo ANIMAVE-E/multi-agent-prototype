@@ -96,3 +96,40 @@ Cloudflare Worker + D1. Per-device token (SHA-256 stored). Newer-wins per
 chat (`updated_at`), stale pushes leave stored messages untouched, pull
 cursor is server time (`synced_at`). Chat ids come from a random
 per-device block so devices never collide on new chats.
+
+## What is real in code today (modules vs the diagram)
+The diagram (`docs/architecture.svg`) shows the target. This table is what the
+code does now. Every module is an optional tool the Leader may choose; none is
+forced on a small task.
+
+| Module | Real today | Not built yet |
+|---|---|---|
+| DAG Dealer & Splitter | `run_pipeline` / `plan_pipeline`: cards with `dependsOn`, independent cards run in parallel waves by capacity (`WORKSPACE_MAX_PARALLEL_AGENTS`). A whole plan goes in one call. | Critical-path ordering; contract packs are information only, not enforced. |
+| Guard & Smart Router | `routeWorker`: a card with no agent goes to the least busy employee of a matching role; when all are busy and capacity has room, one is created from the Leader's key (model/effort/role/persona from the card). `agent:"self"` keeps a card on the Leader. Browser-side Guard warns on cost/time. | Area lock, token/time circuit breaker, automatic fast-vs-power tiering by task. |
+| Employees Fast / Power / Specialist | Each employee has its own model, effort, role, persona, context; the Leader picks them per card. | Nothing picks the tier for the Leader automatically. |
+| Checker & Merger | `validate_project`: machine checks with no model tokens (JS/JSON/Python/shell syntax, HTML structure and inline scripts, CSS braces); returns only the failing files plus a path/size/sha digest. | Schema/contract gates, automatic merge of conflicting edits. |
+| Shared Context & Semantic Cache | Stable prompt prefix (volatile values removed from the system prompt, block summaries instead of a sliding window, Anthropic `cache_control`), shared project folder, stored long replies (`read_result`), re-read dedupe by sha. | Semantic (meaning-based) cache; no cache-saving percentage has been measured yet. |
+| Scoped Workspace & Tool Sandbox | One folder (and container when Docker is available) per project; `employeeId` sub-folders; path escape blocked; agent commands run without the server's secrets. | Per-task tool allow-lists (MCP tool scope exists on the web side). |
+| Closed-Loop Monitor & Rebalancer | `run_status` (who did what, cached vs uncached tokens, capacity) for agents; Monitor log with who-did-what %, repeated-check flags, cached tokens per model call; routing uses live load. | Automatic rebalancing of a stuck agent's work. |
+| Targeted Retry-Fix Loop | `validate_project` names exactly the failed files, so only those go back to an employee. Provider retry is bounded (429/503/network/empty reply). | Automatic re-dispatch of failed cards. |
+
+### New module: Context Compactor (and Result Store)
+- **What it does:** keeps a long run's conversation small without losing work.
+  Old, bulky tool output (more than 1,500 characters, older than the newest 12
+  results) is cut to head and tail in one batch when at least 60,000 characters
+  have built up. Long Employee replies (over 2,500 characters) go to the
+  Leader as a short summary; the full text is stored and readable with
+  `read_result`.
+- **Where it connects:** inside every agent loop on the VM, between the
+  Scoped Workspace (tool results) and the provider call; it feeds Shared
+  Context (stored results) and the Monitor (`context_compacted` events,
+  `run_status`).
+- **Problem it solves:** full files and command output were resent on every
+  round (Problem 3), and the conversation start changed every round, so the
+  provider's prefix cache missed. Compaction happens in batches, so between
+  batches the start of the conversation stays byte-identical.
+- **Optional:** it changes what is resent, not what agents may do. An agent can
+  run a tool again, or pass `force:true` to read a file again, at any time.
+- **Not done yet:** the browser-side Leader (small tasks, no VM) only has the
+  block-summarised chat history, not tool-result compaction.
+

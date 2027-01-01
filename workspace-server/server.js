@@ -33,6 +33,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const vm = require('node:vm');
 const { spawn, execFile } = require('node:child_process');
 
 const TOKEN = process.env.WORKSPACE_TOKEN || '';
@@ -890,12 +891,46 @@ function providerEndpoint(agent) {
     headers: { 'Content-Type': 'application/json',
       Authorization: 'Bearer ' + agent.apiKey } };
 }
-function usageOf(json) {
+/* tokIn is always the FULL prompt size, so uncached = tokIn - tokCached for
+   every provider. Anthropic reports input_tokens WITHOUT the cached part
+   (cache_read / cache_creation are separate), the others include it. */
+function usageOf(json, kind) {
   const u = (json && (json.usage || json.usageMetadata)) || {};
-  return { tokCached: (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens)
-      || u.cache_read_input_tokens || u.cached_tokens || u.cachedContentTokenCount || 0,
-    tokIn: u.input_tokens || u.prompt_tokens || u.promptTokenCount || 0,
+  const cacheRead = (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens)
+    || (u.input_tokens_details && u.input_tokens_details.cached_tokens)
+    || u.cache_read_input_tokens || u.cached_tokens || u.prompt_cache_hit_tokens
+    || u.cachedContentTokenCount || 0;
+  const base = u.input_tokens || u.prompt_tokens || u.promptTokenCount || 0;
+  const tokIn = kind === 'anthropic'
+    ? base + cacheRead + (u.cache_creation_input_tokens || 0) : base;
+  return { tokCached: Math.min(cacheRead, tokIn || cacheRead), tokIn,
     tokOut: u.output_tokens || u.completion_tokens || u.candidatesTokenCount || 0 };
+}
+/* Anthropic only caches what is marked. Mark the stable prefix (system, last
+   tool definition) and the newest message, on a request-time copy so the
+   stored history never accumulates markers (max 4 per request). */
+function anthropicCached(system, messages, tools) {
+  const mark = { type: 'ephemeral' };
+  const sys = [{ type: 'text', text: String(system || ''), cache_control: mark }];
+  const msgs = messages.slice();
+  const last = msgs[msgs.length - 1];
+  if (last && last.role) {
+    if (typeof last.content === 'string') {
+      msgs[msgs.length - 1] = Object.assign({}, last,
+        { content: [{ type: 'text', text: last.content, cache_control: mark }] });
+    } else if (Array.isArray(last.content)) {
+      const blocks = last.content.slice();
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        if (blocks[i] && /^(text|tool_result|tool_use|image)$/.test(blocks[i].type)) {
+          blocks[i] = Object.assign({}, blocks[i], { cache_control: mark }); break;
+        }
+      }
+      msgs[msgs.length - 1] = Object.assign({}, last, { content: blocks });
+    }
+  }
+  const toolDefs = (tools || []).map((t, i, a) => i === a.length - 1
+    ? Object.assign({}, t, { cache_control: mark }) : t);
+  return { system: sys, messages: msgs, tools: toolDefs };
 }
 const runAborts = new Map(); /* runId -> Set<AbortController> for real cancel */
 async function callProvider(agent, system, messages, tools, runId) {
@@ -913,10 +948,11 @@ async function callProvider(agent, system, messages, tools, runId) {
   } else if (ep.kind === 'anthropic') {
     const budgets = { low: 1024, medium: 4096, high: 8192, max: 16384 };
     const budget = budgets[eff] || 1024;
-    body = { model: agent.model, max_tokens: budget + 32768, system, messages,
-      thinking: { type: 'enabled', budget_tokens: budget } };
-    if (tools.length) body.tools = tools.map((t) => ({ name: t.name,
-      description: t.description, input_schema: t.params }));
+    const cached = anthropicCached(system, messages, tools.map((t) => ({ name: t.name,
+      description: t.description, input_schema: t.params })));
+    body = { model: agent.model, max_tokens: budget + 32768, system: cached.system,
+      messages: cached.messages, thinking: { type: 'enabled', budget_tokens: budget } };
+    if (tools.length) body.tools = cached.tools;
   } else {
     body = { model: agent.model,
       messages: [{ role: 'system', content: system }].concat(messages) };
@@ -955,7 +991,7 @@ async function callProvider(agent, system, messages, tools, runId) {
         let out = (json && json.output_text) || '';
         if (!out) out = items.map((it) => ((it && it.content) || [])
           .map((p) => (p && p.text) || '').join('')).join('');
-        return { text: String(out).trim(), assistant: items, usage: usageOf(json),
+        return { text: String(out).trim(), assistant: items, usage: usageOf(json, 'responses'),
           toolCalls: items.filter((it) => it && it.type === 'function_call')
             .map((it) => { let args = {}; try { args = JSON.parse(it.arguments || '{}'); } catch (_) {}
               return { id: it.call_id || it.id, name: it.name, args }; }) };
@@ -963,7 +999,7 @@ async function callProvider(agent, system, messages, tools, runId) {
       if (ep.kind === 'anthropic') {
         const blocks = (json && json.content) || [];
         return { text: blocks.map((b) => b && b.type === 'text' ? b.text : '').join('').trim(),
-          assistant: { role: 'assistant', content: blocks }, usage: usageOf(json),
+          assistant: { role: 'assistant', content: blocks }, usage: usageOf(json, 'anthropic'),
           toolCalls: blocks.filter((b) => b && b.type === 'tool_use')
             .map((b) => ({ id: b.id, name: b.name, args: b.input || {} })) };
       }
@@ -972,7 +1008,7 @@ async function callProvider(agent, system, messages, tools, runId) {
       return { text: (Array.isArray(c)
           ? c.map((x) => x && (x.text || x.content) || '').join('')
           : String(c || '')).trim(),
-        assistant: msg, usage: usageOf(json),
+        assistant: msg, usage: usageOf(json, 'openai'),
         toolCalls: (msg.tool_calls || []).map((t) => {
           let args = {}; try { args = JSON.parse(t.function.arguments || '{}'); } catch (_) {}
           return { id: t.id, name: t.function && t.function.name, args }; }) };
@@ -1024,10 +1060,12 @@ const WS_TOOLS = [
   { name: 'workspace_exec', description: 'Run a command in a project on the VM and get the real result. employeeId optionally scopes to a subdir inside the project.',
     params: { type: 'object', properties: { projectId: { type: 'string' }, employeeId: { type: 'string' },
       command: { type: 'string' }, timeoutMs: { type: 'number' } }, required: ['projectId', 'command'] } },
-  { name: 'workspace_files', description: 'Files inside a project: action list/read/write with path (write also content).',
+  { name: 'workspace_files', description: 'Files inside a project: action list/read/write with path (write also content). Reading a file that is unchanged since you last read or wrote it returns a short unchanged note (sha, size) instead of the content again; pass force:true to get the content anyway.',
     params: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'read', 'write'] },
       projectId: { type: 'string' }, employeeId: { type: 'string' }, path: { type: 'string' },
-      content: { type: 'string' } }, required: ['action', 'projectId'] } },
+      content: { type: 'string' },
+      force: { type: 'boolean', description: 'read: send the content again even if it is unchanged since you last read or wrote it' } },
+      required: ['action', 'projectId'] } },
   { name: 'workspace_git', description: 'Git inside a project: clone (url), status, diff, commit (message), push, pull (origin; uses connected GitHub token safely when present, token never stored in git config).',
     params: { type: 'object', properties: { action: { type: 'string', enum: ['clone', 'status', 'diff', 'commit', 'push', 'pull'] },
       projectId: { type: 'string' }, employeeId: { type: 'string' }, url: { type: 'string' },
@@ -1042,6 +1080,13 @@ const GITHUB_RUN_TOOL = { name: 'github',
     head: { type: 'string' }, base: { type: 'string' }, content: { type: 'string' },
     message: { type: 'string' }, branch: { type: 'string' } }, required: ['action'] } };
 const SHARED_TOOLS = WS_TOOLS.concat([GITHUB_RUN_TOOL,
+  { name: 'validate_project', description: 'Machine check of a project folder, no model tokens: syntax of .js/.mjs/.cjs, .json, .py, .sh, HTML structure with inline scripts, CSS braces. Nothing is executed. Returns only the failing files (path + error) plus a path/size/sha digest of the files, so a result that passes needs no re-reading and a failure names exactly what to fix. Optional paths[] limits it to files/folders.',
+    params: { type: 'object', properties: { projectId: { type: 'string' }, employeeId: { type: 'string' },
+      paths: { type: 'array', items: { type: 'string' } } }, required: ['projectId'] } },
+  { name: 'run_status', description: 'Who did what in this run so far: per agent calls, tool calls, tokens in/out, cached vs uncached input, active tasks; leader vs employee split; repeated reads avoided; capacity (parallel slots, active, queued).',
+    params: { type: 'object', properties: {}, required: [] } },
+  { name: 'read_result', description: 'Open the rest of a long reply that was stored and shortened (id like res-3), in slices.',
+    params: { type: 'object', properties: { id: { type: 'string' }, offset: { type: 'number' }, length: { type: 'number' } }, required: ['id'] } },
   { name: 'blackboard_post', description: 'Post to the shared blackboard every agent in this run can read.',
     params: { type: 'object', properties: { topic: { type: 'string' }, text: { type: 'string' } }, required: ['text'] } },
   { name: 'blackboard_read', description: 'Read shared blackboard posts (optional topic filter).',
@@ -1070,8 +1115,13 @@ const MAIN_RUN_TOOLS = SHARED_TOOLS.concat([
     params: { type: 'object', properties: { agent: { type: 'string' } }, required: ['agent'] } },
   { name: 'plan_pipeline', description: 'Plan work as cards (DAG): cards [{id,title,agent,task,dependsOn[]}]. Returns the plan; run_pipeline executes it.',
     params: { type: 'object', properties: { cards: { type: 'array', items: { type: 'object' } } }, required: ['cards'] } },
-  { name: 'run_pipeline', description: 'Run pipeline cards: independent cards run in parallel waves (capacity-limited), dependents after. Each card delegates to its agent (or you).',
-    params: { type: 'object', properties: { cards: { type: 'array', items: { type: 'object' } } }, required: ['cards'] } },
+  { name: 'run_pipeline', description: 'Run a whole plan in one call. cards [{id,title,task,dependsOn[],agent?,role?,model?,effort?,persona?,context?}]: independent cards run in parallel waves (by capacity), dependents after their dependencies. A card goes to the employee named in agent (created from your key with the role/model/effort/persona/context you give, if it does not exist yet). With no agent it is routed to the least busy employee of a matching role, and one is created when all are busy and capacity has room. agent "self" runs the card yourself. Each employee gets only its card; its reply comes back short.',
+    params: { type: 'object', properties: { cards: { type: 'array', items: { type: 'object', properties: {
+      id: { type: 'string' }, title: { type: 'string' }, task: { type: 'string' },
+      dependsOn: { type: 'array', items: { type: 'string' } }, agent: { type: 'string' },
+      role: { type: 'string' }, model: { type: 'string' },
+      effort: { type: 'string', enum: ['Low', 'Medium', 'High', 'Max'] },
+      persona: { type: 'string' }, context: { type: 'string' } } } } }, required: ['cards'] } },
   { name: 'site_access', description: 'Run/site state information (agents masked, run status, blackboard, artifacts). Browser-only actions (chats UI, model testing, chatbot bridge) are honestly unavailable in backend runs.',
     params: { type: 'object', properties: { action: { type: 'string' } }, required: ['action'] } },
 ]);
@@ -1096,8 +1146,13 @@ function employeeSystem(run, a) {
     'the user may close the browser — work continues here. Tools: workspace_info, ' +
     'workspace_metrics, workspace_project (create/list/open; a project folder scopes ' +
     'the work), workspace_exec, workspace_files, workspace_git (projectId scopes; ' +
-    'employeeId optional subdir), blackboard_post/read, peer_message, show_output, ' +
-    'draw_diagram, draw_chart, use_chatbot.'];
+    'employeeId optional subdir), validate_project, run_status, read_result, ' +
+    'blackboard_post/read, peer_message, show_output, draw_diagram, draw_chart, use_chatbot. ' +
+    'How this run works: the project folder is shared, your final reply goes into ' +
+    "the Leader's context and stays there for every later round, so the files hold " +
+    'the detail and a short summary (what was done, file paths, validation result) is ' +
+    'what comes back. validate_project checks files by machine; a file you read or wrote ' +
+    'and did not change is not sent again.'];
   if (a.persona && a.persona.trim()) lines.push(a.persona.trim());
   if (a.context && a.context.trim()) lines.push(a.context.trim());
   return lines.join('\n');
@@ -1134,7 +1189,7 @@ async function gateRun(run, takeSteers) {
   }
   return null;
 }
-async function workspaceToolServer(run, agent, name, args) {
+async function workspaceToolServer(run, agent, name, args, loop) {
   const j = (o) => JSON.stringify(o, null, 1);
   if (name === 'workspace_info') {
     const m = await collectMetrics(false);
@@ -1189,7 +1244,20 @@ async function workspaceToolServer(run, agent, name, args) {
       if (!fs.existsSync(target) || !fs.statSync(target).isFile()) return j({ ok: false, error: 'file not found' });
       const size = fs.statSync(target).size;
       if (size > MAX_FILE_BYTES) return j({ ok: false, error: 'file too large (' + size + ' bytes)' });
-      return j({ ok: true, path: args.path, size, content: fs.readFileSync(target, 'utf8') });
+      const text = fs.readFileSync(target, 'utf8');
+      const sha = fileSha(text);
+      const reads = loop ? loopReadsFor(loop) : null;
+      const key = readKey(args, args.path);
+      const seen = reads && reads.get(key);
+      if (seen && seen.sha === sha && !args.force) {
+        runStats(run).readsAvoided++;
+        return j({ ok: true, path: args.path, size, sha, unchanged: true,
+          note: 'Unchanged since ' + seen.how + ' (step ' + seen.step + '): same content (sha ' + sha +
+            '), not sent again; it is still in your context above. Pass force:true to read it again.' });
+      }
+      const readId = 'r' + (run.readSeq = (run.readSeq || 0) + 1);
+      if (reads) reads.set(key, { sha, readId, how: 'you read it', step: loop.length });
+      return j({ ok: true, path: args.path, size, sha, readId, content: text });
     }
     if (act === 'write') {
       if (typeof args.content !== 'string') return j({ ok: false, error: 'content (string) is required' });
@@ -1200,9 +1268,11 @@ async function workspaceToolServer(run, agent, name, args) {
       const verified = resolveInside(scope.dir, args.path);
       if (!verified) return j({ ok: false, error: 'path escapes the project directory' });
       fs.writeFileSync(verified, args.content);
+      if (loop) loopReadsFor(loop).set(readKey(args, args.path),
+        { sha: fileSha(args.content), readId: null, how: 'you wrote it', step: loop.length });
       logEvent('file.write', scope.project.id,
         { employeeId: args.employeeId || null, path: args.path, via: 'backend-run' });
-      return j({ ok: true, path: args.path, size: Buffer.byteLength(args.content) });
+      return j({ ok: true, path: args.path, size: Buffer.byteLength(args.content), sha: fileSha(args.content) });
     }
     return j({ ok: false, error: 'action must be list|read|write' });
   }
@@ -1268,7 +1338,281 @@ async function githubToolServer(run, args) {
     return scrubSecret(JSON.stringify(out).slice(0, 30000), token);
   } catch (e) { return 'GitHub error: ' + scrubSecret(e.message, token); }
 }
-async function runTool(run, agent, t) {
+
+/* ---------------- efficiency: results, read dedupe, compaction ----------------
+ * Information/structure for the agents, never limits on what they may do:
+ *  - long Employee replies come back to the Leader as a short summary; the full
+ *    text is stored and readable (read_result), so it is not resent each round
+ *  - re-reading an unchanged file returns a tiny "unchanged" note (force:true
+ *    reads it again); machine checks (validate_project) replace model re-reads
+ *  - old, bulky tool output is compacted in big batches, so the start of the
+ *    conversation stays byte-identical between rounds (provider prefix cache)
+ */
+const RESULT_INLINE_CHARS = 2500;
+const RESULT_STORE_CHARS = 200000;
+const COMPACT_KEEP = 12;          // newest tool results always stay verbatim
+const COMPACT_MIN = 1500;         // shorter results are never touched
+const COMPACT_BATCH = 60000;      // compact only when old results hold this much
+const COMPACT_MARK = '…[compacted: ';
+function runStats(run) {
+  return run.stats || (run.stats = { readsAvoided: 0, compactions: 0, compactedChars: 0 });
+}
+function shortenResult(run, who, text) {
+  text = String(text == null ? '' : text);
+  if (text.length <= RESULT_INLINE_CHARS) return text;
+  run.results = run.results || {};
+  const id = 'res-' + (run.resultSeq = (run.resultSeq || 0) + 1);
+  run.results[id] = { id, from: who, chars: text.length, ts: new Date().toISOString(),
+    text: text.slice(0, RESULT_STORE_CHARS) };
+  return text.slice(0, 2000) + '\n…[' + (text.length - 2000) + ' more chars from ' + who +
+    ' stored as ' + id + '. The files in the project folder hold the work; open the rest of ' +
+    'this reply with read_result {id:"' + id + '"} if you need it]';
+}
+function readResult(run, args) {
+  const r = (run.results || {})[String(args.id || '')];
+  if (!r) return 'No stored result "' + args.id + '". Stored: ' +
+    (Object.keys(run.results || {}).join(', ') || 'none') + '.';
+  const off = Math.max(0, Number(args.offset) || 0);
+  const len = Math.min(20000, Math.max(1, Number(args.length) || 8000));
+  const part = r.text.slice(off, off + len);
+  return part + (off + len < r.text.length
+    ? '\n…[' + (r.text.length - off - len) + ' more chars; call again with offset ' + (off + len) + ']' : '');
+}
+const loopReads = new WeakMap(); // one read-memory per conversation (messages array)
+function loopReadsFor(loop) {
+  let m = loopReads.get(loop);
+  if (!m) { m = new Map(); loopReads.set(loop, m); }
+  return m;
+}
+function resultSlots(messages) {
+  const slots = [];
+  messages.forEach((m) => {
+    if (!m) return;
+    if (m.role === 'tool' && typeof m.content === 'string')
+      slots.push({ get: () => m.content, set: (v) => { m.content = v; } });
+    else if (m.type === 'function_call_output' && typeof m.output === 'string')
+      slots.push({ get: () => m.output, set: (v) => { m.output = v; } });
+    else if (m.role === 'user' && Array.isArray(m.content))
+      m.content.forEach((b) => {
+        if (b && b.type === 'tool_result' && typeof b.content === 'string')
+          slots.push({ get: () => b.content, set: (v) => { b.content = v; } });
+      });
+  });
+  return slots;
+}
+function compactOldResults(messages) {
+  const slots = resultSlots(messages);
+  const old = slots.slice(0, Math.max(0, slots.length - COMPACT_KEEP));
+  const cand = old.filter((sl) => { const c = sl.get(); return c.length > COMPACT_MIN && !c.includes(COMPACT_MARK); });
+  const total = cand.reduce((a, sl) => a + sl.get().length, 0);
+  if (total < COMPACT_BATCH) return null;
+  const reads = loopReads.get(messages);
+  let saved = 0;
+  cand.forEach((sl) => {
+    const c = sl.get();
+    if (reads) for (const m of c.matchAll(/"readId":\s*"(r\d+)"/g))
+      for (const [k, v] of reads) if (v.readId === m[1]) reads.delete(k); // full content gone: a re-read must return it
+    const next = c.slice(0, 500) + '\n' + COMPACT_MARK + (c.length - 750) +
+      ' chars of older tool output removed to keep the context small; run the tool again if you need it]…\n' + c.slice(-250);
+    saved += c.length - next.length;
+    sl.set(next);
+  });
+  return { results: cand.length, chars: saved };
+}
+function fileSha(text) { return crypto.createHash('sha1').update(text).digest('hex').slice(0, 10); }
+function readKey(args, rel) {
+  return String(args.employeeId || '') + '|' + String(args.projectId || '') + '|' + path.posix.normalize(String(rel || ''));
+}
+
+/* Machine validation (Checker & Merger, first stage): parse-only checks, no
+   project code is executed and no model tokens are spent. */
+const VALIDATE_SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '__pycache__', '.venv', 'venv', '.next', 'coverage']);
+const HTML_VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+const HTML_OPTIONAL_END = new Set(['p', 'li', 'dt', 'dd', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot', 'option', 'optgroup', 'colgroup', 'caption', 'rt', 'rp']);
+function checkHtml(text) {
+  const errs = [];
+  const stack = [];
+  const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
+  let m;
+  while ((m = re.exec(text))) {
+    if (!m[2]) continue;
+    const tag = m[2].toLowerCase();
+    if (!m[1]) {
+      if (/\/\s*$/.test(m[3]) || HTML_VOID.has(tag)) continue;
+      if (tag === 'script' || tag === 'style') {
+        const end = text.toLowerCase().indexOf('</' + tag, re.lastIndex);
+        if (end < 0) { errs.push('<' + tag + '> is never closed'); break; }
+        if (tag === 'script' && !/\bsrc\s*=/.test(m[3]) && !/type\s*=\s*["']?(module|application\/json|application\/ld\+json|text\/template|text\/babel|importmap)/i.test(m[3])) {
+          try { new vm.Script(text.slice(re.lastIndex, end)); }
+          catch (e) { errs.push('inline <script> syntax: ' + String(e.message).split('\n')[0]); }
+        }
+        const close = text.indexOf('>', end);
+        re.lastIndex = close < 0 ? text.length : close + 1; // past the closing tag
+        continue;
+      }
+      stack.push(tag);
+    } else {
+      const i = stack.lastIndexOf(tag);
+      if (i < 0) { if (!HTML_OPTIONAL_END.has(tag)) errs.push('stray </' + tag + '>'); }
+      else {
+        // elements still open above the one being closed were never closed
+        stack.slice(i + 1).filter((t) => !HTML_OPTIONAL_END.has(t))
+          .forEach((t) => errs.push('<' + t + '> is not closed before </' + tag + '>'));
+        stack.length = i;
+      }
+    }
+    if (errs.length >= 5) break;
+  }
+  stack.filter((t) => !HTML_OPTIONAL_END.has(t)).slice(0, 3)
+    .forEach((t) => errs.push('<' + t + '> is never closed'));
+  return errs.slice(0, 5);
+}
+function checkCssBraces(text) {
+  const t = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '');
+  let d = 0;
+  for (const ch of t) { if (ch === '{') d++; else if (ch === '}') d--; if (d < 0) return ['unmatched }']; }
+  return d ? ['unclosed { (' + d + ')'] : [];
+}
+async function validateProject(scope, args) {
+  const base = fs.realpathSync(scope.dir);
+  const only = Array.isArray(args.paths) && args.paths.length ? args.paths.map(String) : null;
+  const files = [];
+  const stack = [base];
+  while (stack.length && files.length < 2000) {
+    const d = stack.pop();
+    let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { continue; }
+    for (const e of ents) {
+      const fp = path.join(d, e.name);
+      if (e.isSymbolicLink()) continue;
+      if (e.isDirectory()) { if (!VALIDATE_SKIP_DIRS.has(e.name)) stack.push(fp); }
+      else files.push(fp);
+    }
+  }
+  const failed = [], digest = [], skipped = [];
+  let checked = 0, spawned = 0;
+  const tools = {};
+  const have = async (cmd) => {
+    if (cmd in tools) return tools[cmd];
+    const r = await runFile(cmd, ['--version'], { timeout: 5000, env: childEnv() });
+    return (tools[cmd] = r.exitCode === 0);
+  };
+  for (const fp of files.sort()) {
+    const rel = path.relative(base, fp).split(path.sep).join('/');
+    if (only && !only.some((o) => rel === o || rel.startsWith(o.replace(/\/?$/, '/')))) continue;
+    let st; try { st = fs.statSync(fp); } catch (_) { continue; }
+    if (st.size > MAX_FILE_BYTES) { skipped.push(rel + ' (over ' + MAX_FILE_BYTES + ' bytes)'); continue; }
+    const ext = path.extname(rel).toLowerCase();
+    const text = /^\.(js|mjs|cjs|json|html?|css|py|sh)$/.test(ext) ? fs.readFileSync(fp, 'utf8') : null;
+    if (digest.length < 200) digest.push({ path: rel, bytes: st.size, sha: text != null ? fileSha(text) : undefined });
+    if (text == null) continue;
+    checked++;
+    let errs = [];
+    if (ext === '.json') { try { JSON.parse(text); } catch (e) { errs = [String(e.message).slice(0, 160)]; } }
+    else if (ext === '.html' || ext === '.htm') errs = checkHtml(text);
+    else if (ext === '.css') errs = checkCssBraces(text);
+    else if (spawned < 300 && /^\.(js|mjs|cjs)$/.test(ext)) {
+      spawned++;
+      const r = await runFile(process.execPath, ['--check', fp], { timeout: 15000, env: childEnv() });
+      if (r.exitCode !== 0) {
+        const msg = String(r.stderr).split('\n').filter((l) => /Error/.test(l)).pop() || String(r.stderr).slice(0, 160);
+        if (!/Cannot use import statement|Unexpected token 'export'|require is not defined/.test(msg)) errs = [msg.slice(0, 200)];
+      }
+    } else if (spawned < 300 && ext === '.py') {
+      if (await have('python3')) {
+        spawned++;
+        const r = await runFile('python3', ['-c', 'import ast,sys;ast.parse(open(sys.argv[1]).read())', fp], { timeout: 15000, env: childEnv() });
+        if (r.exitCode !== 0) errs = [String(r.stderr).trim().split('\n').pop().slice(0, 200)];
+      } else skipped.push(rel + ' (python3 not installed)');
+    } else if (spawned < 300 && ext === '.sh') {
+      spawned++;
+      const r = await runFile('sh', ['-n', fp], { timeout: 15000, env: childEnv() });
+      if (r.exitCode !== 0) errs = [String(r.stderr).trim().split('\n').pop().slice(0, 200)];
+    }
+    if (errs.length) failed.push({ path: rel, errors: errs });
+  }
+  return { ok: failed.length === 0, checked, failed, skipped: skipped.slice(0, 20),
+    digest, note: 'Parse-only checks (syntax, JSON, HTML structure + inline scripts, CSS braces). ' +
+      'Nothing was executed. digest lists path/size/sha so unchanged files need no re-read.' };
+}
+
+/* Routing (Guard & Smart Router, first stage): who should take a pipeline card. */
+function createRunEmployee(run, creator, args) {
+  const src = args.source_agent
+    ? (run.agents.find((a) => a.name.toLowerCase() === String(args.source_agent).toLowerCase())
+      || findRunEmployee(run, args.source_agent))
+    : run.agents[0];
+  if (!src || !src.apiKey) return { error: 'No configured key source for new employee. Nothing created.' };
+  let name = String(args.name || '').trim() || ('Employee ' + run.agents.length);
+  let k = 2; const base = name;
+  while (run.agents.some((a) => a.name.toLowerCase() === name.toLowerCase())) name = base + ' ' + (k++);
+  const n = { id: ++run.nextAgentId, name, leader: false,
+    role: String(args.role || 'Employee'), persona: String(args.persona || ''),
+    context: String(args.context || ''), provider: src.provider, baseUrl: src.baseUrl,
+    apiKey: src.apiKey, kind: src.kind, gemini: src.gemini,
+    model: String(args.model || src.model),
+    effort: ['Low', 'Medium', 'High', 'Max'].includes(args.effort) ? args.effort : 'Low',
+    chatLink: String(args.chat_link || ''), sourceName: src.name };
+  run.agents.push(n);
+  runEvent(run, 'employee_created', creator.name, name + ' · ' + n.role + ' · ' + n.model,
+    { employee: { name: n.name, role: n.role, persona: n.persona, context: n.context,
+      model: n.model, effort: n.effort, provider: n.provider, sourceName: src.name,
+      chatLink: n.chatLink } });
+  persistRun(run);
+  return { employee: n, message: 'Created employee ' + name + ' (' + n.role + ') on ' + n.model +
+    ' effort ' + n.effort + ', reusing ' + src.name + "'s configured API key." };
+}
+function routeWorker(run, creator, card, plan) {
+  const wanted = String(card.agent || '').trim();
+  if (/^(self|me|main|leader|you)$/i.test(wanted)) return { self: true };
+  const spec = { role: card.role, model: card.model, effort: card.effort,
+    persona: card.persona, context: card.context, source_agent: card.source_agent };
+  if (wanted) {
+    const w = findRunEmployee(run, wanted);
+    if (w) return { worker: w };
+    const r = createRunEmployee(run, creator, Object.assign({ name: wanted }, spec));
+    return r.error ? { error: r.error } : { worker: r.employee, created: true };
+  }
+  run.busy = run.busy || {}; run.taskCounts = run.taskCounts || {};
+  const load = (a) => (run.busy[a.name] || 0) + (plan.get(a.name) || 0);
+  const emps = run.agents.filter((a) => !a.leader && a.apiKey && a.model);
+  const role = String(card.role || '').toLowerCase();
+  const matching = role ? emps.filter((a) => String(a.role || '').toLowerCase().includes(role)) : [];
+  const pool = (matching.length ? matching : emps).slice()
+    .sort((a, b) => load(a) - load(b) || (run.taskCounts[a.name] || 0) - (run.taskCounts[b.name] || 0));
+  const best = pool[0];
+  if (best && (load(best) === 0 || emps.length >= MAX_PARALLEL)) return { worker: best };
+  const r = createRunEmployee(run, creator, Object.assign(
+    { name: card.role ? String(card.role).slice(0, 40) : 'Worker' }, spec));
+  if (r.error) return best ? { worker: best } : { error: r.error };
+  return { worker: r.employee, created: true };
+}
+function runStatus(run) {
+  const u = run.usage || {};
+  const rows = run.agents.map((a) => {
+    const x = u[a.name] || {};
+    const cached = x.tokCached || 0, tin = x.tokIn || 0;
+    return { name: a.name, leader: !!a.leader, role: a.role || '', model: a.model, effort: a.effort,
+      calls: x.calls || 0, toolCalls: x.tools || 0, tokensIn: tin, tokensCached: cached,
+      tokensUncached: Math.max(0, tin - cached), cachePct: tin ? Math.round(cached / tin * 100) : 0,
+      tokensOut: x.tokOut || 0, activeTasks: (run.busy || {})[a.name] || 0,
+      tasksDone: (run.taskCounts || {})[a.name] || 0 };
+  });
+  const sum = (list, f) => list.reduce((t, r) => t + f(r), 0);
+  const lead = rows.filter((r) => r.leader), emp = rows.filter((r) => !r.leader);
+  const tok = (r) => r.tokensIn + r.tokensOut;
+  const pct = (part, whole) => whole ? Math.round(part / whole * 100) : 0;
+  const st = runStats(run);
+  return { ok: true, status: run.status, employees: emp.length, agents: rows,
+    whoDidWhat: {
+      leaderTokensPct: pct(sum(lead, tok), sum(rows, tok)),
+      employeeTokensPct: pct(sum(emp, tok), sum(rows, tok)),
+      leaderToolCallsPct: pct(sum(lead, (r) => r.toolCalls), sum(rows, (r) => r.toolCalls)),
+      employeeToolCallsPct: pct(sum(emp, (r) => r.toolCalls), sum(rows, (r) => r.toolCalls)) },
+    savedByDesign: { repeatedReadsAvoided: st.readsAvoided, contextCompactions: st.compactions,
+      charsCompacted: st.compactedChars, resultsStored: Object.keys(run.results || {}).length },
+    capacity: { parallelSlots: MAX_PARALLEL, activeDelegations: delegActive, queued: delegQueue.length } };
+}
+async function runTool(run, agent, t, loop) {
   const args = t.args || {};
   runEvent(run, 'tool_call', agent.name, t.name +
     (args.projectId ? ' project ' + args.projectId : '') +
@@ -1277,7 +1621,14 @@ async function runTool(run, agent, t) {
       files: wlFilesFromArgs(t.name, args),
       argsSummary: wlArgsSummary(t.name, args) });
   if (t.name === 'github') return githubToolServer(run, args);
-  if (t.name.indexOf('workspace_') === 0) return workspaceToolServer(run, agent, t.name, args);
+  if (t.name === 'read_result') return readResult(run, args);
+  if (t.name === 'run_status') return JSON.stringify(runStatus(run), null, 1);
+  if (t.name === 'validate_project') {
+    const scope = scopeDir(args.projectId, args.employeeId);
+    if (scope.error) return JSON.stringify({ ok: false, error: scope.error });
+    return JSON.stringify(await validateProject(scope, args), null, 1);
+  }
+  if (t.name.indexOf('workspace_') === 0) return workspaceToolServer(run, agent, t.name, args, loop);
   if (t.name === 'blackboard_post') {
     const post = { topic: String(args.topic || 'general'), author: agent.name,
       text: String(args.text || ''), ts: new Date().toISOString() };
@@ -1323,29 +1674,8 @@ async function runTool(run, agent, t) {
       'did nothing. No chatbot work was done. Do the work yourself with your tools.';
   }
   if (t.name === 'create_employee') {
-    const src = args.source_agent
-      ? (run.agents.find((a) => a.name.toLowerCase() === String(args.source_agent).toLowerCase())
-        || findRunEmployee(run, args.source_agent))
-      : run.agents[0];
-    if (!src || !src.apiKey) return 'No configured key source for new employee. Nothing created.';
-    let name = String(args.name || '').trim() || ('Employee ' + run.agents.length);
-    let k = 2; const base = name;
-    while (run.agents.some((a) => a.name.toLowerCase() === name.toLowerCase())) name = base + ' ' + (k++);
-    const n = { id: ++run.nextAgentId, name, leader: false,
-      role: String(args.role || 'Employee'), persona: String(args.persona || ''),
-      context: String(args.context || ''), provider: src.provider, baseUrl: src.baseUrl,
-      apiKey: src.apiKey, kind: src.kind, gemini: src.gemini,
-      model: String(args.model || src.model),
-      effort: ['Low', 'Medium', 'High', 'Max'].includes(args.effort) ? args.effort : 'Low',
-      chatLink: String(args.chat_link || ''), sourceName: src.name };
-    run.agents.push(n);
-    runEvent(run, 'employee_created', agent.name, name + ' · ' + n.role + ' · ' + n.model,
-      { employee: { name: n.name, role: n.role, persona: n.persona, context: n.context,
-        model: n.model, effort: n.effort, provider: n.provider, sourceName: src.name,
-        chatLink: n.chatLink } });
-    persistRun(run);
-    return 'Created employee ' + name + ' (' + n.role + ') on ' + n.model +
-      ' effort ' + n.effort + ', reusing ' + src.name + "'s configured API key.";
+    const r = createRunEmployee(run, agent, args);
+    return r.error || r.message;
   }
   if (t.name === 'update_employee') {
     const a = findRunEmployee(run, args.agent);
@@ -1383,19 +1713,22 @@ async function runTool(run, agent, t) {
       'to ' + worker.name + ': ' + String(args.task || '').slice(0, 500));
     const release = await delegSlot(args.priority);
     const delegStarted = Date.now();
+    run.busy = run.busy || {}; run.taskCounts = run.taskCounts || {};
+    run.busy[worker.name] = (run.busy[worker.name] || 0) + 1;
     try {
       const text = await agentLoop(run, worker, employeeSystem(run, worker),
         [{ role: 'user', content: String(args.task || '') }], EMP_RUN_TOOLS, 25);
+      run.taskCounts[worker.name] = (run.taskCounts[worker.name] || 0) + 1;
       runEvent(run, 'delegation_done', worker.name,
         String(text || '').slice(0, 500),
         { durationMs: Date.now() - delegStarted, status: 'ok',
           resultChars: String(text || '').length });
-      return text || worker.name + ' returned an empty result.';
+      return text ? shortenResult(run, worker.name, text) : worker.name + ' returned an empty result.';
     } catch (e) {
       runEvent(run, 'delegation_failed', worker.name, String(e.message || e).slice(0, 500),
         { durationMs: Date.now() - delegStarted, status: 'failed' });
       return worker.name + ' could not do it: ' + (e.message || 'error');
-    } finally { release(); }
+    } finally { run.busy[worker.name]--; release(); }
   }
   if (t.name === 'plan_pipeline') {
     const cards = Array.isArray(args.cards) ? args.cards : [];
@@ -1407,6 +1740,8 @@ async function runTool(run, agent, t) {
     const cards = (Array.isArray(args.cards) ? args.cards : []).map((c, i) => ({
       id: String(c.id || 'card-' + (i + 1)), title: String(c.title || ''),
       agent: c.agent, task: String(c.task || c.title || ''),
+      role: c.role, model: c.model, effort: c.effort, persona: c.persona, context: c.context,
+      source_agent: c.source_agent,
       dependsOn: Array.isArray(c.dependsOn) ? c.dependsOn.map(String) : [] }));
     const done = {}, results = {};
     let remaining = cards.slice();
@@ -1423,10 +1758,19 @@ async function runTool(run, agent, t) {
       const ready = remaining.filter((c) => c.dependsOn.every((d) => done[d]));
       if (!ready.length) return 'Pipeline stuck: dependency cycle or missing card among ' +
         remaining.map((c) => c.id).join(', ') + '. Results so far: ' + JSON.stringify(results).slice(0, 2000);
+      /* route the whole wave first (sequentially, so cards spread over
+         employees and the team grows by capacity), then run it in parallel */
+      const plan = new Map();
+      ready.forEach((c) => {
+        c.route = routeWorker(run, agent, c, plan);
+        if (c.route.worker) plan.set(c.route.worker.name, (plan.get(c.route.worker.name) || 0) + 1);
+      });
       await limitCards(ready, async (c) => {
         if (run.cancelled) { results[c.id] = 'Card cancelled.'; done[c.id] = true; return; }
-        const worker = c.agent ? findRunEmployee(run, c.agent) : null;
-        runEvent(run, 'pipeline_card', agent.name, c.id + ' ' + c.title + ' -> ' + (worker ? worker.name : 'Main'));
+        if (c.route.error) { results[c.id] = 'Card could not be assigned: ' + c.route.error; done[c.id] = true; return; }
+        const worker = c.route.worker || null;
+        runEvent(run, 'pipeline_card', agent.name, c.id + ' ' + c.title + ' -> ' +
+          (worker ? worker.name + (c.route.created ? ' (created)' : '') : 'Main (self)'));
         try {
           results[c.id] = worker
             ? await runTool(run, agent, { id: 'pipe-' + c.id, name: 'give_task_to_agent',
@@ -1464,6 +1808,16 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
     if (run.cancelled) return 'Run cancelled by user intervention.';
     if (steers) steers.forEach((s) =>
       messages.push({ role: 'user', content: '[User steer during run] ' + s }));
+    if (round > 0) {
+      const c = compactOldResults(messages);
+      if (c) {
+        const st = runStats(run); st.compactions++; st.compactedChars += c.chars;
+        runEvent(run, 'context_compacted', agent.name,
+          c.results + ' older tool results shortened (' + c.chars + ' chars) to keep the conversation prefix stable',
+          { results: c.results, chars: c.chars });
+        if (top) persistRun(run);
+      }
+    }
     const withTools = round < maxRounds;
     const callStarted = Date.now();
     let out;
@@ -1497,13 +1851,16 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
       { model: agent.model || '', provider: agent.provider || '',
         effort: agent.effort || 'Low', durationMs: Date.now() - callStarted,
         tokIn: (out.usage && out.usage.tokIn) || 0,
+        tokCached: (out.usage && out.usage.tokCached) || 0,
         tokOut: (out.usage && out.usage.tokOut) || 0, status: 'ok',
         reason: chosen.length ? 'model chose tool(s): ' + chosen.join(', ')
           : 'model answered without tools' });
-    run.usage[agent.name] = run.usage[agent.name] || { calls: 0, tokIn: 0, tokOut: 0 };
+    run.usage[agent.name] = run.usage[agent.name] || { calls: 0, tokIn: 0, tokCached: 0, tokOut: 0, tools: 0 };
     run.usage[agent.name].calls++;
     run.usage[agent.name].tokIn += out.usage.tokIn || 0;
+    run.usage[agent.name].tokCached = (run.usage[agent.name].tokCached || 0) + (out.usage.tokCached || 0);
     run.usage[agent.name].tokOut += out.usage.tokOut || 0;
+    run.usage[agent.name].tools = (run.usage[agent.name].tools || 0) + (out.toolCalls || []).length;
     if (!out.toolCalls.length || !withTools) {
       if (top) persistRun(run);
       return out.text;
@@ -1519,7 +1876,7 @@ async function agentLoop(run, agent, system, messages, tools, maxRounds) {
         files: wlFilesFromArgs(t.name, t.args),
         argsSummary: wlArgsSummary(t.name, t.args) };
       try {
-        const content = await runTool(run, agent, t);
+        const content = await runTool(run, agent, t, messages);
         runEvent(run, 'tool_done', agent.name, t.name + ' finished',
           Object.assign({}, toolMeta, { durationMs: Date.now() - toolStarted,
             status: 'ok',
@@ -1577,6 +1934,7 @@ function loadRunsFromDisk() {
       const run = JSON.parse(fs.readFileSync(path.join(RUNS_DIR, f), 'utf8'));
       run.agents.forEach((a) => { a.apiKey = decryptSecret(a.apiKeyEnc); delete a.apiKeyEnc; });
       if (run.githubTokenEnc) { run.githubToken = decryptSecret(run.githubTokenEnc); delete run.githubTokenEnc; }
+      run.busy = {}; // tasks that were active before a restart are not active now
       runs.set(run.id, run);
       if (run.status === 'running' || run.status === 'queued') {
         /* server restarted mid-run: resume from checkpoint, in-flight unknown */
@@ -1608,6 +1966,32 @@ function loadRunsFromDisk() {
   }
 }
 
+
+/* Stable text first, run-specific text last: the system prompt is the start of
+   every provider request, so anything that changes per run (team, repo) goes
+   at the end and the part before it stays byte-identical across runs. */
+const BACKEND_RUN_INFO = '\n[Backend run: this work executes on the workspace VM. The user may ' +
+  'refresh, close the browser, or switch the phone off; work continues here and the result ' +
+  'is delivered when they reconnect. ' +
+  'Tools: give_task_to_agent, create/update/delete_employee, run_pipeline / plan_pipeline, ' +
+  'workspace_* (info, metrics, project, exec, files, git), github, validate_project, run_status, ' +
+  'read_result, blackboard_post/read, peer_message, show_output, site_access (state only). ' +
+  'Browser-only tools (MCP, board, chatbot bridge, model testing) are unavailable here and say so. ' +
+  'How this run works: everything you do yourself stays in your context and is sent again on ' +
+  'every later round, on your key. An employee runs on its own key in its own context; only its ' +
+  'final reply comes back to you, shortened when it is long (the full text stays readable with ' +
+  'read_result). The project folder is shared between you and your employees, so files hold the ' +
+  'detail and replies can be short. You can create employees yourself (create_employee, or a ' +
+  'whole plan in one call with run_pipeline, which creates and routes employees for its cards) ' +
+  'and choose each one\'s model, effort, role, persona and context, reusing a configured API key ' +
+  '(source_agent). Employees run in parallel, about ' +
+  Math.max(1, Math.min(8, os.cpus().length || 4)) + ' at once on this machine; more cards wait for a ' +
+  'free slot. validate_project checks files by machine (syntax, JSON, HTML, CSS) with no model ' +
+  'tokens, and an unchanged file you already read or wrote is not sent to you again. ' +
+  'run_status shows who did what so far, cached vs uncached tokens, and capacity. ' +
+  'A new, unrelated task gets a NEW project folder (workspace_project create with a fresh ' +
+  'projectId); an old project and earlier chats are reference only when the user asks to ' +
+  'continue them. ';
 /* ---------------- http ---------------- */
 const server = http.createServer(async (req, res) => {
   try {
@@ -1861,39 +2245,19 @@ const server = http.createServer(async (req, res) => {
               projectId: String(body.connectedRepo.projectId || '').slice(0, 100) }
           : null,
         system: String(body.system || 'You are the main agent, the orchestrator and leader of this team.').slice(0, 60000)
-          + '\n[Backend run: this work executes on the workspace VM. The user may '
-          + 'refresh, close the browser, or switch the phone off — work continues '
-          + 'here and the result is delivered when they reconnect. Tools available '
-          + 'here: give_task_to_agent, create/update/delete_employee, workspace_*, '
-          + 'You CAN create Employees yourself with create_employee — choose each '
-          + 'Employee model and effort per work, reusing a configured API key '
-          + '(source_agent) — then delegate with give_task_to_agent. When the '
-          + 'user asks for Employees or the work benefits, create and use them '
-          + 'yourself; do not ask the user to create them. '
+          + BACKEND_RUN_INFO
           + 'Current team: ' + agents.map((a) =>
               a.name + (a.leader ? ' (Leader, you)' : ' (Employee)')
               + ' · ' + (a.model || 'no model') + ' · effort ' + (a.effort || 'Low')
               ).join('; ') + '. '
-          + 'Capacity: this machine runs employees in parallel waves '
-          + '(about ' + Math.max(1, Math.min(8, os.cpus().length || 4))
-          + ' at once); larger work can create more Employees and release '
-          + 'them batch by batch. '
-          + 'Projects: a new, unrelated task gets a NEW project folder '
-          + '(workspace_project create with a fresh projectId); reuse an old '
-          + 'project only when the user asks to continue that same work. '
-          + 'Each new task is separate: previous projects/chats are reference '
-          + 'only when the user asks to continue them; otherwise start fresh '
-          + 'and do not mix previous build/work into the new task. '
           + ((body.connectedRepo && body.connectedRepo.fullName)
               ? 'Connected GitHub repo: ' + String(body.connectedRepo.fullName).slice(0, 200)
                 + ' is cloned in the VM as project "'
                 + String(body.connectedRepo.projectId || '').slice(0, 100)
-                + '"; work in that project and commit/push/pull yourself '
-                + 'with workspace_git (token auth is handled safely, never shown). '
+                + '"; you and your employees can commit/push/pull in it with '
+                + 'workspace_git (token auth is handled safely, never shown).'
               : '')
-          + 'blackboard, peer_message, show_output, plan/run_pipeline, site_access '
-          + '(state only). Browser-only tools (MCP, board, chatbot bridge, model '
-          + 'testing) are unavailable in this run and will say so honestly.]',
+          + ']',
         messages: history.concat([{ role: 'user', content: String(body.userText) }]),
         agents, events: [], seq: 0, artifacts: [], artifactSeq: 0, blackboard: [],
         usage: {}, steers: [], paused: false, cancelled: false, inFlight: null,
